@@ -4,6 +4,7 @@
  * Outside Tauri (browser preview), lazily imports `simEngine`.
  */
 
+import { defaultPreviewOutputDir } from "./platform";
 import type {
   AppSettings,
   AudioDevice,
@@ -120,7 +121,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   monitorIndex: 0,
   captureSystemAudio: true,
   captureMicrophone: false,
-  outputDir: "C:\\Users\\You\\Videos\\KAGE",
+  outputDir: defaultPreviewOutputDir(),
   hotkeySave: "Alt+C",
   hotkeyToggle: "Alt+Shift+C",
   hotkeyRecord: "Alt+R",

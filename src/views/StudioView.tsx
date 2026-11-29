@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { formatBytes, formatDuration } from "../lib/format";
+import { formatHotkeyLabel, isMacPlatform } from "../lib/platform";
 import type { AppSettings, ClipMetadata, EngineStats } from "../lib/types";
 import { VENDOR_LABEL } from "../lib/types";
 import GalleryGrid from "../components/GalleryGrid";
@@ -73,8 +74,13 @@ export function StudioView({
       : 0;
   const fillPct = Math.round(fillScale * 100);
 
+  const mac = isMacPlatform();
+  const hotkeySaveLabel = formatHotkeyLabel(settings.hotkeySave, mac);
+  const hotkeyToggleLabel = formatHotkeyLabel(settings.hotkeyToggle, mac);
+  const hotkeyRecordLabel = formatHotkeyLabel(settings.hotkeyRecord, mac);
+
   let heroTitle = "Capture Deck Standby";
-  let heroSubtitle = `Press ${settings.hotkeyToggle} to arm the ${settings.bufferSeconds}s shadow buffer, or ${settings.hotkeyRecord} for direct MP4 capture.`;
+  let heroSubtitle = `Press ${hotkeyToggleLabel} to arm the ${settings.bufferSeconds}s shadow buffer, or ${hotkeyRecordLabel} for direct MP4 capture.`;
 
   if (recording && armed) {
     heroTitle = "Recording + Shadow Replay";
@@ -84,13 +90,17 @@ export function StudioView({
     heroSubtitle = `Streaming directly to disk (${formatBytes(stats.recording_bytes)} written) with 0 MB shadow ring RAM.`;
   } else if (stats.privacy_active) {
     heroTitle = "Privacy Gate Active";
-    heroSubtitle = "Rolling history cleared while Windows desktop or KAGE Studio holds focus.";
+    heroSubtitle = mac
+      ? "Rolling history cleared while Finder or KAGE Studio holds focus."
+      : "Rolling history cleared while Windows desktop or KAGE Studio holds focus.";
   } else if (armed) {
     heroTitle = "Shadow Buffer Armed";
     heroSubtitle = `${formatDuration(stats.buffered_seconds)} cached across ${stats.ring_frames} packets (${formatBytes(stats.ring_bytes)} RAM, ${stats.capture_fps.toFixed(1)} fps).`;
   } else if (stats.state === "recovering") {
     heroTitle = "Recovering Capture Session";
-    heroSubtitle = "Reacquiring DXGI desktop duplication after display mode or adapter reset.";
+    heroSubtitle = mac
+      ? "Reacquiring ScreenCaptureKit stream after display mode or GPU reset."
+      : "Reacquiring DXGI desktop duplication after display mode or adapter reset.";
   } else if (stats.state === "error") {
     heroTitle = "Capture Pipeline Fault";
     heroSubtitle = stats.last_error || "Open Signal Flow Telemetry for adapter or encoder details.";
@@ -185,7 +195,7 @@ export function StudioView({
                   <IconSave className="h-3.5 w-3.5" />
                   <span>Save Full</span>
                   <kbd className="rounded bg-[#0A0908]/15 px-1.5 py-0.5 font-mono text-[10px]">
-                    {settings.hotkeySave}
+                    {hotkeySaveLabel}
                   </kbd>
                 </button>
 
@@ -228,7 +238,7 @@ export function StudioView({
                   <span className="font-mono tabular-nums text-[#F3ECE4]">
                     {recording
                       ? `${formatDuration(stats.recording_seconds)} (${formatBytes(stats.recording_bytes)})`
-                      : `Shortcut ${settings.hotkeyRecord}`}
+                      : `Shortcut ${hotkeyRecordLabel}`}
                   </span>
                 </div>
                 <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#1A1715] border border-[#282320]">
@@ -274,7 +284,7 @@ export function StudioView({
                       recording ? "bg-black/25 text-white" : "border border-[#282320] bg-[#12100E] text-[#F3ECE4]"
                     }`}
                   >
-                    {settings.hotkeyRecord}
+                    {hotkeyRecordLabel}
                   </kbd>
                 </button>
               </div>
@@ -411,8 +421,8 @@ export function StudioView({
             clips={recentClips}
             loading={clipsLoading}
             compact
-            hotkeySave={settings.hotkeySave}
-            hotkeyRecord={settings.hotkeyRecord}
+            hotkeySave={hotkeySaveLabel}
+            hotkeyRecord={hotkeyRecordLabel}
             onOpen={onOpenClip}
             onSelect={() => {}}
             onCopy={onCopyClip}

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { kage } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
+import {
+  formatHotkeyLabel,
+  isMacPlatform,
+  normalizeAppTargetInput,
+} from "../lib/platform";
 import type {
   AppSettings,
   AudioDevice,
@@ -101,6 +106,7 @@ export function SettingsView({
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [customAppExe, setCustomAppExe] = useState("");
   const sessionsInFlightRef = useRef(false);
+  const mac = isMacPlatform();
 
   const refreshAudioSessions = useCallback(async () => {
     if (sessionsInFlightRef.current) return;
@@ -185,9 +191,8 @@ export function SettingsView({
   };
 
   const addCustomAudioApp = () => {
-    const raw = customAppExe.trim().toLowerCase();
-    if (!raw) return;
-    const exe = raw.endsWith(".exe") ? raw : `${raw}.exe`;
+    const exe = normalizeAppTargetInput(customAppExe, mac);
+    if (!exe) return;
     if (!normalizedTargets.includes(exe)) {
       onPatchSettings({ audioAppTargets: [...normalizedTargets, exe] });
     }
@@ -216,7 +221,7 @@ export function SettingsView({
       (f) => settings[f].trim().toLowerCase() === combo.trim().toLowerCase(),
     );
     if (conflict) {
-      setHotkeyError(`"${combo}" is already assigned to another shortcut.`);
+      setHotkeyError(`"${formatHotkeyLabel(combo, mac)}" is already assigned to another shortcut.`);
       setCapturing(null);
       return;
     }
@@ -265,7 +270,7 @@ export function SettingsView({
           <div>
             <h2 className="font-display text-2xl text-[#F3ECE4]">Global Shortcuts</h2>
             <p className="text-xs text-[#94897E]">
-              Click a shortcut button, then press a modifier plus key combination (e.g. Alt+R).
+              Click a shortcut button, then press a modifier plus key combination (e.g. {formatHotkeyLabel("Alt+R", mac)}).
             </p>
           </div>
 
@@ -331,7 +336,7 @@ export function SettingsView({
                         : "border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F]"
                     }`}
                   >
-                    {active ? "Press Keys..." : settings[field]}
+                    {active ? "Press Keys..." : formatHotkeyLabel(settings[field], mac)}
                   </button>
                 </div>
               );
@@ -493,7 +498,11 @@ export function SettingsView({
               />
               <ToggleRow
                 label="Per-App Audio Capture (Process Loopback)"
-                hint="Select exact app audio outputs to capture or exclude (Windows 10 21H2 / 11). Applies live without restarting."
+                hint={
+                  mac
+                    ? "Select exact app audio outputs to capture or exclude (macOS ScreenCaptureKit). Applies live without restarting."
+                    : "Select exact app audio outputs to capture or exclude (Windows 10 21H2 / 11). Applies live without restarting."
+                }
                 checked={settings.audioAppIsolation}
                 onChange={(v) => onPatchSettings({ audioAppIsolation: v })}
               />
@@ -541,7 +550,9 @@ export function SettingsView({
                   <div className="max-h-40 overflow-y-auto rounded-[8px] border border-[#282320] bg-[#0A0908] divide-y divide-[#1E1A18]">
                     {audioSessions.length === 0 ? (
                       <div className="px-3 py-3 text-[11px] text-[#94897E]">
-                        No active audio apps detected right now. Launch a game or app playing sound and click Refresh, or add its .exe below.
+                        {mac
+                          ? "No active audio apps detected right now. Launch a game or app playing sound and click Refresh, or add its app name below."
+                          : "No active audio apps detected right now. Launch a game or app playing sound and click Refresh, or add its .exe below."}
                       </div>
                     ) : (
                       audioSessions.map((app) => {
@@ -619,8 +630,12 @@ export function SettingsView({
                       type="text"
                       value={customAppExe}
                       onChange={(e) => setCustomAppExe(e.target.value)}
-                      placeholder="Add app manually (e.g. valorant-win64-shipping.exe)"
-                      aria-label="Add audio target executable"
+                      placeholder={
+                        mac
+                          ? "Add app manually (e.g. discord or valorant)"
+                          : "Add app manually (e.g. valorant-win64-shipping.exe)"
+                      }
+                      aria-label={mac ? "Add audio target application" : "Add audio target executable"}
                       className="min-w-0 flex-1 rounded-[7px] border border-[#6E655E] bg-[#0A0908] px-2.5 py-1.5 font-mono text-[11px] text-[#F3ECE4] placeholder:text-[#94897E] focus:border-[#E6C29F] focus:outline-none"
                     />
                     <button
@@ -658,7 +673,9 @@ export function SettingsView({
                 }
                 className="h-[38px] rounded-[8px] border border-[#6E655E] bg-[#0A0908] px-3 text-xs text-[#F3ECE4] focus:border-[#E6C29F] focus:outline-none"
               >
-                <option value="">Windows Default Communications / Capture</option>
+                <option value="">
+                  {mac ? "macOS Default Input Device" : "Windows Default Communications / Capture"}
+                </option>
                 {audioDevices.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}{d.isDefault ? " (Default)" : ""}
@@ -699,7 +716,7 @@ export function SettingsView({
                 onClick={onOpenOutputFolder}
                 className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4]"
               >
-                Open in Explorer
+                {mac ? "Reveal in Finder" : "Open in Explorer"}
               </button>
               <button
                 type="button"
@@ -776,7 +793,11 @@ export function SettingsView({
           <div className="divide-y divide-[#282320]">
             <ToggleRow
               label="Privacy Gate When Desktop Focused"
-              hint="Clears ring buffer and pauses replay capture while KAGE or Windows desktop owns focus."
+              hint={
+                mac
+                  ? "Clears ring buffer and pauses replay capture while KAGE or Finder owns focus."
+                  : "Clears ring buffer and pauses replay capture while KAGE or Windows desktop owns focus."
+              }
               checked={settings.privacyPauseWhenUnfocused}
               onChange={(v) => onPatchSettings({ privacyPauseWhenUnfocused: v })}
             />
@@ -845,8 +866,8 @@ export function SettingsView({
               onChange={(v) => onPatchSettings({ autostartBuffer: v })}
             />
             <ToggleRow
-              label="Launch KAGE at Windows Startup"
-              hint="Starts minimized in background ready for Alt+C and Alt+R."
+              label={mac ? "Launch KAGE at Login" : "Launch KAGE at Windows Startup"}
+              hint={`Starts minimized in background ready for ${formatHotkeyLabel(settings.hotkeySave, mac)} and ${formatHotkeyLabel(settings.hotkeyRecord, mac)}.`}
               checked={settings.launchAtStartup}
               onChange={(v) => onPatchSettings({ launchAtStartup: v })}
             />

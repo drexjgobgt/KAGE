@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isMacPlatform } from "../lib/platform";
 import { shouldGateForForeground } from "../lib/privacyGate";
 import type {
   AppSettings,
@@ -49,6 +50,7 @@ export function ProfilesView({
     settings.profiles[0]?.id ?? "default",
   );
   const [mapError, setMapError] = useState<string | null>(null);
+  const mac = isMacPlatform();
   const effectiveMapProfileId = settings.profiles.some((p) => p.id === mapProfileId)
     ? mapProfileId
     : (settings.profiles[0]?.id ?? "default");
@@ -74,7 +76,11 @@ export function ProfilesView({
     const clean = exeName.trim().toLowerCase();
     if (!clean) return;
     if (shouldGateForForeground(clean)) {
-      setMapError("System desktop and KAGE executables cannot be mapped as game targets.");
+      setMapError(
+        mac
+          ? "Finder and KAGE cannot be mapped as game targets."
+          : "System desktop and KAGE executables cannot be mapped as game targets.",
+      );
       return;
     }
     setMapError(null);
@@ -94,7 +100,9 @@ export function ProfilesView({
             Capture Profiles
           </h1>
           <p className="mt-1.5 text-xs text-[#B5AA9F]">
-            Bind rolling buffer window, FPS, bitrate, and codec per game executable.
+            {mac
+              ? "Bind rolling buffer window, FPS, bitrate, and codec per game or app."
+              : "Bind rolling buffer window, FPS, bitrate, and codec per game executable."}
           </p>
         </div>
 
@@ -339,10 +347,12 @@ export function ProfilesView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-2xl text-[#F3ECE4]">
-                Executable Mappings
+                {mac ? "Application Mappings" : "Executable Mappings"}
               </h2>
               <p className="text-xs text-[#94897E]">
-                Add executable names (e.g. cs2.exe) to apply a profile automatically on focus.
+                {mac
+                  ? "Add app or process names (e.g. cs2 or minecraft) to apply a profile automatically on focus."
+                  : "Add executable names (e.g. cs2.exe) to apply a profile automatically on focus."}
               </p>
             </div>
           </div>
@@ -367,8 +377,8 @@ export function ProfilesView({
               type="text"
               value={mapExe}
               onChange={(e) => setMapExe(e.target.value)}
-              placeholder="e.g. cs2.exe"
-              aria-label="Executable file name"
+              placeholder={mac ? "e.g. cs2 or minecraft" : "e.g. cs2.exe"}
+              aria-label={mac ? "Application or process name" : "Executable file name"}
               className="min-w-[180px] flex-1 rounded-[8px] border border-[#6E655E] bg-[#0A0908] px-3 py-1.5 font-mono text-xs text-[#F3ECE4] placeholder:text-[#94897E] focus:border-[#E6C29F] focus:outline-none"
             />
             <select
@@ -393,7 +403,9 @@ export function ProfilesView({
 
           {settings.profileMap.length === 0 ? (
             <div className="rounded-[8px] border border-[#282320] bg-[#0D0B0A] p-4 text-xs text-[#94897E]">
-              No game executable rules configured yet.
+              {mac
+                ? "No game application rules configured yet."
+                : "No game executable rules configured yet."}
             </div>
           ) : (
             <div className="divide-y divide-[#282320] rounded-[8px] border border-[#282320] bg-[#0D0B0A]">

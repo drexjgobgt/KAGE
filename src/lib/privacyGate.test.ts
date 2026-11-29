@@ -138,6 +138,8 @@ describe("shouldGateForForeground", () => {
     expect(shouldGateForForeground("kage.exe")).toBe(true);
     expect(shouldGateForForeground("KAGE")).toBe(true);
     expect(shouldGateForForeground("explorer.exe")).toBe(true);
+    expect(shouldGateForForeground("Finder")).toBe(true);
+    expect(shouldGateForForeground("finder")).toBe(true);
   });
 
   it("keeps recording for games and unknown foregrounds", () => {

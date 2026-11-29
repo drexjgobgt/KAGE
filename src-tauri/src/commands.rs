@@ -397,14 +397,14 @@ fn validate_accessible_video_path(
 }
 
 fn game_folder_name(exe: &str) -> Option<String> {
-    let exe = exe.to_ascii_lowercase();
+    let exe = exe.trim().to_ascii_lowercase();
     if exe.starts_with("kage") {
         return None;
     }
-    let stem = match exe.rfind('.') {
-        Some(i) if i > 0 => &exe[..i],
-        _ => exe.as_str(),
-    };
+    let stem = exe
+        .strip_suffix(".exe")
+        .or_else(|| exe.strip_suffix(".app"))
+        .unwrap_or(exe.as_str());
     let sanitized: String = stem
         .chars()
         .map(|c| {
@@ -434,11 +434,15 @@ pub fn resolve_game_folder(state: &AppState, game_override: Option<&str>) -> Opt
     crate::foreground::foreground_exe().and_then(|exe| game_folder_name(&exe))
 }
 
+pub fn is_privacy_gated_exe(exe: &str) -> bool {
+    let lower = exe.trim().to_ascii_lowercase();
+    lower.starts_with("kage") || lower.starts_with("explorer") || lower.starts_with("finder")
+}
+
 pub fn privacy_should_gate() -> bool {
-    match crate::foreground::foreground_exe() {
-        Some(e) => e.starts_with("kage") || e.starts_with("explorer"),
-        None => false,
-    }
+    crate::foreground::foreground_exe()
+        .as_deref()
+        .is_some_and(is_privacy_gated_exe)
 }
 
 pub fn privacy_blocked_message(state: &AppState, game_override: Option<&str>) -> Option<String> {
@@ -1749,5 +1753,28 @@ mod tests {
                 "unexpected error for {bad_video}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn game_folder_name_strips_only_exe_or_app_suffix() {
+        assert_eq!(super::game_folder_name("Godot 4.3"), Some("godot-4-3".into()));
+        assert_eq!(super::game_folder_name("Minecraft.app"), Some("minecraft".into()));
+        assert_eq!(super::game_folder_name("Minecraft.APP"), Some("minecraft".into()));
+        assert_eq!(
+            super::game_folder_name("VALORANT-Win64-Shipping.EXE"),
+            Some("valorant-win64-shipping".into())
+        );
+        assert_eq!(super::game_folder_name("KAGE.app"), None);
+    }
+
+    #[test]
+    fn privacy_gate_matches_finder_and_kage() {
+        assert!(super::is_privacy_gated_exe("Finder"));
+        assert!(super::is_privacy_gated_exe("finder"));
+        assert!(super::is_privacy_gated_exe("KAGE"));
+        assert!(super::is_privacy_gated_exe("kage.exe"));
+        assert!(super::is_privacy_gated_exe("explorer.exe"));
+        assert!(!super::is_privacy_gated_exe("Minecraft.app"));
+        assert!(!super::is_privacy_gated_exe("cs2.exe"));
     }
 }

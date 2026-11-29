@@ -77,12 +77,16 @@ export class PrivacyGateHysteresis {
 
 /**
  * Mirrors the Rust `privacy_should_gate()`: pause only when the foreground is
- * positively KAGE itself or the desktop (explorer.exe). A failed query
- * (`null` / empty) means "keep recording", since breaking Alt+C for an
- * undetected game is worse than a rare ambiguous frame.
+ * positively KAGE itself or the desktop (explorer.exe on Windows, Finder on macOS).
+ * A failed query (`null` / empty) means "keep recording", since breaking Alt+C
+ * for an undetected game is worse than a rare ambiguous frame.
  */
 export function shouldGateForForeground(exe: string | null | undefined): boolean {
   if (!exe) return false;
-  const lower = exe.toLowerCase();
-  return lower.startsWith("kage") || lower.startsWith("explorer");
+  const lower = exe.trim().toLowerCase();
+  return (
+    lower.startsWith("kage") ||
+    lower.startsWith("explorer") ||
+    lower.startsWith("finder")
+  );
 }

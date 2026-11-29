@@ -1,5 +1,6 @@
 import { kage } from "../lib/bridge";
 import { formatBytes, formatDuration } from "../lib/format";
+import { isMacPlatform } from "../lib/platform";
 import { VENDOR_LABEL, type EngineStats } from "../lib/types";
 import { IconRefresh, IconShield } from "../components/Icons";
 
@@ -47,6 +48,7 @@ export function TelemetryView({
   onSimulateDeviceLoss,
 }: TelemetryViewProps) {
   const idle = stats.state === "idle";
+  const mac = isMacPlatform();
   const isDev = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
   const showSimLoss = !kage.isTauri() || isDev;
   const driftMs = stats.audio_drift_ms;
@@ -65,7 +67,9 @@ export function TelemetryView({
             Signal Flow Telemetry
           </h1>
           <p className="mt-1.5 text-xs text-[#B5AA9F]">
-            Three-stage hardware capture inspection from DXGI duplication to AAC/MP4 output.
+            {mac
+              ? "Three-stage hardware capture inspection from ScreenCaptureKit to AAC/MP4 output."
+              : "Three-stage hardware capture inspection from DXGI duplication to AAC/MP4 output."}
           </p>
         </div>
 
@@ -139,7 +143,7 @@ export function TelemetryView({
                 </span>
               </div>
               <h2 className="font-display mt-2 text-2xl text-[#F3ECE4]">
-                DXGI Desktop Duplication
+                {mac ? "ScreenCaptureKit Display Stream" : "DXGI Desktop Duplication"}
               </h2>
               <div className="select-text mt-3 font-mono text-2xl font-semibold tabular-nums text-[#F3ECE4]">
                 {idle ? "Standby" : `${stats.capture_fps.toFixed(1)} fps`}
@@ -191,11 +195,19 @@ export function TelemetryView({
                   Stage 02 / Encoder
                 </span>
                 <span className="font-mono text-[10px] text-[#B5AA9F]">
-                  {idle ? "Idle" : stats.encoder.hardware ? "GPU MFT" : "CPU MFT"}
+                  {idle
+                    ? "Idle"
+                    : mac
+                      ? stats.encoder.hardware
+                        ? "VideoToolbox HW"
+                        : "Software"
+                      : stats.encoder.hardware
+                        ? "GPU MFT"
+                        : "CPU MFT"}
                 </span>
               </div>
               <h2 className="font-display mt-2 text-2xl text-[#F3ECE4]">
-                NV12 Transform and MP4 Sink
+                {mac ? "VideoToolbox and MP4 Muxer" : "NV12 Transform and MP4 Sink"}
               </h2>
               <div className="select-text mt-3 font-mono text-2xl font-semibold tabular-nums text-[#F3ECE4]">
                 {idle ? "--" : `${stats.encode_ms_avg.toFixed(2)} ms`}
@@ -254,7 +266,7 @@ export function TelemetryView({
                 </span>
               </div>
               <h2 className="font-display mt-2 text-2xl text-[#F3ECE4]">
-                QPC Clock Alignment
+                {mac ? "Host Clock Alignment" : "QPC Clock Alignment"}
               </h2>
               <div
                 className={`select-text mt-3 font-mono text-2xl font-semibold tabular-nums ${

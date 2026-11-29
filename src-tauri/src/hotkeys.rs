@@ -36,8 +36,17 @@ pub fn validate(accelerator: &str) -> Result<Shortcut, String> {
         )
     });
     if !has_modifier {
+        #[cfg(target_os = "macos")]
+        return Err(format!(
+            "'{accelerator}' needs a modifier (Option, Ctrl, Shift or Cmd): macOS reserves bare keys for typing"
+        ));
+        #[cfg(windows)]
         return Err(format!(
             "'{accelerator}' needs a modifier (Alt, Ctrl, Shift or Win): Windows reserves bare keys for typing"
+        ));
+        #[cfg(not(any(windows, target_os = "macos")))]
+        return Err(format!(
+            "'{accelerator}' needs a modifier (Alt, Ctrl, Shift or Super): the OS reserves bare keys for typing"
         ));
     }
     Ok(sc)
@@ -250,11 +259,7 @@ pub fn trigger_save(app: AppHandle) {
             if privacy_enabled {
                 let gated = focused
                     .as_ref()
-                    .map(|g| {
-                        let e = g.exe.to_ascii_lowercase();
-                        e.starts_with("kage") || e.starts_with("explorer")
-                    })
-                    .unwrap_or(false);
+                    .is_some_and(|g| crate::commands::is_privacy_gated_exe(&g.exe));
                 if gated {
                     return Err((
                         crate::media::recorder::RecorderError::Other(
@@ -274,11 +279,9 @@ pub fn trigger_save(app: AppHandle) {
 
         match result {
             Ok(Ok((write, focused))) => {
-                let focused_exe = focused
-                    .map(|g| g.exe.to_ascii_lowercase())
-                    .unwrap_or_default();
-                let safe_to_raise =
-                    focused_exe.starts_with("kage") || focused_exe.starts_with("explorer");
+                let safe_to_raise = focused
+                    .as_ref()
+                    .is_some_and(|g| crate::commands::is_privacy_gated_exe(&g.exe));
                 let raise_deck = open_trimmer && safe_to_raise;
 
                 if !safe_to_raise {
@@ -327,11 +330,9 @@ pub fn trigger_record_toggle(app: AppHandle) {
                     let _ = app.emit(EVT_RECORDING_STATE, &stats);
                     let _ = app.emit(EVT_BUFFER_STATE, &stats);
 
-                    let focused_exe = focused
-                        .map(|g| g.exe.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    let safe_to_raise =
-                        focused_exe.starts_with("kage") || focused_exe.starts_with("explorer");
+                    let safe_to_raise = focused
+                        .as_ref()
+                        .is_some_and(|g| crate::commands::is_privacy_gated_exe(&g.exe));
                     if !safe_to_raise {
                         use tauri_plugin_notification::NotificationExt;
                         let _ = app
@@ -382,11 +383,9 @@ pub fn trigger_record_toggle(app: AppHandle) {
                 Ok(Ok((_path, focused, stats))) => {
                     let _ = app.emit(EVT_RECORDING_STATE, &stats);
                     let _ = app.emit(EVT_BUFFER_STATE, &stats);
-                    let focused_exe = focused
-                        .map(|g| g.exe.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    let safe_to_raise =
-                        focused_exe.starts_with("kage") || focused_exe.starts_with("explorer");
+                    let safe_to_raise = focused
+                        .as_ref()
+                        .is_some_and(|g| crate::commands::is_privacy_gated_exe(&g.exe));
                     if !safe_to_raise {
                         use tauri_plugin_notification::NotificationExt;
                         let _ = app
@@ -454,7 +453,14 @@ mod tests {
         assert!(validate("Alt+R").is_ok());
         assert!(validate("Alt+C").is_ok());
         assert!(validate("Alt+Shift+C").is_ok());
-        assert!(validate("R").is_err());
+        let err = validate("R").unwrap_err();
+        #[cfg(target_os = "macos")]
+        {
+            assert!(!err.contains("Windows reserves bare keys"));
+            assert!(err.contains("macOS reserves bare keys"));
+        }
+        #[cfg(windows)]
+        assert!(err.contains("Windows reserves bare keys"));
     }
 
     #[test]

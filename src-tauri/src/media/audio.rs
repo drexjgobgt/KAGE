@@ -54,13 +54,16 @@ impl AudioIsolationConfig {
             if trimmed.is_empty() {
                 continue;
             }
-            let with_ext = if trimmed.ends_with(".exe") {
+            #[cfg(windows)]
+            let normalized = if trimmed.ends_with(".exe") {
                 trimmed
             } else {
                 format!("{trimmed}.exe")
             };
-            if !out.contains(&with_ext) {
-                out.push(with_ext);
+            #[cfg(not(windows))]
+            let normalized = trimmed;
+            if !out.contains(&normalized) {
+                out.push(normalized);
             }
         }
         out
@@ -1967,6 +1970,7 @@ mod imp {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn normalizes_target_exes_and_deduplicates() {
         let out = AudioIsolationConfig::normalized_targets(&[
@@ -1977,6 +1981,19 @@ mod tests {
             "  ".into(),
         ]);
         assert_eq!(out, vec!["valorant-win64-shipping.exe", "discord.exe"]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn normalizes_targets_without_exe_and_deduplicates() {
+        let out = AudioIsolationConfig::normalized_targets(&[
+            "  Discord ".into(),
+            "discord".into(),
+            "Spotify".into(),
+            "".into(),
+            "  ".into(),
+        ]);
+        assert_eq!(out, vec!["discord", "spotify"]);
     }
 
     #[cfg(all(windows, not(feature = "headless-sim")))]

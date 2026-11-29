@@ -1,0 +1,75 @@
+/**
+ * Platform-aware UI helpers for macOS vs Windows formatting.
+ */
+
+export function isMacPlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform = navigator.platform ?? "";
+  const ua = navigator.userAgent ?? "";
+  return /mac/i.test(platform) || /macintosh|mac os x/i.test(ua);
+}
+
+/**
+ * Formats a stored shortcut accelerator string (e.g. "Alt+Shift+C", "Win+R")
+ * for display on the current OS ("Option+Shift+C", "Cmd+R" on macOS).
+ */
+export function formatHotkeyLabel(
+  accel: string,
+  mac: boolean = isMacPlatform(),
+): string {
+  if (!accel) return accel;
+  return accel
+    .split("+")
+    .map((raw) => {
+      const part = raw.trim();
+      const lower = part.toLowerCase();
+      if (mac) {
+        if (lower === "alt" || lower === "option") return "Option";
+        if (
+          lower === "win" ||
+          lower === "super" ||
+          lower === "meta" ||
+          lower === "cmd" ||
+          lower === "command"
+        ) {
+          return "Cmd";
+        }
+        return part;
+      }
+      if (lower === "option" || lower === "alt") return "Alt";
+      if (
+        lower === "cmd" ||
+        lower === "command" ||
+        lower === "super" ||
+        lower === "meta" ||
+        lower === "win"
+      ) {
+        return "Win";
+      }
+      return part;
+    })
+    .join("+");
+}
+
+/**
+ * Normalizes a manual per-app audio target entry for the current OS.
+ * Windows appends `.exe` when missing; macOS keeps bare app/process names.
+ */
+export function normalizeAppTargetInput(
+  raw: string,
+  mac: boolean = isMacPlatform(),
+): string {
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return "";
+  if (mac) return clean;
+  return clean.endsWith(".exe") ? clean : `${clean}.exe`;
+}
+
+/**
+ * Default preview output directory shown outside Tauri (browser preview).
+ */
+export function defaultPreviewOutputDir(
+  mac: boolean = isMacPlatform(),
+): string {
+  return mac ? "~/Movies/KAGE" : "C:\\Users\\You\\Videos\\KAGE";
+}
