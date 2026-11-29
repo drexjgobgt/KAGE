@@ -75,6 +75,7 @@ export function ClipTrimmerModal({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [keepOriginal, setKeepOriginal] = useState(false);
   const [replaceExternal, setReplaceExternal] = useState(false);
+  const [exportingTarget, setExportingTarget] = useState<number | null>(null);
 
   useEffect(() => {
     setTitle(clip.title);
@@ -386,6 +387,29 @@ export function ClipTrimmerModal({
     } catch (e) {
       onToast("err", "Snapshot failed", String(e));
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFitExport = async (targetMb: number, presetLabel: string) => {
+    if (outTime <= inTime + 0.1) {
+      onToast("warn", "Invalid range", "End time must be after start time.");
+      return;
+    }
+    setBusy(true);
+    setExportingTarget(targetMb);
+    try {
+      const res = await kage.exportClipForSize(clip.path, inTime, outTime, targetMb, true);
+      const mbText = (res.size_bytes / 1_000_000).toFixed(2);
+      onToast(
+        "ok",
+        `Copied ${mbText} MB MP4 to clipboard (${presetLabel})`,
+        `${res.width}x${res.height} / ${res.video_bitrate_kbps} kbps in ${(res.elapsed_ms / 1000).toFixed(1)}s. Press Ctrl+V to share.`,
+      );
+    } catch (e) {
+      onToast("err", "Fit-to-Size export failed", String(e));
+    } finally {
+      setExportingTarget(null);
       setBusy(false);
     }
   };
@@ -784,6 +808,44 @@ export function ClipTrimmerModal({
                 </form>
               </div>
             )}
+
+            {/* Fit-to-Size Clipboard Export */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#282320] bg-[#12100E] px-3 py-2">
+              <div className="flex flex-col">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#E6C29F]">
+                  Fit-to-Size Export to Clipboard
+                </span>
+                <span className="text-[11px] text-[#94897E]">
+                  Compresses selected range ({formatTimecode(trimSpan)}) locally and copies MP4 for Ctrl+V.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { mb: 9.5, label: "Discord 9.5 MB" },
+                  { mb: 16, label: "WhatsApp 16 MB" },
+                  { mb: 25, label: "25 MB" },
+                  { mb: 50, label: "50 MB" },
+                ].map((preset) => {
+                  const active = exportingTarget === preset.mb;
+                  return (
+                    <button
+                      key={preset.mb}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleFitExport(preset.mb, preset.label)}
+                      className={`inline-flex items-center gap-1 rounded-[7px] border px-2.5 py-1 font-mono text-[11px] transition-colors disabled:opacity-50 ${
+                        active
+                          ? "border-[#E6C29F] bg-[#E6C29F] font-semibold text-[#0A0908]"
+                          : "border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F] hover:text-[#E6C29F]"
+                      }`}
+                    >
+                      <IconCopy className="h-3 w-3" />
+                      <span>{active ? "Encoding..." : preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Bottom Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

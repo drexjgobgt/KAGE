@@ -2,6 +2,19 @@
 
 All notable changes to **KAGE Studio** (formerly ClipFlow) are documented here. The project follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.4] - 2026-11-29
+
+### Added
+
+- **Fit-to-Size Local Export Directly to Clipboard**:
+  - Added `compute_fit_to_size_plan` and `export_fit_to_size` in `library.rs` plus `export_clip_for_size` IPC command (`commands.rs`), using on-demand Windows Media Foundation H.264/AAC encoding with zero background overhead during gameplay.
+  - Added preset export pills in `ClipTrimmerModal` (**Discord 9.5 MB**, **WhatsApp 16 MB**, **25 MB**, **50 MB**) that respect the selected `[Start .. End]` trim range, automatically compute target video/audio bitrates and smart downscaling (`720p`/`540p` for longer clips), perform an automatic VBR overshoot retry pass if needed, store files in `%APPDATA%\KAGE\exports\` (pruned to the 8 most recent exports so your Clip Library stays clean), and copy the MP4 straight to the Windows clipboard (`CF_HDROP`) for immediate `Ctrl+V` sharing.
+  - Automatically downmixes multi-track MP4 clips into a single stereo AAC track during Fit-to-Size export so Discord and WhatsApp web players play both game and mic audio.
+- **Configurable Per-App Audio Isolation (Windows Process Loopback) & Multi-Track Audio MP4**:
+  - Added toggleable **Per-App Audio Capture (Process Loopback)** using native Windows 10 21H2 / Windows 11 `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK` (`ActivateAudioInterfaceAsync`) with zero virtual audio drivers.
+  - Supports **Capture Selected Only** (`include`) and **Exclude Selected** (`exclude`) modes, live Windows audio session enumeration (`get_audio_sessions` via `IAudioSessionManager2`), manual `.exe` target addition, and dynamic attach/detach as target apps launch or close without restarting capture.
+  - Added optional **Separate Audio Tracks (Game + Mic)** (`separateAudioTracks`) recording Game/App audio as Track 1 (`TrackKind::Audio`) and Microphone as Track 2 (`TrackKind::AudioMic`) in both replay flush (`mux`) and direct `Alt+R` recording (`run_direct_writer`), preserved during stream-copy trim.
+
 ## [2.0.3] - 2026-11-28
 
 ### Added

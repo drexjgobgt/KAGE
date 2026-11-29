@@ -40,6 +40,96 @@ pub struct TrimResult {
     pub snapped_start_seconds: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FitExportPlan {
+    pub width: u32,
+    pub height: u32,
+    pub video_bitrate_bps: u32,
+    pub audio_bitrate_bps: u32,
+    pub target_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FitExportResult {
+    pub path: String,
+    pub file_name: String,
+    pub duration_seconds: f32,
+    pub size_bytes: u64,
+    pub target_bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    pub video_bitrate_kbps: u32,
+    pub elapsed_ms: f32,
+    pub copied_to_clipboard: bool,
+}
+
+/// Computes target dimensions and H.264/AAC bitrates so a clip of
+/// `duration_secs` fits cleanly under `target_mb` (e.g., 9.5 MB for Discord
+/// free or 16 MB for WhatsApp) with container overhead headroom.
+pub fn compute_fit_to_size_plan(
+    src_w: u32,
+    src_h: u32,
+    duration_secs: f32,
+    target_mb: f32,
+    has_audio: bool,
+) -> FitExportPlan {
+    let clamped_mb = if target_mb.is_finite() {
+        target_mb.clamp(1.0, 200.0)
+    } else {
+        9.5
+    };
+    let duration = if duration_secs.is_finite() {
+        duration_secs.max(0.5)
+    } else {
+        1.0
+    };
+    let target_bytes = (clamped_mb as f64 * 1_000_000.0).round() as u64;
+    // Leave 7% margin for MP4 container boxes (moov/stbl) and H.264 VBR swing.
+    let usable_bits = (target_bytes as f64) * 0.93 * 8.0;
+    let total_bps = usable_bits / (duration as f64);
+
+    let audio_bitrate_bps = if !has_audio {
+        0
+    } else if total_bps < 1_600_000.0 {
+        96_000
+    } else {
+        128_000
+    };
+
+    let video_bitrate_bps = (total_bps - audio_bitrate_bps as f64)
+        .clamp(250_000.0, 25_000_000.0)
+        .round() as u32;
+
+    let base_w = (src_w & !1).max(16);
+    let base_h = (src_h & !1).max(16);
+
+    let max_h = if video_bitrate_bps < 1_200_000 {
+        540
+    } else if video_bitrate_bps < 2_800_000 {
+        720
+    } else if video_bitrate_bps < 6_000_000 {
+        1080
+    } else {
+        base_h
+    };
+
+    let (width, height) = if base_h > max_h {
+        let h = (max_h & !1).max(16);
+        let scaled_w = ((base_w as f64 * h as f64 / base_h as f64).round() as u32) & !1;
+        (scaled_w.max(16), h)
+    } else {
+        (base_w, base_h)
+    };
+
+    FitExportPlan {
+        width,
+        height,
+        video_bitrate_bps,
+        audio_bitrate_bps,
+        target_bytes,
+    }
+}
+
 pub fn scan_directory(dir: &Path, with_thumbnails: bool) -> RResult<Vec<ClipMetadata>> {
     let clips = scan_directory_impl(dir, with_thumbnails, &ProbeCache::path())?;
     prune_thumb_cache(&clips);
@@ -285,6 +375,79 @@ fn thumb_cache_dir() -> PathBuf {
         }
     }
     std::env::temp_dir().join("KAGE").join("thumbs")
+}
+
+pub fn exports_cache_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            return PathBuf::from(appdata).join("KAGE").join("exports");
+        }
+    }
+    std::env::temp_dir().join("KAGE").join("exports")
+}
+
+fn suggested_export_path_in_dir(dir: &Path, source: &Path, target_mb: f32) -> PathBuf {
+    let raw_stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "clip".into());
+    let clean_stem: String = raw_stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(48)
+        .collect();
+    let stem = if clean_stem.is_empty() {
+        "clip".to_string()
+    } else {
+        clean_stem
+    };
+    let mb_tag = format!("{:.1}", target_mb.clamp(1.0, 200.0))
+        .replace('.', "_")
+        .trim_end_matches("_0")
+        .to_string();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    dir.join(format!("{stem}_{mb_tag}mb_{stamp}.mp4"))
+}
+
+pub fn prune_exports_cache_in(dir: &Path, keep_latest: usize) {
+    if !dir.exists() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(i64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let is_mp4 = p
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| x.eq_ignore_ascii_case("mp4"));
+            if !is_mp4 {
+                return None;
+            }
+            let mtime = e.metadata().ok().map(|m| modified_ms(&m)).unwrap_or(0);
+            Some((mtime, p))
+        })
+        .collect();
+    if files.len() <= keep_latest {
+        return;
+    }
+    files.sort_by_key(|(m, _)| std::cmp::Reverse(*m));
+    for (_, old_path) in files.into_iter().skip(keep_latest) {
+        let _ = std::fs::remove_file(old_path);
+    }
 }
 
 fn thumb_cache_file(dir: &Path, path: &Path, size_bytes: u64, modified_ms: i64) -> PathBuf {
@@ -763,14 +926,14 @@ mod imp {
         unsafe {
             let reader = open_reader(source, true, true)?;
             let mut video_stream_idx = None;
-            let mut audio_stream_idx = None;
+            let mut audio_stream_indices: Vec<u32> = Vec::new();
             for i in 0..16 {
                 if let Ok(st) = reader.GetNativeMediaType(i, 0) {
                     if let Ok(major) = st.GetGUID(&MF_MT_MAJOR_TYPE) {
                         if major == MFMediaType_Video && video_stream_idx.is_none() {
                             video_stream_idx = Some(i);
-                        } else if major == MFMediaType_Audio && audio_stream_idx.is_none() {
-                            audio_stream_idx = Some(i);
+                        } else if major == MFMediaType_Audio && audio_stream_indices.len() < 2 {
+                            audio_stream_indices.push(i);
                         }
                     }
                 }
@@ -789,12 +952,14 @@ mod imp {
                 .GetNativeMediaType(video_stream_idx, 0)
                 .map_err(err)?;
 
-            let mut audio_type = if let Some(idx) = audio_stream_idx {
-                let _ = reader.SetStreamSelection(idx, true);
-                reader.GetNativeMediaType(idx, 0).ok()
-            } else {
-                None
-            };
+            let mut audio_types: Vec<(u32, IMFMediaType)> = Vec::new();
+            for &idx in &audio_stream_indices {
+                if reader.SetStreamSelection(idx, true).is_ok() {
+                    if let Ok(mt) = reader.GetNativeMediaType(idx, 0) {
+                        audio_types.push((idx, mt));
+                    }
+                }
+            }
 
             let mut attrs: Option<IMFAttributes> = None;
             MFCreateAttributes(&mut attrs, 4).map_err(err)?;
@@ -813,33 +978,25 @@ mod imp {
                 .SetInputMediaType(v_out, &video_type, None)
                 .map_err(err)?;
 
-            let a_out = match audio_type.as_ref() {
-                Some(t) => {
-                    let try_add = |mt: &IMFMediaType| -> RResult<u32> {
-                        let s = writer.AddStream(mt).map_err(err)?;
-                        writer.SetInputMediaType(s, mt, None).map_err(err)?;
-                        Ok(s)
-                    };
-                    match try_add(t) {
-                        Ok(s) => Some(s),
-                        Err(_) => match clone_aac_media_type(t).and_then(|c| try_add(&c)) {
-                            Ok(s) => Some(s),
-                            Err(e) => {
-                                log::warn!(
-                                    "[kage::trim] skipping audio stream due to incompatible input type: {e}"
-                                );
-                                if let Some(idx) = audio_stream_idx {
-                                    let _ = reader.SetStreamSelection(idx, false);
-                                }
-                                audio_type = None;
-                                None
-                            }
-                        },
+            let mut audio_map: Vec<(u32, u32, bool)> = Vec::new();
+            for (in_idx, t) in &audio_types {
+                let try_add = |mt: &IMFMediaType| -> RResult<u32> {
+                    let s = writer.AddStream(mt).map_err(err)?;
+                    writer.SetInputMediaType(s, mt, None).map_err(err)?;
+                    Ok(s)
+                };
+                match try_add(t)
+                    .or_else(|_| clone_aac_media_type(t).and_then(|c| try_add(&c)))
+                {
+                    Ok(out_idx) => audio_map.push((*in_idx, out_idx, false)),
+                    Err(e) => {
+                        log::warn!(
+                            "[kage::trim] skipping audio stream {in_idx} due to incompatible input type: {e}"
+                        );
+                        let _ = reader.SetStreamSelection(*in_idx, false);
                     }
                 }
-                None => None,
-            };
-            let _ = audio_type;
+            }
 
             writer.BeginWriting().map_err(err)?;
 
@@ -854,7 +1011,6 @@ mod imp {
             let mut snapped = start;
             let mut last_end = start_hns;
             let mut video_done = false;
-            let mut audio_done = a_out.is_none();
 
             loop {
                 let mut stream_index = 0u32;
@@ -872,25 +1028,29 @@ mod imp {
                     )
                     .map_err(err)?;
 
+                let all_audio_done = |m: &[(u32, u32, bool)]| m.iter().all(|(_, _, done)| *done);
+
                 if (flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
                     if stream_index == video_stream_idx {
                         video_done = true;
-                    } else if Some(stream_index) == audio_stream_idx {
-                        audio_done = true;
+                    } else if let Some(entry) =
+                        audio_map.iter_mut().find(|(in_i, _, _)| *in_i == stream_index)
+                    {
+                        entry.2 = true;
                     } else {
                         break;
                     }
-                    if video_done && audio_done {
+                    if video_done && all_audio_done(&audio_map) {
                         break;
                     }
                     continue;
                 }
                 let Some(sample) = sample else { continue };
 
-                if stream_index == video_stream_idx {
+                let target = if stream_index == video_stream_idx {
                     if ts > end_hns {
                         video_done = true;
-                        if audio_done {
+                        if all_audio_done(&audio_map) {
                             break;
                         }
                         continue;
@@ -904,10 +1064,13 @@ mod imp {
                         base = Some(ts);
                         snapped = ts as f32 / HNS_PER_SECOND as f32;
                     }
-                } else if Some(stream_index) == audio_stream_idx {
+                    Some(v_out)
+                } else if let Some(entry) =
+                    audio_map.iter_mut().find(|(in_i, _, _)| *in_i == stream_index)
+                {
                     if ts > end_hns {
-                        audio_done = true;
-                        if video_done {
+                        entry.2 = true;
+                        if video_done && all_audio_done(&audio_map) {
                             break;
                         }
                         continue;
@@ -915,19 +1078,15 @@ mod imp {
                     if base.is_none() {
                         continue;
                     }
+                    Some(entry.1)
                 } else {
                     continue;
-                }
+                };
 
                 let rebased = (ts - base.unwrap()).max(0);
                 sample.SetSampleTime(rebased).map_err(err)?;
                 last_end = last_end.max(ts + sample.GetSampleDuration().unwrap_or(0));
 
-                let target = if stream_index == video_stream_idx {
-                    Some(v_out)
-                } else {
-                    a_out
-                };
                 if let Some(t) = target {
                     writer.WriteSample(t, &sample).map_err(err)?;
                 }
@@ -1288,6 +1447,541 @@ mod imp {
         }
     }
 
+    unsafe fn pcm_bytes_to_sample(pcm_i16: &[i16], pts_hns: i64, dur_hns: i64) -> RResult<IMFSample> {
+        let byte_len = std::mem::size_of_val(pcm_i16) as u32;
+        let buf = MFCreateMemoryBuffer(byte_len).map_err(err)?;
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        buf.Lock(&mut ptr, None, None).map_err(err)?;
+        std::ptr::copy_nonoverlapping(pcm_i16.as_ptr() as *const u8, ptr, byte_len as usize);
+        let _ = buf.Unlock();
+        buf.SetCurrentLength(byte_len).map_err(err)?;
+        let sample = MFCreateSample().map_err(err)?;
+        sample.AddBuffer(&buf).map_err(err)?;
+        sample.SetSampleTime(pts_hns.max(0)).map_err(err)?;
+        sample.SetSampleDuration(dur_hns.max(1)).map_err(err)?;
+        Ok(sample)
+    }
+
+    unsafe fn extract_pcm_i16(sample: &IMFSample) -> RResult<Vec<i16>> {
+        let buf = sample.ConvertToContiguousBuffer().map_err(err)?;
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        let mut len = 0u32;
+        buf.Lock(&mut ptr, None, Some(&mut len)).map_err(err)?;
+        let out = if ptr.is_null() || len < 2 {
+            Vec::new()
+        } else {
+            let slice = std::slice::from_raw_parts(ptr, (len as usize) & !1);
+            slice
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                .collect()
+        };
+        let _ = buf.Unlock();
+        Ok(out)
+    }
+
+    fn transcode_fit_to_size_pass(
+        source: &Path,
+        dest: &Path,
+        start: f32,
+        end: f32,
+        plan: FitExportPlan,
+    ) -> RResult<(f32, u32, u32)> {
+        let _mf = Mf::enter()?;
+        unsafe {
+            let reader = open_reader(source, false, true)
+                .or_else(|_| open_reader(source, false, false))?;
+            let mut video_stream_idx = None;
+            let mut audio_streams: Vec<u32> = Vec::new();
+            for i in 0..16 {
+                if let Ok(st) = reader.GetNativeMediaType(i, 0) {
+                    if let Ok(major) = st.GetGUID(&MF_MT_MAJOR_TYPE) {
+                        if major == MFMediaType_Video && video_stream_idx.is_none() {
+                            video_stream_idx = Some(i);
+                        } else if major == MFMediaType_Audio && audio_streams.len() < 2 {
+                            audio_streams.push(i);
+                        }
+                    }
+                }
+            }
+            let video_stream_idx =
+                video_stream_idx.ok_or_else(|| RecorderError::Other("no video stream".into()))?;
+
+            reader
+                .SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)
+                .map_err(err)?;
+            reader
+                .SetStreamSelection(video_stream_idx, true)
+                .map_err(err)?;
+
+            let native_video = reader.GetNativeMediaType(video_stream_idx, 0).map_err(err)?;
+            let nv12_req = MFCreateMediaType().map_err(err)?;
+            nv12_req
+                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+                .map_err(err)?;
+            nv12_req
+                .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)
+                .map_err(err)?;
+            reader
+                .SetCurrentMediaType(video_stream_idx, None, &nv12_req)
+                .map_err(err)?;
+            let nv12_in = reader.GetCurrentMediaType(video_stream_idx).map_err(err)?;
+
+            let size = nv12_in
+                .GetUINT64(&MF_MT_FRAME_SIZE)
+                .or_else(|_| native_video.GetUINT64(&MF_MT_FRAME_SIZE))
+                .map_err(err)?;
+            let src_w = (((size >> 32) as u32) & !1).max(16);
+            let src_h = (((size & 0xFFFF_FFFF) as u32) & !1).max(16);
+
+            let (fps_num, fps_den) = native_video
+                .GetUINT64(&MF_MT_FRAME_RATE)
+                .ok()
+                .map(|r| ((r >> 32) as u32, (r & 0xFFFF_FFFF) as u32))
+                .filter(|(n, d)| *n > 0 && *d > 0)
+                .unwrap_or((60, 1));
+            let frame_hns = (HNS_PER_SECOND * fps_den as i64) / fps_num.max(1) as i64;
+
+            let mix_multi_audio = audio_streams.len() > 1 && plan.audio_bitrate_bps > 0;
+            let mut active_audio_streams: Vec<u32> = Vec::new();
+            let mut target_sr = 48_000u32;
+            let mut target_ch = 2u32;
+            let mut pcm_in: Option<IMFMediaType> = None;
+
+            if plan.audio_bitrate_bps > 0 {
+                if !mix_multi_audio {
+                    if let Some(&a_idx) = audio_streams.first() {
+                        if reader.SetStreamSelection(a_idx, true).is_ok() {
+                            if let Ok(native_audio) = reader.GetNativeMediaType(a_idx, 0) {
+                                let sr = native_audio
+                                    .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
+                                    .unwrap_or(48_000);
+                                let ch = native_audio
+                                    .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
+                                    .unwrap_or(2);
+                                target_sr = if sr == 44_100 { 44_100 } else { 48_000 };
+                                target_ch = if ch == 1 { 1 } else { 2 };
+                            }
+                            let req = MFCreateMediaType().map_err(err)?;
+                            let _ = req.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+                            let _ = req.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+                            let _ = req.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, target_sr);
+                            let _ = req.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, target_ch);
+                            let _ = req.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+                            if reader.SetCurrentMediaType(a_idx, None, &req).is_ok() {
+                                if let Ok(mt) = reader.GetCurrentMediaType(a_idx) {
+                                    pcm_in = Some(mt);
+                                    active_audio_streams.push(a_idx);
+                                }
+                            } else {
+                                let _ = reader.SetStreamSelection(a_idx, false);
+                            }
+                        }
+                    }
+                } else {
+                    target_sr = 48_000;
+                    target_ch = 2;
+                    for &a_idx in &audio_streams {
+                        if reader.SetStreamSelection(a_idx, true).is_ok() {
+                            let req = MFCreateMediaType().map_err(err)?;
+                            let _ = req.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+                            let _ = req.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+                            let _ = req.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, 48_000);
+                            let _ = req.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2);
+                            let _ = req.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+                            if reader.SetCurrentMediaType(a_idx, None, &req).is_ok() {
+                                if pcm_in.is_none() {
+                                    pcm_in = reader.GetCurrentMediaType(a_idx).ok();
+                                }
+                                active_audio_streams.push(a_idx);
+                            } else {
+                                let _ = reader.SetStreamSelection(a_idx, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            let open_writer = |hw: bool, out_w: u32, out_h: u32| -> RResult<(IMFSinkWriter, u32, Option<u32>, u32, u32)> {
+                let mut attrs: Option<IMFAttributes> = None;
+                MFCreateAttributes(&mut attrs, 4).map_err(err)?;
+                let attrs = attrs.ok_or_else(|| RecorderError::Other("sink attrs".into()))?;
+                attrs
+                    .SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)
+                    .map_err(err)?;
+                let _ = attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1);
+                let _ = attrs.SetUINT32(
+                    &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+                    if hw { 1 } else { 0 },
+                );
+
+                let w_dest = wide(dest);
+                let writer = MFCreateSinkWriterFromURL(PCWSTR(w_dest.as_ptr()), None, &attrs)
+                    .map_err(err)?;
+
+                let v_out_mt = MFCreateMediaType().map_err(err)?;
+                v_out_mt
+                    .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+                    .map_err(err)?;
+                v_out_mt
+                    .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)
+                    .map_err(err)?;
+                v_out_mt
+                    .SetUINT32(&MF_MT_AVG_BITRATE, plan.video_bitrate_bps)
+                    .map_err(err)?;
+                v_out_mt
+                    .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
+                    .map_err(err)?;
+                v_out_mt
+                    .SetUINT64(&MF_MT_FRAME_SIZE, ((out_w as u64) << 32) | out_h as u64)
+                    .map_err(err)?;
+                v_out_mt
+                    .SetUINT64(&MF_MT_FRAME_RATE, ((fps_num as u64) << 32) | fps_den as u64)
+                    .map_err(err)?;
+                v_out_mt
+                    .SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1u64 << 32) | 1u64)
+                    .map_err(err)?;
+                let _ = v_out_mt.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32);
+                let _ = v_out_mt.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, fps_num.max(1));
+                let v_out = writer.AddStream(&v_out_mt).map_err(err)?;
+                writer
+                    .SetInputMediaType(v_out, &nv12_in, None)
+                    .map_err(err)?;
+
+                let a_out = match pcm_in.as_ref() {
+                    Some(in_mt) if plan.audio_bitrate_bps > 0 => {
+                        let add_aac = || -> RResult<u32> {
+                            let aac = MFCreateMediaType().map_err(err)?;
+                            aac.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+                                .map_err(err)?;
+                            aac.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)
+                                .map_err(err)?;
+                            aac.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, target_sr)
+                                .map_err(err)?;
+                            aac.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, target_ch)
+                                .map_err(err)?;
+                            aac.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+                                .map_err(err)?;
+                            aac.SetUINT32(
+                                &MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+                                (plan.audio_bitrate_bps / 8).max(12_000),
+                            )
+                            .map_err(err)?;
+                            let _ = aac.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0);
+                            let _ = aac.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29);
+                            let s = writer.AddStream(&aac).map_err(err)?;
+                            writer.SetInputMediaType(s, in_mt, None).map_err(err)?;
+                            Ok(s)
+                        };
+                        add_aac().ok()
+                    }
+                    _ => None,
+                };
+
+                writer.BeginWriting().map_err(err)?;
+                Ok((writer, v_out, a_out, out_w, out_h))
+            };
+
+            let (writer, v_out, a_out, out_w, out_h) = open_writer(true, plan.width, plan.height)
+                .or_else(|_| {
+                    let _ = std::fs::remove_file(dest);
+                    open_writer(false, plan.width, plan.height)
+                })
+                .or_else(|_| {
+                    let _ = std::fs::remove_file(dest);
+                    open_writer(true, src_w, src_h)
+                })
+                .or_else(|_| {
+                    let _ = std::fs::remove_file(dest);
+                    open_writer(false, src_w, src_h)
+                })?;
+
+            if a_out.is_none() {
+                for &a_idx in &active_audio_streams {
+                    let _ = reader.SetStreamSelection(a_idx, false);
+                }
+                active_audio_streams.clear();
+            }
+
+            let start_hns = (start.max(0.0) as f64 * HNS_PER_SECOND as f64) as i64;
+            let end_hns = (end.max(0.0) as f64 * HNS_PER_SECOND as f64) as i64;
+            let seek_pos = (start_hns - HNS_PER_SECOND / 2).max(0);
+            let var = windows::core::PROPVARIANT::from(seek_pos);
+            reader
+                .SetCurrentPosition(&windows::core::GUID::zeroed(), &var)
+                .map_err(err)?;
+
+            let mut base: Option<i64> = None;
+            let mut last_end = start_hns;
+            let mut wrote_video = 0usize;
+            let mut video_done = false;
+            let mut audio_done: Vec<bool> = vec![false; active_audio_streams.len()];
+            let mut pending_single_audio: std::collections::VecDeque<(IMFSample, i64, i64)> =
+                std::collections::VecDeque::with_capacity(64);
+            let mut mix_queues: Vec<std::collections::VecDeque<i16>> =
+                vec![std::collections::VecDeque::with_capacity(8192); active_audio_streams.len()];
+            let mut mixed_frames_written: i64 = 0;
+
+            let drain_mixed_audio = |queues: &mut [std::collections::VecDeque<i16>],
+                                     written: &mut i64,
+                                     flush_all: bool,
+                                     ao: u32|
+             -> RResult<()> {
+                // 960 stereo frames = 1920 i16 samples = 20 ms at 48 kHz.
+                const CHUNK_SAMPLES: usize = 960 * 2;
+                loop {
+                    let ready = if flush_all {
+                        queues.iter().any(|q| !q.is_empty())
+                    } else {
+                        queues.iter().all(|q| q.len() >= CHUNK_SAMPLES)
+                    };
+                    if !ready {
+                        break;
+                    }
+                    let take = if flush_all {
+                        queues
+                            .iter()
+                            .map(|q| q.len())
+                            .max()
+                            .unwrap_or(0)
+                            .min(CHUNK_SAMPLES)
+                    } else {
+                        CHUNK_SAMPLES
+                    };
+                    let even_take = take & !1;
+                    if even_take == 0 {
+                        for q in queues.iter_mut() {
+                            q.clear();
+                        }
+                        break;
+                    }
+                    let mut mixed = vec![0i16; even_take];
+                    for q in queues.iter_mut() {
+                        for out_s in mixed.iter_mut() {
+                            if let Some(s) = q.pop_front() {
+                                *out_s = (*out_s as i32 + s as i32).clamp(-32768, 32767) as i16;
+                            }
+                        }
+                    }
+                    let frames = (even_take / 2) as i64;
+                    let pts_hns = (*written * HNS_PER_SECOND) / 48_000;
+                    let dur_hns = (frames * HNS_PER_SECOND) / 48_000;
+                    *written += frames;
+                    let sample = pcm_bytes_to_sample(&mixed, pts_hns, dur_hns)?;
+                    writer.WriteSample(ao, &sample).map_err(err)?;
+                }
+                Ok(())
+            };
+
+            loop {
+                let mut stream_index = 0u32;
+                let mut flags = 0u32;
+                let mut ts = 0i64;
+                let mut sample: Option<IMFSample> = None;
+                reader
+                    .ReadSample(
+                        MF_SOURCE_READER_ANY_STREAM.0 as u32,
+                        0,
+                        Some(&mut stream_index),
+                        Some(&mut flags),
+                        Some(&mut ts),
+                        Some(&mut sample),
+                    )
+                    .map_err(err)?;
+
+                if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32) != 0 {
+                    if stream_index == video_stream_idx {
+                        if let Ok(updated) = reader.GetCurrentMediaType(video_stream_idx) {
+                            let _ = writer.SetInputMediaType(v_out, &updated, None);
+                        }
+                    } else if active_audio_streams.len() == 1
+                        && active_audio_streams[0] == stream_index
+                    {
+                        if let Some(ao) = a_out {
+                            if let Ok(updated) = reader.GetCurrentMediaType(stream_index) {
+                                let _ = writer.SetInputMediaType(ao, &updated, None);
+                            }
+                        }
+                    }
+                }
+
+                let all_audio_done = |d: &[bool]| d.iter().all(|x| *x);
+
+                if (flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    if stream_index == video_stream_idx {
+                        video_done = true;
+                    } else if let Some(pos) =
+                        active_audio_streams.iter().position(|&i| i == stream_index)
+                    {
+                        audio_done[pos] = true;
+                    } else {
+                        break;
+                    }
+                    if video_done && all_audio_done(&audio_done) {
+                        break;
+                    }
+                    continue;
+                }
+                let Some(sample) = sample else { continue };
+
+                if stream_index == video_stream_idx {
+                    if ts >= end_hns {
+                        video_done = true;
+                        if all_audio_done(&audio_done) {
+                            break;
+                        }
+                        continue;
+                    }
+                    let dur = sample.GetSampleDuration().unwrap_or(frame_hns).max(1);
+                    if ts + dur <= start_hns {
+                        continue;
+                    }
+                    let base_ts = match base {
+                        Some(b) => b,
+                        None => {
+                            base = Some(ts);
+                            if let Some(ao) = a_out {
+                                if active_audio_streams.len() == 1 {
+                                    while let Some((asample, ats, adur)) =
+                                        pending_single_audio.pop_front()
+                                    {
+                                        if ats + adur > ts && ats < end_hns {
+                                            let _ = asample.SetSampleTime((ats - ts).max(0));
+                                            writer.WriteSample(ao, &asample).map_err(err)?;
+                                        }
+                                    }
+                                }
+                            } else {
+                                pending_single_audio.clear();
+                            }
+                            ts
+                        }
+                    };
+                    let clipped_dur = if ts + dur > end_hns {
+                        (end_hns - ts).max(1)
+                    } else {
+                        dur
+                    };
+                    let _ = sample.SetSampleDuration(clipped_dur);
+                    sample
+                        .SetSampleTime((ts - base_ts).max(0))
+                        .map_err(err)?;
+                    last_end = last_end.max(ts + clipped_dur);
+                    writer.WriteSample(v_out, &sample).map_err(err)?;
+                    wrote_video += 1;
+                } else if let Some(pos) =
+                    active_audio_streams.iter().position(|&i| i == stream_index)
+                {
+                    if let Some(ao) = a_out {
+                        if ts >= end_hns {
+                            audio_done[pos] = true;
+                            if video_done && all_audio_done(&audio_done) {
+                                break;
+                            }
+                            continue;
+                        }
+                        let dur = sample.GetSampleDuration().unwrap_or(0);
+                        if ts + dur <= start_hns {
+                            continue;
+                        }
+                        if active_audio_streams.len() == 1 {
+                            if let Some(base_ts) = base {
+                                sample
+                                    .SetSampleTime((ts - base_ts).max(0))
+                                    .map_err(err)?;
+                                writer.WriteSample(ao, &sample).map_err(err)?;
+                            } else {
+                                if pending_single_audio.len() >= 64 {
+                                    pending_single_audio.pop_front();
+                                }
+                                pending_single_audio.push_back((sample, ts, dur));
+                            }
+                        } else {
+                            let pcm = extract_pcm_i16(&sample)?;
+                            mix_queues[pos].extend(pcm);
+                            drain_mixed_audio(
+                                &mut mix_queues,
+                                &mut mixed_frames_written,
+                                false,
+                                ao,
+                            )?;
+                        }
+                    }
+                }
+            }
+
+            if active_audio_streams.len() > 1 {
+                if let Some(ao) = a_out {
+                    drain_mixed_audio(&mut mix_queues, &mut mixed_frames_written, true, ao)?;
+                }
+            }
+
+            let base_ts = base.filter(|_| wrote_video > 0).ok_or_else(|| {
+                RecorderError::Other("no video frames found in the selected range".into())
+            })?;
+            writer.Finalize().map_err(err)?;
+            let duration = (last_end - base_ts).max(0) as f32 / HNS_PER_SECOND as f32;
+            Ok((duration, out_w, out_h))
+        }
+    }
+
+    pub(super) fn export_fit_to_size(
+        source: &Path,
+        dest: &Path,
+        start: f32,
+        end: f32,
+        target_mb: f32,
+    ) -> RResult<(f32, u32, u32, FitExportPlan)> {
+        let info = probe(source)?;
+        let span = (end - start).max(0.5);
+        let plan = compute_fit_to_size_plan(
+            info.width.max(16),
+            info.height.max(16),
+            span,
+            target_mb,
+            info.has_audio,
+        );
+        let (mut duration, mut out_w, mut out_h) =
+            transcode_fit_to_size_pass(source, dest, start, end, plan)?;
+        let mut final_plan = plan;
+
+        // If H.264 VBR overshot the target file size, run one calibrated retry pass.
+        let size_bytes = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        if size_bytes > plan.target_bytes && size_bytes > 0 {
+            let ratio = (plan.target_bytes as f64 * 0.90) / (size_bytes as f64);
+            let adj_video_bps = ((plan.video_bitrate_bps as f64) * ratio)
+                .clamp(220_000.0, plan.video_bitrate_bps as f64)
+                .round() as u32;
+            let retry_max_h = if adj_video_bps < 1_200_000 {
+                540
+            } else if adj_video_bps < 2_800_000 {
+                720
+            } else {
+                plan.height
+            };
+            let (rw, rh) = if plan.height > retry_max_h {
+                let h = (retry_max_h & !1).max(16);
+                let w = ((plan.width as f64 * h as f64 / plan.height as f64).round() as u32) & !1;
+                (w.max(16), h)
+            } else {
+                (plan.width, plan.height)
+            };
+            final_plan = FitExportPlan {
+                width: rw,
+                height: rh,
+                video_bitrate_bps: adj_video_bps,
+                audio_bitrate_bps: plan.audio_bitrate_bps.min(96_000),
+                target_bytes: plan.target_bytes,
+            };
+            let _ = std::fs::remove_file(dest);
+            let (d2, w2, h2) = transcode_fit_to_size_pass(source, dest, start, end, final_plan)?;
+            duration = d2;
+            out_w = w2;
+            out_h = h2;
+        }
+        Ok((duration, out_w, out_h, final_plan))
+    }
+
     pub(super) fn trim(
         source: &Path,
         dest: &Path,
@@ -1362,6 +2056,31 @@ mod imp {
             &bytes[a.min(bytes.len())..b.min(bytes.len()).max(a.min(bytes.len()))],
         )?;
         Ok(((end - start).max(0.0), start))
+    }
+
+    pub(super) fn export_fit_to_size(
+        source: &Path,
+        dest: &Path,
+        start: f32,
+        end: f32,
+        target_mb: f32,
+    ) -> RResult<(f32, u32, u32, FitExportPlan)> {
+        let info = probe(source)?;
+        let span = (end - start).max(0.5);
+        let plan = compute_fit_to_size_plan(
+            info.width,
+            info.height,
+            span,
+            target_mb,
+            info.has_audio,
+        );
+        let src_bytes = std::fs::read(source)?;
+        let cap = (plan.target_bytes as usize).min(src_bytes.len().max(64));
+        let mut out = vec![0u8; cap];
+        let copy_len = src_bytes.len().min(cap);
+        out[..copy_len].copy_from_slice(&src_bytes[..copy_len]);
+        std::fs::write(dest, &out)?;
+        Ok((span, plan.width, plan.height, plan))
     }
 }
 
@@ -1453,6 +2172,67 @@ pub fn trim_stream_copy(
         size_bytes,
         elapsed_ms: t0.elapsed().as_secs_f32() * 1000.0,
         snapped_start_seconds: snapped,
+    })
+}
+
+/// Transcodes `[start .. end]` of `source` into the managed `%APPDATA%\KAGE\exports\`
+/// cache sized to fit cleanly under `target_mb`, keeping at most 8 cached exports
+/// so the user's Clip Library never gets cluttered with duplicates.
+pub fn export_fit_to_size(
+    source: &Path,
+    start: f32,
+    end: f32,
+    target_mb: f32,
+) -> RResult<FitExportResult> {
+    export_fit_to_size_in_dir(source, &exports_cache_dir(), start, end, target_mb)
+}
+
+fn export_fit_to_size_in_dir(
+    source: &Path,
+    export_dir: &Path,
+    start: f32,
+    end: f32,
+    target_mb: f32,
+) -> RResult<FitExportResult> {
+    if !start.is_finite() || !end.is_finite() || end <= start {
+        return Err(RecorderError::Other(
+            "export end must be greater than export start".into(),
+        ));
+    }
+    if !source.exists() {
+        return Err(RecorderError::Io(format!(
+            "source clip not found: {}",
+            source.display()
+        )));
+    }
+    std::fs::create_dir_all(export_dir)?;
+    let dest = suggested_export_path_in_dir(export_dir, source, target_mb);
+    let t0 = std::time::Instant::now();
+    let (duration, width, height, plan) =
+        match imp::export_fit_to_size(source, &dest, start, end, target_mb) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = std::fs::remove_file(&dest);
+                return Err(e);
+            }
+        };
+    let size_bytes = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    prune_exports_cache_in(export_dir, 8);
+
+    Ok(FitExportResult {
+        path: dest.to_string_lossy().to_string(),
+        file_name: dest
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        duration_seconds: duration,
+        size_bytes,
+        target_bytes: plan.target_bytes,
+        width,
+        height,
+        video_bitrate_kbps: plan.video_bitrate_bps / 1000,
+        elapsed_ms: t0.elapsed().as_secs_f32() * 1000.0,
+        copied_to_clipboard: false,
     })
 }
 
@@ -1728,6 +2508,90 @@ mod tests {
             "expected trimmed duration near 3.5s, got {}",
             probed.duration_seconds
         );
+        std::fs::remove_dir_all(&out_dir).ok();
+    }
+
+    #[test]
+    fn fit_to_size_plan_respects_budget_and_scales_intelligently() {
+        // 60s 1080p clip for Discord 9.5 MB -> ~1.1 Mbps video -> drops to 540p cleanly.
+        let discord_long = super::compute_fit_to_size_plan(1920, 1080, 60.0, 9.5, true);
+        assert_eq!(discord_long.target_bytes, 9_500_000);
+        assert_eq!(discord_long.height, 540);
+        assert_eq!(discord_long.width, 960);
+        assert_eq!(discord_long.audio_bitrate_bps, 96_000);
+        assert!(discord_long.video_bitrate_bps < 1_200_000);
+
+        // 20s 1600x900 clip for Discord 9.5 MB -> ~3.4 Mbps video -> keeps 1600x900 native.
+        let discord_short = super::compute_fit_to_size_plan(1600, 900, 20.0, 9.5, true);
+        assert_eq!(discord_short.width, 1600);
+        assert_eq!(discord_short.height, 900);
+        assert_eq!(discord_short.audio_bitrate_bps, 128_000);
+        assert!(discord_short.video_bitrate_bps > 3_000_000);
+
+        // 45s 1920x1080 clip for WhatsApp 16 MB -> ~2.5 Mbps video -> scales to 720p (1280x720).
+        let wa = super::compute_fit_to_size_plan(1920, 1080, 45.0, 16.0, true);
+        assert_eq!(wa.width, 1280);
+        assert_eq!(wa.height, 720);
+        assert_eq!(wa.target_bytes, 16_000_000);
+    }
+
+    #[test]
+    fn exports_cache_prunes_oldest_files_beyond_limit() {
+        let dir = temp_dir("prune-exports");
+        for i in 0..10 {
+            let p = dir.join(format!("clip_{i}.mp4"));
+            std::fs::write(&p, b"data").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        super::prune_exports_cache_in(&dir, 4);
+        let remaining = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("mp4"))
+            .count();
+        assert_eq!(remaining, 4);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(all(windows, not(feature = "headless-sim")))]
+    #[test]
+    fn real_clip_fit_to_size_export_hits_discord_target() {
+        let candidate_dirs = [
+            Path::new(r"D:\ClipFlow\valorant-win64-shipping"),
+            Path::new(r"D:\ClipFlow\chrome"),
+        ];
+        let clip = candidate_dirs
+            .iter()
+            .filter_map(|d| std::fs::read_dir(d).ok())
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+                    && p.metadata().map(|m| m.len() > 2_000_000).unwrap_or(false)
+            });
+        let Some(clip) = clip else {
+            return;
+        };
+        let info = super::probe(&clip).expect("probe clip");
+        let span = info.duration_seconds.min(12.0);
+        if span < 2.0 {
+            return;
+        }
+        let out_dir = temp_dir("fit-export-real");
+        // Target 2.0 MB for a short segment so compression actually runs and shrinks.
+        let res = super::export_fit_to_size_in_dir(&clip, &out_dir, 0.0, span, 2.0)
+            .expect("fit-to-size export");
+        assert!(res.size_bytes > 0);
+        assert!(
+            res.size_bytes <= 2_300_000,
+            "expected exported MP4 near/under 2.0 MB, got {} bytes",
+            res.size_bytes
+        );
+        let probed = super::probe(Path::new(&res.path)).expect("probe fit export");
+        assert!(probed.duration_seconds > 1.0);
         std::fs::remove_dir_all(&out_dir).ok();
     }
 }

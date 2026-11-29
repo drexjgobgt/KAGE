@@ -8,6 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::foreground;
 use crate::media::recorder::{default_output_dir, Codec, RecorderConfig};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AudioIsolationMode {
+    /// Capture ONLY audio produced by apps listed in `audio_app_targets`.
+    #[default]
+    Include,
+    /// Capture all desktop audio EXCEPT apps listed in `audio_app_targets`.
+    Exclude,
+}
+
 /// One per-game capture preset. Applying a profile copies its capture values
 /// into the global settings; the buffer window applies to the running engine
 /// immediately, fps/bitrate/codec on the next engine start.
@@ -76,6 +86,14 @@ pub struct Settings {
     #[serde(default)]
     pub mic_device_id: Option<String>,
     #[serde(default)]
+    pub audio_app_isolation: bool,
+    #[serde(default)]
+    pub audio_app_mode: AudioIsolationMode,
+    #[serde(default)]
+    pub audio_app_targets: Vec<String>,
+    #[serde(default)]
+    pub separate_audio_tracks: bool,
+    #[serde(default)]
     pub adaptive_eco: bool,
     #[serde(default = "default_30")]
     pub eco_battery_threshold_pct: u32,
@@ -134,6 +152,10 @@ impl Default for Settings {
             game_volume: 100,
             mic_volume: 100,
             mic_device_id: None,
+            audio_app_isolation: false,
+            audio_app_mode: AudioIsolationMode::Include,
+            audio_app_targets: Vec::new(),
+            separate_audio_tracks: false,
             adaptive_eco: false,
             eco_battery_threshold_pct: 30,
             eco_ram_free_gbs: 4,
@@ -227,6 +249,10 @@ impl Settings {
             game_volume: self.game_volume.clamp(0, 100),
             mic_volume: self.mic_volume.clamp(0, 100),
             mic_device_id: self.mic_device_id.clone(),
+            audio_app_isolation: self.audio_app_isolation,
+            audio_app_mode: self.audio_app_mode,
+            audio_app_targets: self.audio_app_targets.clone(),
+            separate_audio_tracks: self.separate_audio_tracks,
             output_dir: PathBuf::from(&self.output_dir),
             output_subfolder: None,
         };

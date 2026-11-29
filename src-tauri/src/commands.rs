@@ -9,12 +9,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::clipmeta::{ClipMetaEntry, ClipMetaStore};
 use crate::foreground::ForegroundGame;
-use crate::media::library::{self, ClipMetadata, TrimResult};
+use crate::media::library::{self, ClipMetadata, FitExportResult, TrimResult};
 use crate::media::recorder::{
     enumerate_monitors, free_disk_bytes, CaptureEngine, ClipWriteResult, Codec, EngineStats,
     MonitorInfo,
 };
-use crate::settings::{CaptureProfile, ProfileMapEntry, Settings};
+use crate::settings::{AudioIsolationMode, CaptureProfile, ProfileMapEntry, Settings};
 
 pub struct AppState {
     pub engine: Arc<CaptureEngine>,
@@ -784,6 +784,33 @@ pub fn copy_clip_to_clipboard(state: State<'_, AppState>, path: String) -> Resul
 }
 
 #[tauri::command]
+pub async fn export_clip_for_size(
+    state: State<'_, AppState>,
+    source_path: String,
+    start_time: f32,
+    end_time: f32,
+    target_mb: f32,
+    copy_to_clipboard: Option<bool>,
+) -> Result<FitExportResult, String> {
+    let dir = state.output_dir();
+    let imported = state.imported_videos.read().clone();
+    let do_copy = copy_to_clipboard.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        let safe = validate_accessible_video_path(&dir, &imported, &source_path)?;
+        let mut res = library::export_fit_to_size(&safe, start_time, end_time, target_mb)
+            .map_err(|e| e.to_string())?;
+        if do_copy {
+            let exported_path = strip_verbatim_prefix(Path::new(&res.path));
+            clipboard::copy_files(&[exported_path])?;
+            res.copied_to_clipboard = true;
+        }
+        Ok(res)
+    })
+    .await
+    .map_err(|e| format!("export task panicked: {e}"))?
+}
+
+#[tauri::command]
 pub fn copy_clips_to_clipboard(
     state: State<'_, AppState>,
     paths: Vec<String>,
@@ -988,6 +1015,10 @@ pub struct SettingsPatch {
     pub mic_volume: Option<u32>,
     #[serde(default, deserialize_with = "deserialize_double_opt")]
     pub mic_device_id: Option<Option<String>>,
+    pub audio_app_isolation: Option<bool>,
+    pub audio_app_mode: Option<AudioIsolationMode>,
+    pub audio_app_targets: Option<Vec<String>>,
+    pub separate_audio_tracks: Option<bool>,
     pub adaptive_eco: Option<bool>,
     pub eco_battery_threshold_pct: Option<u32>,
     pub eco_ram_free_gbs: Option<u32>,
@@ -1095,6 +1126,18 @@ pub fn update_settings(
     }
     if let Some(opt_v) = patch.mic_device_id.clone() {
         s.mic_device_id = opt_v.filter(|v| !(v.trim().is_empty() || v == "default"));
+    }
+    if let Some(v) = patch.audio_app_isolation {
+        s.audio_app_isolation = v;
+    }
+    if let Some(v) = patch.audio_app_mode {
+        s.audio_app_mode = v;
+    }
+    if let Some(v) = patch.audio_app_targets.clone() {
+        s.audio_app_targets = crate::media::audio::AudioIsolationConfig::normalized_targets(&v);
+    }
+    if let Some(v) = patch.separate_audio_tracks {
+        s.separate_audio_tracks = v;
     }
     if let Some(v) = patch.adaptive_eco {
         s.adaptive_eco = v;
@@ -1228,6 +1271,16 @@ pub fn update_settings(
     }
     if patch.mic_device_id.is_some() {
         state.engine.set_mic_device(s.mic_device_id.clone());
+    }
+    if patch.audio_app_isolation.is_some()
+        || patch.audio_app_mode.is_some()
+        || patch.audio_app_targets.is_some()
+    {
+        state.engine.set_audio_isolation(
+            s.audio_app_isolation,
+            s.audio_app_mode,
+            s.audio_app_targets.clone(),
+        );
     }
 
     *state.settings.write() = s.clone();
@@ -1419,6 +1472,13 @@ pub async fn get_audio_input_devices() -> Result<Vec<crate::media::audio::AudioD
     tauri::async_runtime::spawn_blocking(crate::media::audio::enumerate_audio_devices)
         .await
         .map_err(|e| format!("audio device query panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn get_audio_sessions() -> Result<Vec<crate::media::audio::AudioSessionApp>, String> {
+    tauri::async_runtime::spawn_blocking(crate::media::audio::enumerate_audio_sessions)
+        .await
+        .map_err(|e| format!("audio session query panicked: {e}"))
 }
 
 #[tauri::command]

@@ -7,10 +7,12 @@
 import type {
   AppSettings,
   AudioDevice,
+  AudioSessionApp,
   CaptureProfile,
   ClipMetadata,
   ClipSavedPayload,
   EngineStats,
+  FitExportResult,
   ForegroundGame,
   MonitorInfo,
   PowerState,
@@ -164,6 +166,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gameVolume: 100,
   micVolume: 100,
   micDeviceId: null,
+  audioAppIsolation: false,
+  audioAppMode: "include",
+  audioAppTargets: [],
+  separateAudioTracks: false,
   adaptiveEco: false,
   ecoBatteryThresholdPct: 30,
   ecoRamFreeGbs: 4,
@@ -531,6 +537,42 @@ export const kage = {
     await navigator.clipboard?.writeText(path);
   },
 
+  async exportClipForSize(
+    sourcePath: string,
+    startTime: number,
+    endTime: number,
+    targetMb: number,
+    copyToClipboard: boolean = true,
+  ): Promise<FitExportResult> {
+    if (isTauri()) {
+      return invoke<FitExportResult>("export_clip_for_size", {
+        sourcePath,
+        startTime,
+        endTime,
+        targetMb,
+        copyToClipboard,
+      });
+    }
+    const span = Math.max(0.5, endTime - startTime);
+    const targetBytes = Math.round(targetMb * 1_000_000);
+    const sizeBytes = Math.round(targetBytes * 0.91);
+    if (copyToClipboard) {
+      await navigator.clipboard?.writeText(sourcePath).catch(() => {});
+    }
+    return {
+      path: `${sourcePath.replace(/\.[^.]+$/, "")}_${targetMb}mb.mp4`,
+      file_name: `export_${targetMb}mb.mp4`,
+      duration_seconds: span,
+      size_bytes: sizeBytes,
+      target_bytes: targetBytes,
+      width: span > 35 && targetMb <= 10 ? 960 : 1280,
+      height: span > 35 && targetMb <= 10 ? 540 : 720,
+      video_bitrate_kbps: Math.max(250, Math.round((sizeBytes * 8) / span / 1000)),
+      elapsed_ms: 420,
+      copied_to_clipboard: copyToClipboard,
+    };
+  },
+
   async revealClip(path: string): Promise<void> {
     if (isTauri()) {
       await invoke("reveal_clip_in_folder", { path });
@@ -709,6 +751,21 @@ export const kage = {
     return [
       { id: "default", name: "Default (System Default)", isDefault: true },
       { id: "mock_realtek", name: "Microphone (Realtek Audio)", isDefault: false },
+    ];
+  },
+
+  async getAudioSessions(): Promise<AudioSessionApp[]> {
+    if (isTauri()) return invoke<AudioSessionApp[]>("get_audio_sessions");
+    return [
+      {
+        pid: 4120,
+        exe: "valorant-win64-shipping.exe",
+        displayName: "VALORANT",
+        active: true,
+      },
+      { pid: 5832, exe: "discord.exe", displayName: "Discord", active: true },
+      { pid: 7410, exe: "spotify.exe", displayName: "Spotify", active: true },
+      { pid: 9012, exe: "chrome.exe", displayName: "Google Chrome", active: false },
     ];
   },
 

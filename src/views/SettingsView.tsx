@@ -1,13 +1,16 @@
-import { useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { kage } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
 import type {
   AppSettings,
   AudioDevice,
+  AudioIsolationMode,
+  AudioSessionApp,
   EngineStats,
   MonitorInfo,
   PowerState,
 } from "../lib/types";
-import { IconFolder, IconMonitor, IconRefresh } from "../components/Icons";
+import { IconFolder, IconMonitor, IconPlus, IconRefresh } from "../components/Icons";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -94,6 +97,53 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [capturing, setCapturing] = useState<HotkeyField | null>(null);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+  const [audioSessions, setAudioSessions] = useState<AudioSessionApp[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [customAppExe, setCustomAppExe] = useState("");
+
+  const refreshAudioSessions = useCallback(async () => {
+    setLoadingSessions(true);
+    try {
+      const list = await kage.getAudioSessions();
+      setAudioSessions(list);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (settings.audioAppIsolation) {
+      void refreshAudioSessions();
+    }
+  }, [settings.audioAppIsolation, refreshAudioSessions]);
+
+  const normalizedTargets = settings.audioAppTargets.map((t) => t.toLowerCase());
+
+  const toggleAudioAppTarget = (exe: string) => {
+    const clean = exe.trim().toLowerCase();
+    if (!clean) return;
+    const exists = normalizedTargets.includes(clean);
+    const next = exists
+      ? normalizedTargets.filter((t) => t !== clean)
+      : [...normalizedTargets, clean];
+    onPatchSettings({ audioAppTargets: next });
+  };
+
+  const addCustomAudioApp = () => {
+    const raw = customAppExe.trim().toLowerCase();
+    if (!raw) return;
+    const exe = raw.endsWith(".exe") ? raw : `${raw}.exe`;
+    if (!normalizedTargets.includes(exe)) {
+      onPatchSettings({ audioAppTargets: [...normalizedTargets, exe] });
+    }
+    setCustomAppExe("");
+  };
+
+  const offlineSavedTargets = normalizedTargets.filter(
+    (t) => !audioSessions.some((s) => s.exe.toLowerCase() === t),
+  );
 
   const engineRunning = stats.state !== "idle";
   const needsEngineRestart =
@@ -389,10 +439,152 @@ export function SettingsView({
                 onChange={(v) => onPatchSettings({ captureSystemAudio: v })}
               />
               <ToggleRow
+                label="Per-App Audio Capture (Process Loopback)"
+                hint="Select exact app audio outputs to capture or exclude (Windows 10 21H2 / 11). Applies live without restarting."
+                checked={settings.audioAppIsolation}
+                onChange={(v) => onPatchSettings({ audioAppIsolation: v })}
+              />
+              {settings.audioAppIsolation && (
+                <div className="flex flex-col gap-2.5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-[8px] border border-[#6E655E] bg-[#0A0908] p-0.5 text-[11px]">
+                      {(
+                        [
+                          { id: "include" as AudioIsolationMode, label: "Capture Selected Only" },
+                          { id: "exclude" as AudioIsolationMode, label: "Exclude Selected" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onPatchSettings({ audioAppMode: opt.id })}
+                          className={`rounded-[6px] px-2.5 py-1 font-medium transition-colors ${
+                            settings.audioAppMode === opt.id
+                              ? "bg-[#E6C29F] text-[#0A0908]"
+                              : "text-[#B5AA9F] hover:text-[#F3ECE4]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loadingSessions}
+                      onClick={() => void refreshAudioSessions()}
+                      className="inline-flex items-center gap-1 rounded-[7px] border border-[#6E655E] bg-[#1A1715] px-2.5 py-1 text-[11px] text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-50"
+                    >
+                      <IconRefresh className="h-3 w-3" />
+                      <span>{loadingSessions ? "Scanning..." : "Refresh Apps"}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-[#94897E]">
+                    {settings.audioAppMode === "include"
+                      ? "Only checked applications will be recorded. Unchecked apps (e.g. Spotify or browser) stay silent."
+                      : "All desktop audio is recorded except the checked applications below."}
+                  </p>
+
+                  <div className="max-h-40 overflow-y-auto rounded-[8px] border border-[#282320] bg-[#0A0908] divide-y divide-[#1E1A18]">
+                    {audioSessions.length === 0 ? (
+                      <div className="px-3 py-3 text-[11px] text-[#94897E]">
+                        No active audio apps detected right now. Launch a game or app playing sound and click Refresh, or add its .exe below.
+                      </div>
+                    ) : (
+                      audioSessions.map((app) => {
+                        const checked = normalizedTargets.includes(app.exe.toLowerCase());
+                        return (
+                          <label
+                            key={app.exe}
+                            className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-[#151210]"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleAudioAppTarget(app.exe)}
+                                className="h-3.5 w-3.5 shrink-0 accent-[#E6C29F]"
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate font-medium text-[#F3ECE4]">
+                                  {app.displayName}
+                                </div>
+                                <div className="truncate font-mono text-[10px] text-[#94897E]">
+                                  {app.exe}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                                app.active
+                                  ? "border border-[#4ADE80]/40 bg-[#101A14] text-[#4ADE80]"
+                                  : "border border-[#282320] bg-[#141110] text-[#94897E]"
+                              }`}
+                            >
+                              {app.active ? "Active" : "Idle"}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {offlineSavedTargets.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] uppercase tracking-[0.12em] text-[#94897E]">
+                        Saved (not running):
+                      </span>
+                      {offlineSavedTargets.map((exe) => (
+                        <button
+                          key={exe}
+                          type="button"
+                          onClick={() => toggleAudioAppTarget(exe)}
+                          title={`Remove ${exe}`}
+                          className="inline-flex items-center gap-1 rounded-[6px] border border-[#6E655E] bg-[#1A1715] px-2 py-0.5 font-mono text-[10px] text-[#E6C29F] hover:border-[#C92A32] hover:text-[#FF6B6F]"
+                        >
+                          <span>{exe}</span>
+                          <span aria-hidden="true">x</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addCustomAudioApp();
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={customAppExe}
+                      onChange={(e) => setCustomAppExe(e.target.value)}
+                      placeholder="Add app manually (e.g. valorant-win64-shipping.exe)"
+                      aria-label="Add audio target executable"
+                      className="min-w-0 flex-1 rounded-[7px] border border-[#6E655E] bg-[#0A0908] px-2.5 py-1.5 font-mono text-[11px] text-[#F3ECE4] placeholder:text-[#94897E] focus:border-[#E6C29F] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1 rounded-[7px] border border-[#6E655E] bg-[#1A1715] px-2.5 py-1.5 text-[11px] font-medium text-[#F3ECE4] hover:border-[#E6C29F]"
+                    >
+                      <IconPlus className="h-3 w-3" />
+                      <span>Add</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+              <ToggleRow
                 label="Capture Microphone"
-                hint="Mixes selected input device live with system audio."
+                hint="Captures selected microphone alongside game or selected app audio."
                 checked={settings.captureMicrophone}
                 onChange={(v) => onPatchSettings({ captureMicrophone: v })}
+              />
+              <ToggleRow
+                label="Separate Audio Tracks (Game + Mic)"
+                hint="Writes Game/App audio as Track 1 and Microphone as Track 2 in MP4. Fit-to-Size export merges both for Discord."
+                checked={settings.separateAudioTracks}
+                onChange={(v) => onPatchSettings({ separateAudioTracks: v })}
               />
             </div>
 
@@ -608,7 +800,7 @@ export function SettingsView({
           </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#282320] pt-3 text-xs text-[#94897E]">
-            <span>KAGE Studio v2.0.3</span>
+            <span>KAGE Studio v2.0.4</span>
             <span>Local capture engine without cloud uploads or telemetry.</span>
           </div>
         </div>

@@ -89,6 +89,19 @@ export interface TrimResult {
   snapped_start_seconds: number;
 }
 
+export interface FitExportResult {
+  path: string;
+  file_name: string;
+  duration_seconds: number;
+  size_bytes: number;
+  target_bytes: number;
+  width: number;
+  height: number;
+  video_bitrate_kbps: number;
+  elapsed_ms: number;
+  copied_to_clipboard: boolean;
+}
+
 export interface SplitResult {
   partA: TrimResult;
   partB: TrimResult;
@@ -115,6 +128,15 @@ export interface AudioDevice {
   id: string;
   name: string;
   isDefault: boolean;
+}
+
+export type AudioIsolationMode = "include" | "exclude";
+
+export interface AudioSessionApp {
+  pid: number;
+  exe: string;
+  displayName: string;
+  active: boolean;
 }
 
 export interface AppSettings {
@@ -146,6 +168,10 @@ export interface AppSettings {
   gameVolume: number;
   micVolume: number;
   micDeviceId?: string | null;
+  audioAppIsolation: boolean;
+  audioAppMode: AudioIsolationMode;
+  audioAppTargets: string[];
+  separateAudioTracks: boolean;
   adaptiveEco: boolean;
   ecoBatteryThresholdPct: number;
   ecoRamFreeGbs: number;

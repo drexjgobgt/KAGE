@@ -126,6 +126,14 @@ pub struct RecorderConfig {
     pub game_volume: u32,
     pub mic_volume: u32,
     pub mic_device_id: Option<String>,
+    #[serde(default)]
+    pub audio_app_isolation: bool,
+    #[serde(default)]
+    pub audio_app_mode: crate::settings::AudioIsolationMode,
+    #[serde(default)]
+    pub audio_app_targets: Vec<String>,
+    #[serde(default)]
+    pub separate_audio_tracks: bool,
     pub output_dir: PathBuf,
     pub output_subfolder: Option<String>,
 }
@@ -147,6 +155,10 @@ impl Default for RecorderConfig {
             game_volume: 100,
             mic_volume: 100,
             mic_device_id: None,
+            audio_app_isolation: false,
+            audio_app_mode: crate::settings::AudioIsolationMode::Include,
+            audio_app_targets: Vec::new(),
+            separate_audio_tracks: false,
             output_dir: default_output_dir(),
             output_subfolder: None,
         }
@@ -247,6 +259,7 @@ impl From<std::io::Error> for RecorderError {
 pub enum TrackKind {
     Video,
     Audio,
+    AudioMic,
 }
 
 #[derive(Clone)]
@@ -340,6 +353,7 @@ impl Default for QpcClock {
 pub struct RollingRingBuffer {
     video: VecDeque<EncodedPacket>,
     audio: VecDeque<EncodedPacket>,
+    audio_mic: VecDeque<EncodedPacket>,
     window_hns: i64,
     hard_byte_cap: usize,
     bytes: usize,
@@ -352,6 +366,7 @@ impl RollingRingBuffer {
             // reserve huge VecDeque backing buffers before frames arrive.
             video: VecDeque::with_capacity((window_seconds as usize * 30).min(4096)),
             audio: VecDeque::with_capacity((window_seconds as usize * 25).min(2048)),
+            audio_mic: VecDeque::new(),
             window_hns: window_seconds as i64 * HNS_PER_SECOND,
             hard_byte_cap: hard_byte_cap_mb * 1024 * 1024,
             bytes: 0,
@@ -379,6 +394,7 @@ impl RollingRingBuffer {
         match pkt.track {
             TrackKind::Video => self.video.push_back(pkt),
             TrackKind::Audio => self.audio.push_back(pkt),
+            TrackKind::AudioMic => self.audio_mic.push_back(pkt),
         }
         self.prune();
     }
@@ -392,6 +408,7 @@ impl RollingRingBuffer {
             match pkt.track {
                 TrackKind::Video => self.video.push_back(pkt),
                 TrackKind::Audio => self.audio.push_back(pkt),
+                TrackKind::AudioMic => self.audio_mic.push_back(pkt),
             }
         }
         self.prune();
@@ -403,6 +420,16 @@ impl RollingRingBuffer {
 
     fn pop_audio(&mut self) -> bool {
         match self.audio.pop_front() {
+            Some(p) => {
+                self.bytes -= p.heap_size().min(self.bytes);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn pop_audio_mic(&mut self) -> bool {
+        match self.audio_mic.pop_front() {
             Some(p) => {
                 self.bytes -= p.heap_size().min(self.bytes);
                 true
@@ -441,7 +468,7 @@ impl RollingRingBuffer {
 
         let audio_cutoff = match self.video.front() {
             Some(p) => p.pts_hns - HNS_PER_SECOND / 5,
-            None => match self.audio.back() {
+            None => match self.audio.back().or_else(|| self.audio_mic.back()) {
                 Some(p) => p.pts_hns - self.window_hns,
                 None => i64::MIN,
             },
@@ -454,8 +481,22 @@ impl RollingRingBuffer {
                 break;
             }
         }
+        while let Some(front) = self.audio_mic.front() {
+            if front.pts_hns >= audio_cutoff {
+                break;
+            }
+            if !self.pop_audio_mic() {
+                break;
+            }
+        }
 
-        while self.bytes > self.hard_byte_cap && self.pop_audio() {}
+        while self.bytes > self.hard_byte_cap {
+            let popped_a = self.pop_audio();
+            let popped_m = self.pop_audio_mic();
+            if !popped_a && !popped_m {
+                break;
+            }
+        }
     }
 
     pub fn bytes(&self) -> usize {
@@ -477,6 +518,7 @@ impl RollingRingBuffer {
     pub fn clear(&mut self) {
         self.video.clear();
         self.audio.clear();
+        self.audio_mic.clear();
         self.bytes = 0;
     }
 
@@ -484,9 +526,19 @@ impl RollingRingBuffer {
         self.clear();
         self.video.shrink_to_fit();
         self.audio.shrink_to_fit();
+        self.audio_mic.shrink_to_fit();
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn snapshot(&self, max_seconds: Option<f32>) -> (Vec<EncodedPacket>, Vec<EncodedPacket>) {
+        let (video, audio, _) = self.snapshot_tracks(max_seconds);
+        (video, audio)
+    }
+
+    pub fn snapshot_tracks(
+        &self,
+        max_seconds: Option<f32>,
+    ) -> (Vec<EncodedPacket>, Vec<EncodedPacket>, Vec<EncodedPacket>) {
         let generation = self.video.back().map(|p| p.generation).unwrap_or(0);
         let newest = self.newest_pts();
         let lower_bound = match max_seconds {
@@ -520,8 +572,14 @@ impl RollingRingBuffer {
             .filter(|p| p.generation == generation && p.pts_hns + p.duration_hns >= audio_start)
             .cloned()
             .collect();
+        let audio_mic: Vec<EncodedPacket> = self
+            .audio_mic
+            .iter()
+            .filter(|p| p.generation == generation && p.pts_hns + p.duration_hns >= audio_start)
+            .cloned()
+            .collect();
 
-        (video, audio)
+        (video, audio, audio_mic)
     }
 }
 
@@ -738,6 +796,7 @@ pub struct CaptureEngine {
     game_gain: Arc<AtomicU32>,
     mic_gain: Arc<AtomicU32>,
     mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+    audio_isolation: Arc<parking_lot::RwLock<crate::media::audio::AudioIsolationConfig>>,
     video_format: Arc<Mutex<Option<VideoFormatHeader>>>,
     flush_lock: Mutex<()>,
     lifecycle: Mutex<()>,
@@ -769,6 +828,9 @@ impl CaptureEngine {
             game_gain: Arc::new(AtomicU32::new(1000)),
             mic_gain: Arc::new(AtomicU32::new(1000)),
             mic_device: Arc::new(parking_lot::RwLock::new(mic_dev)),
+            audio_isolation: Arc::new(parking_lot::RwLock::new(
+                crate::media::audio::AudioIsolationConfig::default(),
+            )),
             video_format: Arc::new(Mutex::new(None)),
             flush_lock: Mutex::new(()),
             lifecycle: Mutex::new(()),
@@ -948,12 +1010,23 @@ impl CaptureEngine {
             self.mic_gain
                 .store(cfg.mic_volume.min(100) * 10, Ordering::Release);
             *self.mic_device.write() = cfg.mic_device_id.clone();
+            {
+                let mut iso = self.audio_isolation.write();
+                iso.enabled = cfg.audio_app_isolation;
+                iso.mode = cfg.audio_app_mode;
+                iso.targets = crate::media::audio::AudioIsolationConfig::normalized_targets(
+                    &cfg.audio_app_targets,
+                );
+                iso.revision = iso.revision.wrapping_add(1);
+            }
             match crate::media::audio::AudioCapture::start(
                 cfg.capture_system_audio,
                 cfg.capture_microphone,
+                cfg.separate_audio_tracks,
                 Arc::clone(&self.game_gain),
                 Arc::clone(&self.mic_gain),
                 Arc::clone(&self.mic_device),
+                Arc::clone(&self.audio_isolation),
                 Arc::clone(&self.shared.ring),
                 Arc::clone(&self.shared.ring_enabled),
                 Arc::clone(&self.shared.direct_tx),
@@ -1071,6 +1144,9 @@ impl CaptureEngine {
             cfg_when_idle.clone()
         };
         let include_audio = cfg_eff.capture_system_audio || cfg_eff.capture_microphone;
+        let include_audio_mic = cfg_eff.separate_audio_tracks
+            && cfg_eff.capture_system_audio
+            && cfg_eff.capture_microphone;
         let out_dir = match &subfolder {
             Some(sub) => cfg_eff.output_dir.join(sub),
             None => cfg_eff.output_dir.clone(),
@@ -1127,6 +1203,7 @@ impl CaptureEngine {
                     rx,
                     rec_bytes,
                     include_audio,
+                    include_audio_mic,
                     writer_shared,
                 )
             })
@@ -1271,6 +1348,26 @@ impl CaptureEngine {
         *self.mic_device.write() = device_id;
     }
 
+    pub fn set_audio_isolation(
+        &self,
+        enabled: bool,
+        mode: crate::settings::AudioIsolationMode,
+        targets: Vec<String>,
+    ) {
+        let normalized = crate::media::audio::AudioIsolationConfig::normalized_targets(&targets);
+        {
+            let mut cfg = self.config.write();
+            cfg.audio_app_isolation = enabled;
+            cfg.audio_app_mode = mode;
+            cfg.audio_app_targets = normalized.clone();
+        }
+        let mut iso = self.audio_isolation.write();
+        iso.enabled = enabled;
+        iso.mode = mode;
+        iso.targets = normalized;
+        iso.revision = iso.revision.wrapping_add(1);
+    }
+
     pub fn simulate_device_loss(&self) {
         self.shared.force_device_reset.store(true, Ordering::Release);
     }
@@ -1304,17 +1401,18 @@ impl CaptureEngine {
         let t0 = Instant::now();
         let cfg = self.config.read().clone();
 
-        let (video, audio) = {
+        let (video, audio, audio_mic) = {
             let ring = self.shared.ring.lock();
             if ring.video_frames() == 0 {
                 return Err(RecorderError::EmptyBuffer);
             }
-            ring.snapshot(max_seconds)
+            ring.snapshot_tracks(max_seconds)
         };
 
         let est_bytes: u64 = video
             .iter()
             .chain(audio.iter())
+            .chain(audio_mic.iter())
             .map(|p| p.data.len() as u64)
             .sum();
         let out_dir = match &cfg.output_subfolder {
@@ -1354,7 +1452,7 @@ impl CaptureEngine {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(|| format!("{stem}.mp4"));
 
-            if let Err(e) = mux_packets_to_mp4(&path, &header, &video, &audio) {
+            if let Err(e) = mux_packets_to_mp4(&path, &header, &video, &audio, &audio_mic) {
                 let _ = std::fs::remove_file(&path);
                 return Err(e);
             }
@@ -1368,7 +1466,7 @@ impl CaptureEngine {
             (Some(a), Some(b)) => (b.pts_hns + b.duration_hns - a.pts_hns).max(0),
             _ => 0,
         };
-        let has_audio = !audio.is_empty();
+        let has_audio = !audio.is_empty() || !audio_mic.is_empty();
         let size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
 
         Ok(ClipWriteResult {
@@ -2734,11 +2832,39 @@ mod win {
         api.SetValue(key, &v)
     }
 
+    unsafe fn add_aac_stream(writer: &IMFSinkWriter) -> RResult<u32> {
+        let atype = MFCreateMediaType().map_err(hr)?;
+        atype
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+            .map_err(hr)?;
+        atype
+            .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)
+            .map_err(hr)?;
+        atype
+            .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, 48_000)
+            .map_err(hr)?;
+        atype.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2).map_err(hr)?;
+        atype
+            .SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+            .map_err(hr)?;
+        atype
+            .SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000)
+            .map_err(hr)?;
+        atype.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0).map_err(hr)?;
+        atype
+            .SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)
+            .map_err(hr)?;
+        let s = writer.AddStream(&atype).map_err(hr)?;
+        writer.SetInputMediaType(s, &atype, None).map_err(hr)?;
+        Ok(s)
+    }
+
     unsafe fn create_mp4_sink_writer(
         path: &Path,
         header: &VideoFormatHeader,
         with_audio: bool,
-    ) -> RResult<(IMFSinkWriter, u32, Option<u32>)> {
+        with_audio_mic: bool,
+    ) -> RResult<(IMFSinkWriter, u32, Option<u32>, Option<u32>)> {
         let wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
@@ -2791,36 +2917,18 @@ mod win {
         writer.SetInputMediaType(vstream, &vtype, None).map_err(hr)?;
 
         let astream = if with_audio {
-            let atype = MFCreateMediaType().map_err(hr)?;
-            atype
-                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
-                .map_err(hr)?;
-            atype
-                .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)
-                .map_err(hr)?;
-            atype
-                .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, 48_000)
-                .map_err(hr)?;
-            atype.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2).map_err(hr)?;
-            atype
-                .SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
-                .map_err(hr)?;
-            atype
-                .SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000)
-                .map_err(hr)?;
-            atype.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0).map_err(hr)?;
-            atype
-                .SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)
-                .map_err(hr)?;
-            let s = writer.AddStream(&atype).map_err(hr)?;
-            writer.SetInputMediaType(s, &atype, None).map_err(hr)?;
-            Some(s)
+            Some(add_aac_stream(&writer)?)
+        } else {
+            None
+        };
+        let astream_mic = if with_audio_mic {
+            Some(add_aac_stream(&writer)?)
         } else {
             None
         };
 
         writer.BeginWriting().map_err(hr)?;
-        Ok((writer, vstream, astream))
+        Ok((writer, vstream, astream, astream_mic))
     }
 
     pub(super) fn mux(
@@ -2828,42 +2936,73 @@ mod win {
         header: &VideoFormatHeader,
         video: &[EncodedPacket],
         audio: &[EncodedPacket],
+        audio_mic: &[EncodedPacket],
     ) -> RResult<()> {
         unsafe {
             let _session = MfSession::new()?;
-            let (writer, vstream, astream) =
-                create_mp4_sink_writer(path, header, !audio.is_empty())?;
+            let (writer, vstream, astream, astream_mic) = create_mp4_sink_writer(
+                path,
+                header,
+                !audio.is_empty(),
+                !audio_mic.is_empty(),
+            )?;
 
             let base_pts = video.first().map(|p| p.pts_hns).unwrap_or(0);
             let mut vi = 0usize;
             let mut ai = 0usize;
+            let mut mi = 0usize;
             let has_audio = astream.is_some();
+            let has_mic = astream_mic.is_some();
 
-            while vi < video.len() || (has_audio && ai < audio.len()) {
-                let take_video = match (
-                    video.get(vi),
-                    if has_audio { audio.get(ai) } else { None },
-                ) {
-                    (Some(vp), Some(ap)) => {
-                        (vp.pts_hns - base_pts).max(0) <= (ap.pts_hns - base_pts).max(0)
-                    }
-                    (Some(_), None) => true,
-                    (None, Some(_)) => false,
-                    (None, None) => break,
+            loop {
+                let v_pts = video.get(vi).map(|p| (p.pts_hns - base_pts).max(0));
+                let a_pts = if has_audio {
+                    audio.get(ai).map(|p| (p.pts_hns - base_pts).max(0))
+                } else {
+                    None
+                };
+                let m_pts = if has_mic {
+                    audio_mic.get(mi).map(|p| (p.pts_hns - base_pts).max(0))
+                } else {
+                    None
                 };
 
-                if take_video {
-                    let pkt = &video[vi];
-                    vi += 1;
-                    let t = (pkt.pts_hns - base_pts).max(0);
-                    let sample = make_sample(&pkt.data, t, pkt.duration_hns, pkt.keyframe)?;
-                    writer.WriteSample(vstream, &sample).map_err(hr)?;
-                } else if let Some(s) = astream {
-                    let pkt = &audio[ai];
-                    ai += 1;
-                    let t = (pkt.pts_hns - base_pts).max(0);
-                    let sample = make_sample(&pkt.data, t, pkt.duration_hns, true)?;
-                    writer.WriteSample(s, &sample).map_err(hr)?;
+                let next = [
+                    v_pts.map(|t| (t, 0u8)),
+                    a_pts.map(|t| (t, 1u8)),
+                    m_pts.map(|t| (t, 2u8)),
+                ]
+                .into_iter()
+                .flatten()
+                .min();
+
+                let Some((_, pick)) = next else { break };
+                match pick {
+                    0 => {
+                        let pkt = &video[vi];
+                        vi += 1;
+                        let t = (pkt.pts_hns - base_pts).max(0);
+                        let sample = make_sample(&pkt.data, t, pkt.duration_hns, pkt.keyframe)?;
+                        writer.WriteSample(vstream, &sample).map_err(hr)?;
+                    }
+                    1 => {
+                        if let Some(s) = astream {
+                            let pkt = &audio[ai];
+                            ai += 1;
+                            let t = (pkt.pts_hns - base_pts).max(0);
+                            let sample = make_sample(&pkt.data, t, pkt.duration_hns, true)?;
+                            writer.WriteSample(s, &sample).map_err(hr)?;
+                        }
+                    }
+                    _ => {
+                        if let Some(s) = astream_mic {
+                            let pkt = &audio_mic[mi];
+                            mi += 1;
+                            let t = (pkt.pts_hns - base_pts).max(0);
+                            let sample = make_sample(&pkt.data, t, pkt.duration_hns, true)?;
+                            writer.WriteSample(s, &sample).map_err(hr)?;
+                        }
+                    }
                 }
             }
 
@@ -2891,17 +3030,19 @@ mod win {
         rx: mpsc::Receiver<EncodedPacket>,
         rec_bytes: Arc<AtomicU64>,
         include_audio: bool,
+        include_audio_mic: bool,
         shared: Arc<SharedState>,
     ) -> RResult<(f32, u64, bool)> {
         unsafe {
             let _guard = DirectWriterGuard(Arc::clone(&shared));
             let _session = MfSession::new()?;
-            let mut writer_tuple: Option<(IMFSinkWriter, u32, Option<u32>)> = None;
+            let mut writer_tuple: Option<(IMFSinkWriter, u32, Option<u32>, Option<u32>)> = None;
             let mut base_pts: Option<i64> = None;
             let mut expected_gen: Option<u32> = None;
             let mut last_pts_end: i64 = 0;
             let mut wrote_audio = false;
             let mut buffered_audio: VecDeque<EncodedPacket> = VecDeque::with_capacity(128);
+            let mut buffered_audio_mic: VecDeque<EncodedPacket> = VecDeque::with_capacity(128);
             let mut last_free_check = Instant::now();
             let mut write_err: Option<RecorderError> = None;
 
@@ -2912,7 +3053,12 @@ mod win {
                             let bp = pkt.pts_hns;
                             base_pts = Some(bp);
                             expected_gen = Some(pkt.generation);
-                            let wt = create_mp4_sink_writer(path, header, include_audio)?;
+                            let wt = create_mp4_sink_writer(
+                                path,
+                                header,
+                                include_audio,
+                                include_audio_mic,
+                            )?;
                             if let Some(astream) = wt.2 {
                                 for ap in buffered_audio.drain(..) {
                                     if ap.generation == pkt.generation
@@ -2928,6 +3074,21 @@ mod win {
                             } else {
                                 buffered_audio.clear();
                             }
+                            if let Some(astream_mic) = wt.3 {
+                                for mp in buffered_audio_mic.drain(..) {
+                                    if mp.generation == pkt.generation
+                                        && mp.pts_hns + mp.duration_hns >= bp
+                                    {
+                                        let t = (mp.pts_hns - bp).max(0);
+                                        let s = make_sample(&mp.data, t, mp.duration_hns, true)?;
+                                        wt.0.WriteSample(astream_mic, &s).map_err(hr)?;
+                                        rec_bytes.fetch_add(mp.data.len() as u64, Ordering::Relaxed);
+                                        wrote_audio = true;
+                                    }
+                                }
+                            } else {
+                                buffered_audio_mic.clear();
+                            }
                             let vs = make_sample(&pkt.data, 0, pkt.duration_hns, true)?;
                             wt.0.WriteSample(wt.1, &vs).map_err(hr)?;
                             rec_bytes.fetch_add(pkt.data.len() as u64, Ordering::Relaxed);
@@ -2939,6 +3100,12 @@ mod win {
                                 buffered_audio.pop_front();
                             }
                             buffered_audio.push_back(pkt);
+                        }
+                        TrackKind::AudioMic if include_audio_mic => {
+                            if buffered_audio_mic.len() >= 128 {
+                                buffered_audio_mic.pop_front();
+                            }
+                            buffered_audio_mic.push_back(pkt);
                         }
                         _ => {}
                     }
@@ -2965,7 +3132,7 @@ mod win {
                     break;
                 }
 
-                if let Some((ref writer, vstream, astream)) = writer_tuple {
+                if let Some((ref writer, vstream, astream, astream_mic)) = writer_tuple {
                     let res = match pkt.track {
                         TrackKind::Video => {
                             let rel = (pkt.pts_hns - bp).max(0);
@@ -2989,6 +3156,21 @@ mod win {
                                 Ok(())
                             }
                         }
+                        TrackKind::AudioMic => {
+                            if let Some(astream_mic) = astream_mic {
+                                if pkt.pts_hns + pkt.duration_hns >= bp {
+                                    let rel = (pkt.pts_hns - bp).max(0);
+                                    let s = make_sample(&pkt.data, rel, pkt.duration_hns, true)?;
+                                    rec_bytes.fetch_add(pkt.data.len() as u64, Ordering::Relaxed);
+                                    wrote_audio = true;
+                                    writer.WriteSample(astream_mic, &s).map_err(hr)
+                                } else {
+                                    Ok(())
+                                }
+                            } else {
+                                Ok(())
+                            }
+                        }
                     };
                     if let Err(e) = res {
                         write_err = Some(e);
@@ -2997,7 +3179,7 @@ mod win {
                 }
             }
 
-            if let Some((writer, _, _)) = writer_tuple {
+            if let Some((writer, _, _, _)) = writer_tuple {
                 let fin_res = writer.Finalize().map_err(hr);
                 let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
                 let dur = (last_pts_end as f64 / HNS_PER_SECOND as f64) as f32;
@@ -3746,6 +3928,7 @@ mod sim {
         header: &VideoFormatHeader,
         video: &[EncodedPacket],
         _audio: &[EncodedPacket],
+        _audio_mic: &[EncodedPacket],
     ) -> RResult<()> {
         let mut bytes = Vec::with_capacity(1024 + video.len() * 32);
         bytes.extend_from_slice(&[
@@ -3776,6 +3959,7 @@ mod sim {
         rx: mpsc::Receiver<EncodedPacket>,
         rec_bytes: Arc<AtomicU64>,
         include_audio: bool,
+        _include_audio_mic: bool,
         shared: Arc<SharedState>,
     ) -> RResult<(f32, u64, bool)> {
         let _guard = SimWriterGuard(shared);
@@ -3949,8 +4133,9 @@ fn mux_packets_to_mp4(
     header: &VideoFormatHeader,
     video: &[EncodedPacket],
     audio: &[EncodedPacket],
+    audio_mic: &[EncodedPacket],
 ) -> RResult<()> {
-    platform::mux(path, header, video, audio)
+    platform::mux(path, header, video, audio, audio_mic)
 }
 
 pub fn process_rss_bytes() -> u64 {
@@ -4167,6 +4352,31 @@ mod ring_buffer_tests {
         let (video, _) = ring.snapshot(None);
         assert!(!video.is_empty());
         assert!(video[0].keyframe);
+    }
+
+    #[test]
+    fn multi_track_audio_mic_snapshots_and_evicts_cleanly() {
+        let mut ring = RollingRingBuffer::new(5, ring_cap_mb(5, 12_000));
+        for i in 0..300 {
+            let pts = i as i64 * HNS_PER_SECOND / 60;
+            ring.push(pkt(pts, 1024, i % 30 == 0));
+            if i % 2 == 0 {
+                ring.push(audio_pkt(pts, 256));
+                ring.push(EncodedPacket {
+                    track: TrackKind::AudioMic,
+                    data: Arc::from(vec![1u8; 256].into_boxed_slice()),
+                    pts_hns: pts,
+                    duration_hns: 1024 * HNS_PER_SECOND / 48_000,
+                    keyframe: true,
+                    generation: 1,
+                });
+            }
+        }
+        let (v, a, m) = ring.snapshot_tracks(Some(2.0));
+        assert!(!v.is_empty());
+        assert!(!a.is_empty());
+        assert_eq!(a.len(), m.len());
+        assert!(m.iter().all(|p| p.track == TrackKind::AudioMic));
     }
 
     #[test]
