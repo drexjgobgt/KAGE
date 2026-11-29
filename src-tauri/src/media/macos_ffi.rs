@@ -4,7 +4,21 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::audio::{AudioDevice, AudioSessionApp};
 use super::recorder::{MonitorInfo, VideoFormatHeader};
+
+type KageAudioPacketCb = extern "C" fn(
+    ctx: *mut c_void,
+    track: u8,
+    data_ptr: *const u8,
+    data_len: usize,
+    pts_hns: i64,
+    duration_hns: i64,
+);
+
+type KageAudioErrorCb = extern "C" fn(ctx: *mut c_void, msg_utf8: *const c_char);
+
+type KageAudioDriftCb = extern "C" fn(ctx: *mut c_void, drift_tenths_ms: i32);
 
 type KageVideoHeaderCb = extern "C" fn(
     ctx: *mut c_void,
@@ -75,6 +89,47 @@ extern "C" {
     fn kage_mac_video_request_keyframe(handle: *mut c_void);
     fn kage_mac_video_set_privacy(handle: *mut c_void, paused: bool);
     fn kage_mac_video_stop(handle: *mut c_void);
+    fn kage_mac_enumerate_audio_devices_json() -> *mut c_char;
+    fn kage_mac_enumerate_audio_sessions_json() -> *mut c_char;
+    #[cfg(test)]
+    fn kage_mac_audio_test_mix_and_aac(
+        in_rate: u32,
+        in_channels: u32,
+        sys_amp: f32,
+        mic_amp: f32,
+        packet_count: u32,
+        out_pcm_bytes_ptr: *mut *mut u8,
+        out_pcm_bytes_len: *mut usize,
+        out_aac_buf_ptr: *mut *mut u8,
+        out_aac_buf_len: *mut usize,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_audio_start(
+        system: bool,
+        mic: bool,
+        separate_tracks: bool,
+        game_gain: u32,
+        mic_gain: u32,
+        mic_device_utf8: *const c_char,
+        isolation_enabled: bool,
+        isolation_mode: u8,
+        isolation_targets_json_utf8: *const c_char,
+        performance_mode: bool,
+        ctx: *mut c_void,
+        on_packet: Option<KageAudioPacketCb>,
+        on_error: Option<KageAudioErrorCb>,
+        on_drift: Option<KageAudioDriftCb>,
+        out_err: *mut *mut c_char,
+    ) -> *mut c_void;
+    fn kage_mac_audio_update_gains(handle: *mut c_void, game_gain: u32, mic_gain: u32);
+    fn kage_mac_audio_set_mic_device(handle: *mut c_void, mic_device_utf8: *const c_char);
+    fn kage_mac_audio_update_isolation(
+        handle: *mut c_void,
+        enabled: bool,
+        mode: u8,
+        targets_json_utf8: *const c_char,
+    );
+    fn kage_mac_audio_stop(handle: *mut c_void);
 }
 
 unsafe fn take_owned_cstring(ptr: *mut c_char) -> Option<String> {
@@ -378,6 +433,283 @@ impl Drop for MacVideoHandle {
     fn drop(&mut self) {
         if !self.handle.is_null() {
             unsafe { kage_mac_video_stop(self.handle) };
+            self.handle = std::ptr::null_mut();
+        }
+        if !self.ctx_ptr.is_null() {
+            unsafe {
+                drop(Box::from_raw(self.ctx_ptr));
+            }
+            self.ctx_ptr = std::ptr::null_mut();
+        }
+    }
+}
+
+pub fn enumerate_audio_devices() -> Vec<AudioDevice> {
+    let json = unsafe { take_owned_cstring(kage_mac_enumerate_audio_devices_json()) };
+    let Some(json) = json else {
+        return Vec::new();
+    };
+    match serde_json::from_str::<Vec<AudioDevice>>(&json) {
+        Ok(devices) => devices,
+        Err(e) => {
+            log::warn!("[kage::macos] failed to decode audio device list: {e}");
+            Vec::new()
+        }
+    }
+}
+
+pub fn enumerate_audio_sessions() -> Vec<AudioSessionApp> {
+    let json = unsafe { take_owned_cstring(kage_mac_enumerate_audio_sessions_json()) };
+    let Some(json) = json else {
+        return Vec::new();
+    };
+    match serde_json::from_str::<Vec<AudioSessionApp>>(&json) {
+        Ok(apps) => apps,
+        Err(e) => {
+            log::warn!("[kage::macos] failed to decode audio session app list: {e}");
+            Vec::new()
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn audio_test_mix_and_aac(
+    in_rate: u32,
+    in_channels: u32,
+    sys_amp: f32,
+    mic_amp: f32,
+    packet_count: u32,
+) -> Result<(Vec<f32>, Vec<Vec<u8>>), String> {
+    let mut pcm_ptr: *mut u8 = std::ptr::null_mut();
+    let mut pcm_len: usize = 0;
+    let mut aac_ptr: *mut u8 = std::ptr::null_mut();
+    let mut aac_len: usize = 0;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+    let ok = unsafe {
+        kage_mac_audio_test_mix_and_aac(
+            in_rate,
+            in_channels,
+            sys_amp,
+            mic_amp,
+            packet_count,
+            &mut pcm_ptr,
+            &mut pcm_len,
+            &mut aac_ptr,
+            &mut aac_len,
+            &mut err_ptr,
+        )
+    };
+
+    if !ok {
+        unsafe {
+            if !pcm_ptr.is_null() {
+                kage_mac_free_bytes(pcm_ptr);
+            }
+            if !aac_ptr.is_null() {
+                kage_mac_free_bytes(aac_ptr);
+            }
+        }
+        let msg = unsafe { take_owned_cstring(err_ptr) }
+            .unwrap_or_else(|| "AudioToolbox test mix/encode failed".into());
+        return Err(msg);
+    }
+
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+
+    let pcm_bytes = unsafe { take_owned_bytes(pcm_ptr, pcm_len) };
+    let aac_packed = unsafe { take_owned_bytes(aac_ptr, aac_len) };
+
+    if pcm_bytes.len() % 4 != 0 {
+        return Err("mixed PCM byte buffer length is not 4-byte aligned".into());
+    }
+    let pcm: Vec<f32> = pcm_bytes
+        .chunks_exact(4)
+        .map(|c| f32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+
+    let mut packets = Vec::new();
+    let mut cursor = 0usize;
+    while cursor + 4 <= aac_packed.len() {
+        let len = u32::from_ne_bytes([
+            aac_packed[cursor],
+            aac_packed[cursor + 1],
+            aac_packed[cursor + 2],
+            aac_packed[cursor + 3],
+        ]) as usize;
+        cursor += 4;
+        if cursor + len > aac_packed.len() {
+            return Err("truncated packed AAC test buffer".into());
+        }
+        packets.push(aac_packed[cursor..(cursor + len)].to_vec());
+        cursor += len;
+    }
+
+    Ok((pcm, packets))
+}
+
+pub struct MacAudioConfig<'a> {
+    pub system: bool,
+    pub mic: bool,
+    pub separate_tracks: bool,
+    pub game_gain: u32,
+    pub mic_gain: u32,
+    pub mic_device_id: Option<&'a str>,
+    pub isolation_enabled: bool,
+    pub isolation_mode: u8,
+    pub isolation_targets: &'a [String],
+    pub performance_mode: bool,
+}
+
+pub trait MacAudioCallbacks: Send + Sync + 'static {
+    fn on_packet(&self, track: u8, data: &[u8], pts_hns: i64, duration_hns: i64);
+    fn on_error(&self, message: &str);
+    fn on_drift(&self, drift_tenths_ms: i32);
+}
+
+struct AudioCallbackCtx(Arc<dyn MacAudioCallbacks>);
+
+extern "C" fn audio_packet_trampoline(
+    ctx: *mut c_void,
+    track: u8,
+    data_ptr: *const u8,
+    data_len: usize,
+    pts_hns: i64,
+    duration_hns: i64,
+) {
+    if ctx.is_null() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let cb_ctx = unsafe { &*(ctx as *const AudioCallbackCtx) };
+        let slice = if !data_ptr.is_null() && data_len > 0 {
+            unsafe { std::slice::from_raw_parts(data_ptr, data_len) }
+        } else {
+            &[]
+        };
+        cb_ctx.0.on_packet(track, slice, pts_hns, duration_hns);
+    }));
+}
+
+extern "C" fn audio_error_trampoline(ctx: *mut c_void, msg_utf8: *const c_char) {
+    if ctx.is_null() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let cb_ctx = unsafe { &*(ctx as *const AudioCallbackCtx) };
+        let msg = if msg_utf8.is_null() {
+            String::from("unknown macOS audio capture error")
+        } else {
+            unsafe { CStr::from_ptr(msg_utf8) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        cb_ctx.0.on_error(&msg);
+    }));
+}
+
+extern "C" fn audio_drift_trampoline(ctx: *mut c_void, drift_tenths_ms: i32) {
+    if ctx.is_null() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let cb_ctx = unsafe { &*(ctx as *const AudioCallbackCtx) };
+        cb_ctx.0.on_drift(drift_tenths_ms);
+    }));
+}
+
+pub struct MacAudioHandle {
+    handle: *mut c_void,
+    ctx_ptr: *mut AudioCallbackCtx,
+}
+
+unsafe impl Send for MacAudioHandle {}
+
+impl MacAudioHandle {
+    pub fn start(
+        cfg: &MacAudioConfig<'_>,
+        callbacks: Arc<dyn MacAudioCallbacks>,
+    ) -> Result<Self, String> {
+        let mic_cstr = cfg.mic_device_id.and_then(|s| CString::new(s).ok());
+        let targets_json = serde_json::to_string(cfg.isolation_targets).unwrap_or_else(|_| "[]".into());
+        let targets_cstr = CString::new(targets_json).unwrap_or_else(|_| CString::new("[]").unwrap());
+
+        let ctx_ptr = Box::into_raw(Box::new(AudioCallbackCtx(callbacks)));
+        let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+        let handle = unsafe {
+            kage_mac_audio_start(
+                cfg.system,
+                cfg.mic,
+                cfg.separate_tracks,
+                cfg.game_gain,
+                cfg.mic_gain,
+                mic_cstr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+                cfg.isolation_enabled,
+                cfg.isolation_mode,
+                targets_cstr.as_ptr(),
+                cfg.performance_mode,
+                ctx_ptr as *mut c_void,
+                Some(audio_packet_trampoline),
+                Some(audio_error_trampoline),
+                Some(audio_drift_trampoline),
+                &mut err_ptr,
+            )
+        };
+
+        if handle.is_null() {
+            unsafe {
+                drop(Box::from_raw(ctx_ptr));
+            }
+            let msg = unsafe { take_owned_cstring(err_ptr) }
+                .unwrap_or_else(|| "failed to start macOS audio capture".into());
+            return Err(msg);
+        }
+
+        if !err_ptr.is_null() {
+            unsafe { kage_mac_free_cstring(err_ptr) };
+        }
+
+        Ok(Self { handle, ctx_ptr })
+    }
+
+    pub fn update_gains(&self, game_gain: u32, mic_gain: u32) {
+        if !self.handle.is_null() {
+            unsafe { kage_mac_audio_update_gains(self.handle, game_gain, mic_gain) };
+        }
+    }
+
+    pub fn set_mic_device(&self, device_id: Option<&str>) {
+        if self.handle.is_null() {
+            return;
+        }
+        let dev_cstr = device_id.and_then(|s| CString::new(s).ok());
+        unsafe {
+            kage_mac_audio_set_mic_device(
+                self.handle,
+                dev_cstr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+            );
+        }
+    }
+
+    pub fn update_isolation(&self, enabled: bool, mode: u8, targets: &[String]) {
+        if self.handle.is_null() {
+            return;
+        }
+        let json = serde_json::to_string(targets).unwrap_or_else(|_| "[]".into());
+        let json_cstr = CString::new(json).unwrap_or_else(|_| CString::new("[]").unwrap());
+        unsafe {
+            kage_mac_audio_update_isolation(self.handle, enabled, mode, json_cstr.as_ptr());
+        }
+    }
+}
+
+impl Drop for MacAudioHandle {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe { kage_mac_audio_stop(self.handle) };
             self.handle = std::ptr::null_mut();
         }
         if !self.ctx_ptr.is_null() {

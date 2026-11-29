@@ -75,6 +75,13 @@ internal final class KageVideoAudioBridge {
         lock.unlock()
     }
 
+    func desiredSystemAudio() -> Bool {
+        lock.lock()
+        let enabled = wantsSystemAudio
+        lock.unlock()
+        return enabled
+    }
+
     func deliverAudioSample(_ sampleBuffer: CMSampleBuffer) {
         lock.lock()
         let handler = audioSampleHandler
@@ -630,6 +637,14 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
                 : "SCStream startCapture failed"
             outErr?.pointee = makeCString("\(prefix): \(err.localizedDescription)")
             return false
+        }
+
+        encodeQueue.async { [weak self] in
+            guard let self = self, !self.isStopped() else { return }
+            let wantsAudio = KageVideoAudioBridge.shared.desiredSystemAudio()
+            if wantsAudio != self.streamConfig.capturesAudio {
+                self.setSystemAudioEnabled(wantsAudio)
+            }
         }
 
         // Probe parameter sets after a brief grace window if SCStream has not yet

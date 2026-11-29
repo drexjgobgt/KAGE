@@ -13,9 +13,9 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use super::recorder::{
-    EncodedPacket, QpcClock, RecorderError, RollingRingBuffer, TrackKind, HNS_PER_SECOND,
-};
+use super::recorder::{EncodedPacket, QpcClock, RecorderError, RollingRingBuffer, TrackKind};
+#[cfg(any(windows, feature = "headless-sim"))]
+use super::recorder::HNS_PER_SECOND;
 use crate::settings::AudioIsolationMode;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +80,33 @@ pub fn enumerate_audio_devices() -> Vec<AudioDevice> {
 
 pub fn enumerate_audio_sessions() -> Vec<AudioSessionApp> {
     imp::enumerate_audio_sessions()
+}
+
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+pub(crate) fn macos_test_resample_mix_aac(
+    in_rate: u32,
+    in_channels: u32,
+    sys_amp: f32,
+    mic_amp: f32,
+) -> Result<(Vec<f32>, Vec<Vec<u8>>), String> {
+    macos_test_resample_mix_aac_frames(in_rate, in_channels, sys_amp, mic_amp, 4)
+}
+
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+pub(crate) fn macos_test_resample_mix_aac_frames(
+    in_rate: u32,
+    in_channels: u32,
+    sys_amp: f32,
+    mic_amp: f32,
+    packet_count: u32,
+) -> Result<(Vec<f32>, Vec<Vec<u8>>), String> {
+    crate::media::macos_ffi::audio_test_mix_and_aac(
+        in_rate,
+        in_channels,
+        sys_amp,
+        mic_amp,
+        packet_count,
+    )
 }
 
 pub struct AudioCapture {
@@ -1848,9 +1875,214 @@ mod imp {
     }
 }
 
+// macOS ScreenCaptureKit + AVCaptureSession + AudioToolbox AAC implementation
+
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+mod imp {
+    use super::*;
+    use crate::media::macos_ffi::{
+        enumerate_audio_devices as mac_enumerate_devices,
+        enumerate_audio_sessions as mac_enumerate_sessions, MacAudioCallbacks, MacAudioConfig,
+        MacAudioHandle,
+    };
+
+    pub(super) fn enumerate_audio_devices() -> Vec<AudioDevice> {
+        mac_enumerate_devices()
+    }
+
+    pub(super) fn enumerate_audio_sessions() -> Vec<AudioSessionApp> {
+        mac_enumerate_sessions()
+    }
+
+    fn isolation_mode_byte(mode: AudioIsolationMode) -> u8 {
+        match mode {
+            AudioIsolationMode::Include => 0,
+            AudioIsolationMode::Exclude => 1,
+        }
+    }
+
+    struct MacAudioSink {
+        ring: Arc<Mutex<RollingRingBuffer>>,
+        ring_enabled: Arc<AtomicBool>,
+        direct_tx: Arc<Mutex<Option<SyncSender<EncodedPacket>>>>,
+        generation: Arc<AtomicU32>,
+        status: Arc<Mutex<Option<String>>>,
+        drift_tenths_ms: Arc<AtomicI32>,
+        clock: Arc<QpcClock>,
+        privacy_gate: Arc<AtomicBool>,
+        last_pts_audio: Mutex<i64>,
+        last_pts_mic: Mutex<i64>,
+    }
+
+    impl MacAudioCallbacks for MacAudioSink {
+        fn on_packet(&self, track_id: u8, data: &[u8], raw_pts_hns: i64, duration_hns: i64) {
+            if data.is_empty() || self.privacy_gate.load(Ordering::Acquire) {
+                return;
+            }
+            let use_ring = self.ring_enabled.load(Ordering::Acquire);
+            let direct_sender = self.direct_tx.lock().clone();
+            if !use_ring && direct_sender.is_none() {
+                return;
+            }
+
+            let track = if track_id == 1 {
+                TrackKind::AudioMic
+            } else {
+                TrackKind::Audio
+            };
+            let last_mutex = match track {
+                TrackKind::AudioMic => &self.last_pts_mic,
+                _ => &self.last_pts_audio,
+            };
+            let pts_hns = {
+                let mut last = last_mutex.lock();
+                let mapped = self.clock.to_hns(raw_pts_hns).max(0);
+                let monotonic = if *last >= 0 && mapped <= *last {
+                    *last + 1
+                } else {
+                    mapped
+                };
+                *last = monotonic;
+                monotonic
+            };
+
+            let pkt = EncodedPacket {
+                track,
+                data: Arc::from(data),
+                pts_hns,
+                duration_hns: duration_hns.max(1),
+                keyframe: true,
+                generation: self.generation.load(Ordering::Acquire),
+            };
+            if let Some(tx) = direct_sender.as_ref() {
+                if use_ring {
+                    let _ = tx.try_send(pkt.clone());
+                } else {
+                    let _ = tx.try_send(pkt);
+                    return;
+                }
+            }
+            if use_ring {
+                self.ring.lock().push(pkt);
+            }
+        }
+
+        fn on_error(&self, message: &str) {
+            *self.status.lock() = Some(message.to_string());
+            log::warn!("[kage::audio] {message}");
+        }
+
+        fn on_drift(&self, drift_tenths_ms: i32) {
+            self.drift_tenths_ms
+                .store(drift_tenths_ms, Ordering::Relaxed);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run(
+        system: bool,
+        mic: bool,
+        separate_tracks: bool,
+        game_gain: Arc<AtomicU32>,
+        mic_gain: Arc<AtomicU32>,
+        mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        isolation: Arc<parking_lot::RwLock<AudioIsolationConfig>>,
+        stop: Arc<AtomicBool>,
+        ring: Arc<Mutex<RollingRingBuffer>>,
+        ring_enabled: Arc<AtomicBool>,
+        direct_tx: Arc<Mutex<Option<SyncSender<EncodedPacket>>>>,
+        generation: Arc<AtomicU32>,
+        status: Arc<Mutex<Option<String>>>,
+        drift_tenths_ms: Arc<AtomicI32>,
+        clock: Arc<QpcClock>,
+        performance_mode: bool,
+        privacy_gate: Arc<AtomicBool>,
+    ) {
+        let qos = if performance_mode {
+            libc::qos_class_t::QOS_CLASS_DEFAULT
+        } else {
+            libc::qos_class_t::QOS_CLASS_USER_INITIATED
+        };
+        unsafe {
+            let _ = libc::pthread_set_qos_class_self_np(qos, 0);
+        }
+
+        let mut last_game_gain = game_gain.load(Ordering::Acquire);
+        let mut last_mic_gain = mic_gain.load(Ordering::Acquire);
+        let mut last_mic_device = mic_device.read().clone();
+        let initial_iso = isolation.read().clone();
+        let mut last_iso_rev = initial_iso.revision;
+
+        let sink = Arc::new(MacAudioSink {
+            ring,
+            ring_enabled,
+            direct_tx,
+            generation,
+            status: Arc::clone(&status),
+            drift_tenths_ms,
+            clock,
+            privacy_gate,
+            last_pts_audio: Mutex::new(-1),
+            last_pts_mic: Mutex::new(-1),
+        });
+
+        let cfg = MacAudioConfig {
+            system,
+            mic,
+            separate_tracks,
+            game_gain: last_game_gain,
+            mic_gain: last_mic_gain,
+            mic_device_id: last_mic_device.as_deref(),
+            isolation_enabled: initial_iso.enabled,
+            isolation_mode: isolation_mode_byte(initial_iso.mode),
+            isolation_targets: &initial_iso.targets,
+            performance_mode,
+        };
+
+        let handle = match MacAudioHandle::start(&cfg, sink) {
+            Ok(h) => h,
+            Err(msg) => {
+                *status.lock() = Some(msg.clone());
+                log::warn!("[kage::audio] failed to start macOS audio engine: {msg}");
+                return;
+            }
+        };
+
+        while !stop.load(Ordering::Acquire) {
+            let gg = game_gain.load(Ordering::Acquire);
+            let mg = mic_gain.load(Ordering::Acquire);
+            if gg != last_game_gain || mg != last_mic_gain {
+                last_game_gain = gg;
+                last_mic_gain = mg;
+                handle.update_gains(gg, mg);
+            }
+
+            let cur_mic = mic_device.read().clone();
+            if cur_mic != last_mic_device {
+                last_mic_device = cur_mic;
+                handle.set_mic_device(last_mic_device.as_deref());
+            }
+
+            let iso_now = isolation.read().clone();
+            if iso_now.revision != last_iso_rev {
+                last_iso_rev = iso_now.revision;
+                handle.update_isolation(
+                    iso_now.enabled,
+                    isolation_mode_byte(iso_now.mode),
+                    &iso_now.targets,
+                );
+            }
+
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+
+        drop(handle);
+    }
+}
+
 // Non-Windows / simulation stub
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 mod imp {
     use super::*;
 
@@ -2017,6 +2249,76 @@ mod tests {
             if let Ok(ep) = imp::open_process_loopback_endpoint(std::process::id(), true) {
                 let _ = ep.client.Stop();
             }
+        }
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn resamples_16khz_mono_and_softclips_mix_into_valid_aac() {
+        let (mixed_pcm, aac_packets) =
+            super::macos_test_resample_mix_aac(16_000, 1, 1.0, 1.0)
+                .expect("resampling + soft-clip + AAC encode should succeed");
+        assert!(!mixed_pcm.is_empty(), "pre-AAC mixed PCM must be populated");
+        assert!(
+            mixed_pcm.iter().all(|s| s.is_finite()),
+            "all pre-AAC mixed PCM samples must be finite"
+        );
+        let peak = mixed_pcm
+            .iter()
+            .copied()
+            .map(f32::abs)
+            .fold(0.0f32, f32::max);
+        assert!(
+            peak > 0.7 && peak <= 1.0,
+            "soft-clipped peak under loud 1.0 + 1.0 input must stay <= 1.0 (got {peak})"
+        );
+        assert_eq!(
+            aac_packets.len(),
+            4,
+            "four consecutive 1024-sample AAC packets should be produced"
+        );
+        assert!(
+            aac_packets.iter().all(|pkt| pkt.len() > 2),
+            "every encoded AAC packet must have len > 2 bytes"
+        );
+        assert!(
+            aac_packets.iter().skip(1).any(|pkt| pkt.len() > 32),
+            "post-priming AAC frames must contain full audio payloads"
+        );
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn resamples_44100_stereo_and_encodes_48khz_aac_sequence() {
+        let (pcm_441, pkts_441) =
+            super::macos_test_resample_mix_aac_frames(44_100, 2, 0.6, 0.6, 8)
+                .expect("44.1 kHz stereo resample + AAC sequence should succeed");
+        assert_eq!(pcm_441.len(), 8 * 1024 * 2);
+        assert!(pcm_441.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+        assert_eq!(pkts_441.len(), 8);
+        assert!(pkts_441.iter().all(|pkt| pkt.len() > 2));
+
+        let (pcm_48, pkts_48) =
+            super::macos_test_resample_mix_aac_frames(48_000, 2, 0.5, 0.0, 10)
+                .expect("48 kHz stereo passthrough + AAC sequence should succeed");
+        assert_eq!(pcm_48.len(), 10 * 1024 * 2);
+        assert_eq!(pkts_48.len(), 10);
+        assert!(pkts_48.iter().all(|pkt| pkt.len() > 2));
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn enumerates_macos_audio_input_devices_without_panicking() {
+        let devices = super::enumerate_audio_devices();
+        for d in &devices {
+            assert!(!d.id.is_empty());
+            assert!(!d.name.is_empty());
+        }
+        let sessions = super::enumerate_audio_sessions();
+        for s in &sessions {
+            assert!(s.pid > 0);
+            assert!(!s.exe.is_empty());
+            assert!(!s.display_name.is_empty());
         }
     }
 }
