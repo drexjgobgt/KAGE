@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::audio::{AudioDevice, AudioSessionApp};
-use super::recorder::{MonitorInfo, VideoFormatHeader};
+use super::library::{FitExportPlan, ProbeResult};
+use super::recorder::{MonitorInfo, RResult, RecorderError, VideoFormatHeader};
 
 type KageAudioPacketCb = extern "C" fn(
     ctx: *mut c_void,
@@ -53,7 +54,6 @@ extern "C" {
     fn kage_mac_process_rss_bytes() -> u64;
     fn kage_mac_enumerate_monitors_json() -> *mut c_char;
     fn kage_mac_free_cstring(ptr: *mut c_char);
-    #[cfg(test)]
     fn kage_mac_free_bytes(ptr: *mut u8);
     #[cfg(test)]
     fn kage_mac_vt_test_encode_nv12(
@@ -130,6 +130,79 @@ extern "C" {
         targets_json_utf8: *const c_char,
     );
     fn kage_mac_audio_stop(handle: *mut c_void);
+    fn kage_mac_mp4_writer_open(
+        path_utf8: *const c_char,
+        codec: u8,
+        width: u32,
+        height: u32,
+        seq_ptr: *const u8,
+        seq_len: usize,
+        include_audio: bool,
+        include_audio_mic: bool,
+        out_err: *mut *mut c_char,
+    ) -> *mut c_void;
+    fn kage_mac_mp4_writer_append(
+        handle: *mut c_void,
+        track: u8,
+        data_ptr: *const u8,
+        data_len: usize,
+        pts_hns: i64,
+        duration_hns: i64,
+        keyframe: bool,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_mp4_writer_finish(
+        handle: *mut c_void,
+        cancel: bool,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_probe_mp4(
+        path_utf8: *const c_char,
+        out_duration_seconds: *mut f32,
+        out_width: *mut u32,
+        out_height: *mut u32,
+        out_fps: *mut u32,
+        out_has_audio: *mut bool,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_extract_frame(
+        path_utf8: *const c_char,
+        at_seconds: f32,
+        max_width: u32,
+        format: u8,
+        out_ptr: *mut *mut u8,
+        out_len: *mut usize,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_trim_stream_copy(
+        source_path_utf8: *const c_char,
+        dest_path_utf8: *const c_char,
+        start_seconds: f32,
+        end_seconds: f32,
+        out_duration_seconds: *mut f32,
+        out_snapped_start_seconds: *mut f32,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_export_fit_to_size(
+        source_path_utf8: *const c_char,
+        dest_path_utf8: *const c_char,
+        start_seconds: f32,
+        end_seconds: f32,
+        out_width: u32,
+        out_height: u32,
+        video_bitrate_bps: u32,
+        audio_bitrate_bps: u32,
+        out_duration_seconds: *mut f32,
+        out_actual_width: *mut u32,
+        out_actual_height: *mut u32,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_copy_files_to_clipboard(
+        paths_json_utf8: *const c_char,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    #[cfg(test)]
+    fn kage_mac_read_clipboard_file_urls_json() -> *mut c_char;
 }
 
 unsafe fn take_owned_cstring(ptr: *mut c_char) -> Option<String> {
@@ -141,7 +214,6 @@ unsafe fn take_owned_cstring(ptr: *mut c_char) -> Option<String> {
     Some(text)
 }
 
-#[cfg(test)]
 unsafe fn take_owned_bytes(ptr: *mut u8, len: usize) -> Vec<u8> {
     if ptr.is_null() {
         return Vec::new();
@@ -719,6 +791,315 @@ impl Drop for MacAudioHandle {
             self.ctx_ptr = std::ptr::null_mut();
         }
     }
+}
+
+fn path_to_cstring(path: &Path) -> RResult<CString> {
+    let s = path.to_string_lossy();
+    CString::new(s.as_ref()).map_err(|_| RecorderError::Other("path contains interior NUL byte".into()))
+}
+
+unsafe fn take_err(err_ptr: *mut c_char, fallback: &str) -> RecorderError {
+    let msg = take_owned_cstring(err_ptr).unwrap_or_else(|| fallback.to_string());
+    RecorderError::Other(msg)
+}
+
+pub struct MacMp4Writer {
+    handle: *mut c_void,
+}
+
+unsafe impl Send for MacMp4Writer {}
+
+impl MacMp4Writer {
+    pub fn open(
+        path: &Path,
+        header: &VideoFormatHeader,
+        include_audio: bool,
+        include_audio_mic: bool,
+    ) -> RResult<Self> {
+        let c_path = path_to_cstring(path)?;
+        let mut err_ptr: *mut c_char = std::ptr::null_mut();
+        let handle = unsafe {
+            kage_mac_mp4_writer_open(
+                c_path.as_ptr(),
+                header.codec,
+                header.width,
+                header.height,
+                header.sequence_header.as_ptr(),
+                header.sequence_header.len(),
+                include_audio,
+                include_audio_mic,
+                &mut err_ptr,
+            )
+        };
+        if handle.is_null() {
+            return Err(unsafe { take_err(err_ptr, "AVAssetWriter open failed") });
+        }
+        if !err_ptr.is_null() {
+            unsafe { kage_mac_free_cstring(err_ptr) };
+        }
+        Ok(Self { handle })
+    }
+
+    pub fn append_video(
+        &mut self,
+        data: &[u8],
+        pts_hns: i64,
+        duration_hns: i64,
+        keyframe: bool,
+    ) -> RResult<()> {
+        self.append_raw(0, data, pts_hns, duration_hns, keyframe)
+    }
+
+    pub fn append_audio(
+        &mut self,
+        track: u8,
+        data: &[u8],
+        pts_hns: i64,
+        duration_hns: i64,
+    ) -> RResult<()> {
+        self.append_raw(track, data, pts_hns, duration_hns, true)
+    }
+
+    fn append_raw(
+        &mut self,
+        track: u8,
+        data: &[u8],
+        pts_hns: i64,
+        duration_hns: i64,
+        keyframe: bool,
+    ) -> RResult<()> {
+        if self.handle.is_null() {
+            return Err(RecorderError::Other("MP4 writer already closed".into()));
+        }
+        let mut err_ptr: *mut c_char = std::ptr::null_mut();
+        let ok = unsafe {
+            kage_mac_mp4_writer_append(
+                self.handle,
+                track,
+                data.as_ptr(),
+                data.len(),
+                pts_hns,
+                duration_hns,
+                keyframe,
+                &mut err_ptr,
+            )
+        };
+        if !ok {
+            return Err(unsafe { take_err(err_ptr, "AVAssetWriter append failed") });
+        }
+        if !err_ptr.is_null() {
+            unsafe { kage_mac_free_cstring(err_ptr) };
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> RResult<()> {
+        if self.handle.is_null() {
+            return Ok(());
+        }
+        let handle = self.handle;
+        self.handle = std::ptr::null_mut();
+        let mut err_ptr: *mut c_char = std::ptr::null_mut();
+        let ok = unsafe { kage_mac_mp4_writer_finish(handle, false, &mut err_ptr) };
+        if !ok {
+            return Err(unsafe { take_err(err_ptr, "AVAssetWriter finish failed") });
+        }
+        if !err_ptr.is_null() {
+            unsafe { kage_mac_free_cstring(err_ptr) };
+        }
+        Ok(())
+    }
+}
+
+impl Drop for MacMp4Writer {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            let handle = self.handle;
+            self.handle = std::ptr::null_mut();
+            let mut err_ptr: *mut c_char = std::ptr::null_mut();
+            unsafe {
+                let _ = kage_mac_mp4_writer_finish(handle, true, &mut err_ptr);
+                if !err_ptr.is_null() {
+                    kage_mac_free_cstring(err_ptr);
+                }
+            }
+        }
+    }
+}
+
+pub fn probe_mp4(path: &Path) -> RResult<ProbeResult> {
+    let c_path = path_to_cstring(path)?;
+    let mut duration_seconds: f32 = 0.0;
+    let mut width: u32 = 0;
+    let mut height: u32 = 0;
+    let mut fps: u32 = 0;
+    let mut has_audio: bool = false;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+    let ok = unsafe {
+        kage_mac_probe_mp4(
+            c_path.as_ptr(),
+            &mut duration_seconds,
+            &mut width,
+            &mut height,
+            &mut fps,
+            &mut has_audio,
+            &mut err_ptr,
+        )
+    };
+    if !ok {
+        return Err(unsafe { take_err(err_ptr, "AVURLAsset probe failed") });
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok(ProbeResult {
+        duration_seconds,
+        width,
+        height,
+        fps,
+        has_audio,
+    })
+}
+
+pub fn extract_frame(
+    path: &Path,
+    at_seconds: f32,
+    max_width: u32,
+    png: bool,
+) -> RResult<Vec<u8>> {
+    let c_path = path_to_cstring(path)?;
+    let mut out_ptr: *mut u8 = std::ptr::null_mut();
+    let mut out_len: usize = 0;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+    let format = if png { 1u8 } else { 0u8 };
+
+    let ok = unsafe {
+        kage_mac_extract_frame(
+            c_path.as_ptr(),
+            at_seconds,
+            max_width,
+            format,
+            &mut out_ptr,
+            &mut out_len,
+            &mut err_ptr,
+        )
+    };
+    if !ok {
+        if !out_ptr.is_null() {
+            unsafe { kage_mac_free_bytes(out_ptr) };
+        }
+        return Err(unsafe { take_err(err_ptr, "AVAssetImageGenerator frame extract failed") });
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok(unsafe { take_owned_bytes(out_ptr, out_len) })
+}
+
+pub fn trim_stream_copy(
+    source: &Path,
+    dest: &Path,
+    start: f32,
+    end: f32,
+) -> RResult<(f32, f32)> {
+    let c_src = path_to_cstring(source)?;
+    let c_dst = path_to_cstring(dest)?;
+    let mut duration_seconds: f32 = 0.0;
+    let mut snapped_start_seconds: f32 = start;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+    let ok = unsafe {
+        kage_mac_trim_stream_copy(
+            c_src.as_ptr(),
+            c_dst.as_ptr(),
+            start,
+            end,
+            &mut duration_seconds,
+            &mut snapped_start_seconds,
+            &mut err_ptr,
+        )
+    };
+    if !ok {
+        return Err(unsafe { take_err(err_ptr, "AVAssetReader/AVAssetWriter trim failed") });
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok((duration_seconds, snapped_start_seconds))
+}
+
+pub fn export_fit_to_size_pass(
+    source: &Path,
+    dest: &Path,
+    start: f32,
+    end: f32,
+    plan: FitExportPlan,
+) -> RResult<(f32, u32, u32)> {
+    let c_src = path_to_cstring(source)?;
+    let c_dst = path_to_cstring(dest)?;
+    let mut duration_seconds: f32 = 0.0;
+    let mut actual_w: u32 = plan.width;
+    let mut actual_h: u32 = plan.height;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+    let ok = unsafe {
+        kage_mac_export_fit_to_size(
+            c_src.as_ptr(),
+            c_dst.as_ptr(),
+            start,
+            end,
+            plan.width,
+            plan.height,
+            plan.video_bitrate_bps,
+            plan.audio_bitrate_bps,
+            &mut duration_seconds,
+            &mut actual_w,
+            &mut actual_h,
+            &mut err_ptr,
+        )
+    };
+    if !ok {
+        return Err(unsafe { take_err(err_ptr, "AVAssetReader/AVAssetWriter fit export failed") });
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok((duration_seconds, actual_w, actual_h))
+}
+
+pub fn copy_files_to_clipboard(paths: &[PathBuf]) -> Result<(), String> {
+    let strs: Vec<String> = paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let json = serde_json::to_string(&strs).map_err(|e| e.to_string())?;
+    let c_json = CString::new(json).map_err(|_| "clipboard path contains NUL byte".to_string())?;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+    let ok = unsafe { kage_mac_copy_files_to_clipboard(c_json.as_ptr(), &mut err_ptr) };
+    if !ok {
+        let msg = unsafe { take_owned_cstring(err_ptr) }
+            .unwrap_or_else(|| "NSPasteboard copy failed".into());
+        return Err(msg);
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub fn read_clipboard_file_urls() -> Vec<PathBuf> {
+    let json = unsafe { take_owned_cstring(kage_mac_read_clipboard_file_urls_json()) };
+    let Some(json) = json else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<String>>(&json)
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
 }
 
 #[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]

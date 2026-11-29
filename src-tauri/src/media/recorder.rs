@@ -3954,21 +3954,18 @@ mod win {
 
 // Cross-platform / simulation implementation
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 mod sim {
     use super::*;
 
-    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
     pub(super) fn free_disk_bytes(_path: &Path) -> Option<u64> {
         Some(64 * 1024 * 1024 * 1024)
     }
 
-    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
     pub(super) fn rss_bytes() -> u64 {
         18 * 1024 * 1024
     }
 
-    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     pub(super) fn boost_thread(_performance_mode: bool) {}
 
     pub(super) fn mux(
@@ -4054,7 +4051,6 @@ mod sim {
         Ok((dur, size_bytes, wrote_audio))
     }
 
-    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     pub(super) fn capture_loop(
         shared: Arc<SharedState>,
         cfg: RecorderConfig,
@@ -4166,10 +4162,291 @@ mod sim {
 #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
 pub(crate) mod mac {
     use super::*;
-    use crate::media::macos_ffi::{MacVideoCallbacks, MacVideoConfig, MacVideoHandle};
+    use crate::media::macos_ffi::{
+        MacMp4Writer, MacVideoCallbacks, MacVideoConfig, MacVideoHandle,
+    };
 
-    // Temporary Task 4->Task 6 bridge: AVFoundation mux and direct writer land in Task 6.
-    pub(super) use super::sim::{mux, run_direct_writer};
+    pub(crate) fn mux(
+        path: &Path,
+        header: &VideoFormatHeader,
+        video: &[EncodedPacket],
+        audio: &[EncodedPacket],
+        audio_mic: &[EncodedPacket],
+    ) -> RResult<()> {
+        if video.is_empty() {
+            return Err(RecorderError::EmptyBuffer);
+        }
+
+        let has_audio = !audio.is_empty();
+        let has_mic = !audio_mic.is_empty();
+        let mut writer = MacMp4Writer::open(path, header, has_audio, has_mic)?;
+
+        let base_pts = video.first().map(|p| p.pts_hns).unwrap_or(0);
+        let mut vi = 0usize;
+        let mut ai = 0usize;
+        let mut mi = 0usize;
+
+        loop {
+            let v_pts = video.get(vi).map(|p| (p.pts_hns - base_pts).max(0));
+            let a_pts = if has_audio {
+                audio.get(ai).map(|p| (p.pts_hns - base_pts).max(0))
+            } else {
+                None
+            };
+            let m_pts = if has_mic {
+                audio_mic.get(mi).map(|p| (p.pts_hns - base_pts).max(0))
+            } else {
+                None
+            };
+
+            let next = [
+                v_pts.map(|t| (t, 0u8)),
+                a_pts.map(|t| (t, 1u8)),
+                m_pts.map(|t| (t, 2u8)),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+
+            let Some((_, pick)) = next else { break };
+            match pick {
+                0 => {
+                    let pkt = &video[vi];
+                    vi += 1;
+                    let t = (pkt.pts_hns - base_pts).max(0);
+                    writer.append_video(&pkt.data, t, pkt.duration_hns, pkt.keyframe)?;
+                }
+                1 => {
+                    let pkt = &audio[ai];
+                    ai += 1;
+                    let t = (pkt.pts_hns - base_pts).max(0);
+                    writer.append_audio(1, &pkt.data, t, pkt.duration_hns)?;
+                }
+                _ => {
+                    let pkt = &audio_mic[mi];
+                    mi += 1;
+                    let t = (pkt.pts_hns - base_pts).max(0);
+                    writer.append_audio(2, &pkt.data, t, pkt.duration_hns)?;
+                }
+            }
+        }
+
+        writer.finish()
+    }
+
+    struct DirectWriterGuard(Arc<SharedState>);
+    impl Drop for DirectWriterGuard {
+        fn drop(&mut self) {
+            *self.0.direct_tx.lock() = None;
+            self.0.recording_active.store(false, Ordering::Release);
+            *self.0.recording_started_at.lock() = None;
+            *self.0.recording_path.write() = None;
+        }
+    }
+
+    /// Streams encoded H.264/HEVC + AAC packets straight to an MP4 on disk
+    /// (`Option/Alt + R`), holding zero history in RAM. Waits for the first
+    /// video keyframe before opening the `AVAssetWriter` timeline.
+    pub(super) fn run_direct_writer(
+        path: &Path,
+        header: &VideoFormatHeader,
+        rx: mpsc::Receiver<EncodedPacket>,
+        rec_bytes: Arc<AtomicU64>,
+        include_audio: bool,
+        include_audio_mic: bool,
+        shared: Arc<SharedState>,
+    ) -> RResult<(f32, u64, bool)> {
+        let _guard = DirectWriterGuard(Arc::clone(&shared));
+        let mut writer: Option<MacMp4Writer> = None;
+        let mut base_pts: Option<i64> = None;
+        let mut expected_gen: Option<u32> = None;
+        let mut last_pts_end: i64 = 0;
+        let mut wrote_audio = false;
+        let mut buffered_audio: VecDeque<EncodedPacket> = VecDeque::with_capacity(128);
+        let mut buffered_audio_mic: VecDeque<EncodedPacket> = VecDeque::with_capacity(128);
+        let mut last_free_check = Instant::now();
+        let mut write_err: Option<RecorderError> = None;
+
+        while let Ok(pkt) = rx.recv() {
+            if base_pts.is_none() {
+                match pkt.track {
+                    TrackKind::Video if pkt.keyframe => {
+                        let bp = pkt.pts_hns;
+                        base_pts = Some(bp);
+                        expected_gen = Some(pkt.generation);
+                        let mut w = MacMp4Writer::open(path, header, include_audio, include_audio_mic)?;
+                        if include_audio {
+                            for ap in buffered_audio.drain(..) {
+                                if ap.generation == pkt.generation
+                                    && ap.pts_hns + ap.duration_hns >= bp
+                                {
+                                    let t = (ap.pts_hns - bp).max(0);
+                                    w.append_audio(1, &ap.data, t, ap.duration_hns)?;
+                                    rec_bytes.fetch_add(ap.data.len() as u64, Ordering::Relaxed);
+                                    wrote_audio = true;
+                                }
+                            }
+                        } else {
+                            buffered_audio.clear();
+                        }
+                        if include_audio_mic {
+                            for mp in buffered_audio_mic.drain(..) {
+                                if mp.generation == pkt.generation
+                                    && mp.pts_hns + mp.duration_hns >= bp
+                                {
+                                    let t = (mp.pts_hns - bp).max(0);
+                                    w.append_audio(2, &mp.data, t, mp.duration_hns)?;
+                                    rec_bytes.fetch_add(mp.data.len() as u64, Ordering::Relaxed);
+                                    wrote_audio = true;
+                                }
+                            }
+                        } else {
+                            buffered_audio_mic.clear();
+                        }
+                        w.append_video(&pkt.data, 0, pkt.duration_hns, true)?;
+                        rec_bytes.fetch_add(pkt.data.len() as u64, Ordering::Relaxed);
+                        last_pts_end = pkt.duration_hns.max(0);
+                        writer = Some(w);
+                    }
+                    TrackKind::Audio if include_audio => {
+                        if buffered_audio.len() >= 128 {
+                            buffered_audio.pop_front();
+                        }
+                        buffered_audio.push_back(pkt);
+                    }
+                    TrackKind::AudioMic if include_audio_mic => {
+                        if buffered_audio_mic.len() >= 128 {
+                            buffered_audio_mic.pop_front();
+                        }
+                        buffered_audio_mic.push_back(pkt);
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+
+            if last_free_check.elapsed() >= Duration::from_secs(2) {
+                last_free_check = Instant::now();
+                if let Some(free) = free_disk_bytes(path) {
+                    if free < 32 * 1024 * 1024 {
+                        *shared.last_error.write() = Some(
+                            "Low disk space (< 32 MB free): finalized recording early.".into(),
+                        );
+                        break;
+                    }
+                }
+            }
+
+            let bp = base_pts.unwrap();
+            if expected_gen != Some(pkt.generation) {
+                break;
+            }
+
+            if let Some(w) = writer.as_mut() {
+                let res = match pkt.track {
+                    TrackKind::Video => {
+                        let rel = (pkt.pts_hns - bp).max(0);
+                        last_pts_end = last_pts_end.max(rel + pkt.duration_hns);
+                        rec_bytes.fetch_add(pkt.data.len() as u64, Ordering::Relaxed);
+                        w.append_video(&pkt.data, rel, pkt.duration_hns, pkt.keyframe)
+                    }
+                    TrackKind::Audio => {
+                        if include_audio && pkt.pts_hns + pkt.duration_hns >= bp {
+                            let rel = (pkt.pts_hns - bp).max(0);
+                            rec_bytes.fetch_add(pkt.data.len() as u64, Ordering::Relaxed);
+                            wrote_audio = true;
+                            w.append_audio(1, &pkt.data, rel, pkt.duration_hns)
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    TrackKind::AudioMic => {
+                        if include_audio_mic && pkt.pts_hns + pkt.duration_hns >= bp {
+                            let rel = (pkt.pts_hns - bp).max(0);
+                            rec_bytes.fetch_add(pkt.data.len() as u64, Ordering::Relaxed);
+                            wrote_audio = true;
+                            w.append_audio(2, &pkt.data, rel, pkt.duration_hns)
+                        } else {
+                            Ok(())
+                        }
+                    }
+                };
+                if let Err(e) = res {
+                    write_err = Some(e);
+                    break;
+                }
+            }
+        }
+
+        if let Some(w) = writer {
+            let fin_res = w.finish();
+            let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            let dur = (last_pts_end as f64 / HNS_PER_SECOND as f64) as f32;
+            if let Some(e) = write_err {
+                if fin_res.is_ok() && size_bytes > 0 {
+                    *shared.last_error.write() = Some(format!(
+                        "Recording stopped early due to write error ({e}); partial clip saved."
+                    ));
+                    return Ok((dur, size_bytes, wrote_audio));
+                }
+                return Err(e);
+            }
+            fin_res?;
+            Ok((dur, size_bytes, wrote_audio))
+        } else {
+            Err(RecorderError::Other(
+                "recording stopped before a keyframe was captured".into(),
+            ))
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_run_direct_writer(
+        path: &Path,
+        header: &VideoFormatHeader,
+        packets: Vec<EncodedPacket>,
+        include_audio: bool,
+        include_audio_mic: bool,
+    ) -> RResult<(f32, u64, bool)> {
+        let cfg = RecorderConfig::default();
+        let shared = Arc::new(SharedState::new(&cfg));
+        let (tx, rx) = mpsc::sync_channel::<EncodedPacket>(packets.len().max(16));
+        *shared.direct_tx.lock() = Some(tx.clone());
+        shared.recording_active.store(true, Ordering::Release);
+        *shared.recording_started_at.lock() = Some(Instant::now());
+        *shared.recording_path.write() = Some(path.to_string_lossy().to_string());
+        let rec_bytes = Arc::clone(&shared.recording_bytes);
+        rec_bytes.store(0, Ordering::Release);
+
+        let sender_shared = Arc::clone(&shared);
+        let sender = std::thread::spawn(move || {
+            for pkt in packets {
+                if tx.send(pkt).is_err() {
+                    break;
+                }
+            }
+            drop(tx);
+            *sender_shared.direct_tx.lock() = None;
+        });
+
+        let res = run_direct_writer(
+            path,
+            header,
+            rx,
+            Arc::clone(&rec_bytes),
+            include_audio,
+            include_audio_mic,
+            Arc::clone(&shared),
+        );
+        let _ = sender.join();
+
+        assert!(shared.direct_tx.lock().is_none());
+        assert!(!shared.recording_active.load(Ordering::Acquire));
+        assert!(shared.recording_started_at.lock().is_none());
+        assert!(shared.recording_path.read().is_none());
+        assert!(rec_bytes.load(Ordering::Relaxed) > 0);
+        res
+    }
 
     pub(super) fn boost_thread(performance_mode: bool) {
         let qos = if performance_mode {
@@ -5312,6 +5589,105 @@ mod macos_video_tests {
             None
         );
         assert_eq!(recovery.startup_failures, 5);
+    }
+
+    #[test]
+    fn macos_direct_writer_waits_for_keyframe_and_clears_guard_on_early_stop() {
+        let dir = std::env::temp_dir().join(format!("kage-mac-dw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let (seq_hdr, key_nal, is_key) =
+            super::mac::test_encode_synthetic_nv12(Codec::H264, 640, 360, 2_000, 30, true)
+                .expect("synthetic H.264 encode");
+        assert!(is_key);
+
+        let header = VideoFormatHeader {
+            width: 640,
+            height: 360,
+            fps_num: 30,
+            fps_den: 1,
+            bitrate: 2_000_000,
+            profile: 100,
+            codec: 0,
+            sequence_header: seq_hdr,
+        };
+
+        // 1. Stopping before a keyframe returns Err and clears all SharedState recording fields.
+        let cfg = RecorderConfig::default();
+        let shared = Arc::new(SharedState::new(&cfg));
+        let (tx, rx) = mpsc::sync_channel::<EncodedPacket>(16);
+        let no_key_path = dir.join("no_key.mp4");
+        *shared.direct_tx.lock() = Some(tx.clone());
+        shared.recording_active.store(true, Ordering::Release);
+        *shared.recording_started_at.lock() = Some(Instant::now());
+        *shared.recording_path.write() = Some(no_key_path.to_string_lossy().to_string());
+
+        tx.send(EncodedPacket {
+            track: TrackKind::Video,
+            data: Arc::from(key_nal.as_slice()),
+            pts_hns: 0,
+            duration_hns: HNS_PER_SECOND / 30,
+            keyframe: false,
+            generation: 1,
+        })
+        .unwrap();
+        drop(tx);
+        *shared.direct_tx.lock() = None;
+
+        let err = super::mac::run_direct_writer(
+            &no_key_path,
+            &header,
+            rx,
+            Arc::clone(&shared.recording_bytes),
+            false,
+            false,
+            Arc::clone(&shared),
+        )
+        .expect_err("stopping without a keyframe must return error");
+        assert!(err.to_string().contains("keyframe"));
+        assert!(shared.direct_tx.lock().is_none());
+        assert!(!shared.recording_active.load(Ordering::Acquire));
+        assert!(shared.recording_started_at.lock().is_none());
+        assert!(shared.recording_path.read().is_none());
+
+        // 2. Leading non-keyframe is ignored until keyframe arrives, then writer succeeds.
+        let valid_path = dir.join("after_key.mp4");
+        let frame_hns = HNS_PER_SECOND / 30;
+        let pkts = vec![
+            EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(key_nal.as_slice()),
+                pts_hns: 0,
+                duration_hns: frame_hns,
+                keyframe: false,
+                generation: 1,
+            },
+            EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(key_nal.as_slice()),
+                pts_hns: frame_hns,
+                duration_hns: frame_hns,
+                keyframe: true,
+                generation: 1,
+            },
+            EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(key_nal.as_slice()),
+                pts_hns: frame_hns * 2,
+                duration_hns: frame_hns,
+                keyframe: true,
+                generation: 1,
+            },
+        ];
+        let (dur, size, has_audio) =
+            super::mac::test_run_direct_writer(&valid_path, &header, pkts, false, false)
+                .expect("direct writer should succeed after keyframe");
+        assert!(size > 0);
+        assert!(!has_audio);
+        assert!(dur > 0.03);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

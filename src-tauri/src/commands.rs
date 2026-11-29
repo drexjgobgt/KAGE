@@ -1591,7 +1591,20 @@ mod clipboard {
         }
     }
 
-    #[cfg(any(not(windows), feature = "headless-sim"))]
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    pub fn copy_files(paths: &[PathBuf]) -> Result<(), String> {
+        if paths.is_empty() {
+            return Err("no clips selected".into());
+        }
+        for p in paths {
+            if !p.exists() {
+                return Err(format!("clip not found: {}", p.display()));
+            }
+        }
+        crate::media::macos_ffi::copy_files_to_clipboard(paths)
+    }
+
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     pub fn copy_files(paths: &[PathBuf]) -> Result<(), String> {
         for p in paths {
             if !p.exists() {
@@ -1776,5 +1789,31 @@ mod tests {
         assert!(super::is_privacy_gated_exe("explorer.exe"));
         assert!(!super::is_privacy_gated_exe("Minecraft.app"));
         assert!(!super::is_privacy_gated_exe("cs2.exe"));
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn macos_clipboard_copies_existing_files_and_rejects_invalid_inputs() {
+        let dir = std::env::temp_dir().join(format!("kage-mac-clip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert!(super::clipboard::copy_files(&[]).is_err());
+        let missing = dir.join("missing.mp4");
+        assert!(super::clipboard::copy_files(&[missing]).is_err());
+
+        let clip = dir.join("sample.mp4");
+        std::fs::write(&clip, b"mp4-placeholder").unwrap();
+        super::clipboard::copy_files(std::slice::from_ref(&clip))
+            .expect("NSPasteboard copy should succeed");
+
+        let pasted = crate::media::macos_ffi::read_clipboard_file_urls();
+        let expected_canon = std::fs::canonicalize(&clip).unwrap_or(clip);
+        assert!(
+            pasted.iter().any(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == expected_canon),
+            "NSPasteboard should contain copied file URL; got {pasted:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

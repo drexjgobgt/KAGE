@@ -130,6 +130,44 @@ pub fn compute_fit_to_size_plan(
     }
 }
 
+#[cfg_attr(
+    not(any(
+        all(windows, not(feature = "headless-sim")),
+        all(target_os = "macos", not(feature = "headless-sim"))
+    )),
+    allow(dead_code)
+)]
+fn adjust_fit_plan_for_overshoot(plan: FitExportPlan, size_bytes: u64) -> Option<FitExportPlan> {
+    if size_bytes <= plan.target_bytes || size_bytes == 0 {
+        return None;
+    }
+    let ratio = (plan.target_bytes as f64 * 0.90) / (size_bytes as f64);
+    let adj_video_bps = ((plan.video_bitrate_bps as f64) * ratio)
+        .clamp(220_000.0, plan.video_bitrate_bps as f64)
+        .round() as u32;
+    let retry_max_h = if adj_video_bps < 1_200_000 {
+        540
+    } else if adj_video_bps < 2_800_000 {
+        720
+    } else {
+        plan.height
+    };
+    let (rw, rh) = if plan.height > retry_max_h {
+        let h = (retry_max_h & !1).max(16);
+        let w = ((plan.width as f64 * h as f64 / plan.height as f64).round() as u32) & !1;
+        (w.max(16), h)
+    } else {
+        (plan.width, plan.height)
+    };
+    Some(FitExportPlan {
+        width: rw,
+        height: rh,
+        video_bitrate_bps: adj_video_bps,
+        audio_bitrate_bps: plan.audio_bitrate_bps.min(96_000),
+        target_bytes: plan.target_bytes,
+    })
+}
+
 pub fn scan_directory(dir: &Path, with_thumbnails: bool) -> RResult<Vec<ClipMetadata>> {
     let clips = scan_directory_impl(dir, with_thumbnails, &ProbeCache::path())?;
     prune_thumb_cache(&clips);
@@ -1977,32 +2015,8 @@ mod imp {
 
         // If H.264 VBR overshot the target file size, run one calibrated retry pass.
         let size_bytes = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
-        if size_bytes > plan.target_bytes && size_bytes > 0 {
-            let ratio = (plan.target_bytes as f64 * 0.90) / (size_bytes as f64);
-            let adj_video_bps = ((plan.video_bitrate_bps as f64) * ratio)
-                .clamp(220_000.0, plan.video_bitrate_bps as f64)
-                .round() as u32;
-            let retry_max_h = if adj_video_bps < 1_200_000 {
-                540
-            } else if adj_video_bps < 2_800_000 {
-                720
-            } else {
-                plan.height
-            };
-            let (rw, rh) = if plan.height > retry_max_h {
-                let h = (retry_max_h & !1).max(16);
-                let w = ((plan.width as f64 * h as f64 / plan.height as f64).round() as u32) & !1;
-                (w.max(16), h)
-            } else {
-                (plan.width, plan.height)
-            };
-            final_plan = FitExportPlan {
-                width: rw,
-                height: rh,
-                video_bitrate_bps: adj_video_bps,
-                audio_bitrate_bps: plan.audio_bitrate_bps.min(96_000),
-                target_bytes: plan.target_bytes,
-            };
+        if let Some(retry_plan) = adjust_fit_plan_for_overshoot(plan, size_bytes) {
+            final_plan = retry_plan;
             let _ = std::fs::remove_file(dest);
             let (d2, w2, h2) = transcode_fit_to_size_pass(source, dest, start, end, final_plan)?;
             duration = d2;
@@ -2044,7 +2058,75 @@ mod imp {
     }
 }
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+mod imp {
+    use super::*;
+    use crate::media::macos_ffi;
+
+    pub(super) fn probe(path: &Path) -> RResult<ProbeResult> {
+        macos_ffi::probe_mp4(path)
+    }
+
+    pub(super) fn extract_frame_png(
+        path: &Path,
+        at_seconds: f32,
+        max_width: u32,
+    ) -> RResult<String> {
+        use base64::Engine;
+        let png = macos_ffi::extract_frame(path, at_seconds, max_width, true)?;
+        Ok(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&png)
+        ))
+    }
+
+    pub(super) fn extract_frame_jpeg_bytes(
+        path: &Path,
+        at_seconds: f32,
+        max_width: u32,
+    ) -> RResult<Vec<u8>> {
+        macos_ffi::extract_frame(path, at_seconds, max_width, false)
+    }
+
+    pub(super) fn trim(source: &Path, dest: &Path, start: f32, end: f32) -> RResult<(f32, f32)> {
+        macos_ffi::trim_stream_copy(source, dest, start, end)
+    }
+
+    pub(super) fn export_fit_to_size(
+        source: &Path,
+        dest: &Path,
+        start: f32,
+        end: f32,
+        target_mb: f32,
+    ) -> RResult<(f32, u32, u32, FitExportPlan)> {
+        let info = probe(source)?;
+        let span = (end - start).max(0.5);
+        let plan = compute_fit_to_size_plan(
+            info.width.max(16),
+            info.height.max(16),
+            span,
+            target_mb,
+            info.has_audio,
+        );
+        let (mut duration, mut out_w, mut out_h) =
+            macos_ffi::export_fit_to_size_pass(source, dest, start, end, plan)?;
+        let mut final_plan = plan;
+
+        let size_bytes = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        if let Some(retry_plan) = adjust_fit_plan_for_overshoot(plan, size_bytes) {
+            final_plan = retry_plan;
+            let _ = std::fs::remove_file(dest);
+            let (d2, w2, h2) =
+                macos_ffi::export_fit_to_size_pass(source, dest, start, end, final_plan)?;
+            duration = d2;
+            out_w = w2;
+            out_h = h2;
+        }
+        Ok((duration, out_w, out_h, final_plan))
+    }
+}
+
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 mod imp {
     use super::*;
 
@@ -2633,5 +2715,266 @@ mod tests {
         let probed = super::probe(Path::new(&res.path)).expect("probe fit export");
         assert!(probed.duration_seconds > 1.0);
         std::fs::remove_dir_all(&out_dir).ok();
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn avfoundation_mux_probe_thumbs_trim_and_fit_export_roundtrip() {
+        use base64::Engine;
+        use crate::media::audio::macos_test_resample_mix_aac_frames;
+        use crate::media::recorder::{
+            mac::{mux, test_encode_synthetic_nv12, test_run_direct_writer},
+            Codec, EncodedPacket, TrackKind, VideoFormatHeader, HNS_PER_SECOND,
+        };
+        use std::sync::Arc;
+
+        let dir = temp_dir("avf-roundtrip");
+
+        // 1. Encode synthetic 2s H.264 video (640x360 @ 30fps) + 1-track and 2-track AAC packets.
+        let (seq_hdr, key_nal, is_key) =
+            test_encode_synthetic_nv12(Codec::H264, 640, 360, 2_000, 30, true)
+                .expect("VideoToolbox synthetic H.264 encode should succeed");
+        assert!(is_key, "synthetic test frame must be a keyframe");
+
+        let header = VideoFormatHeader {
+            width: 640,
+            height: 360,
+            fps_num: 30,
+            fps_den: 1,
+            bitrate: 2_000_000,
+            profile: 100,
+            codec: 0,
+            sequence_header: seq_hdr,
+        };
+
+        let frame_hns = HNS_PER_SECOND / 30;
+        let video_pkts: Vec<EncodedPacket> = (0..60i64)
+            .map(|i| EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(key_nal.as_slice()),
+                pts_hns: i * frame_hns,
+                duration_hns: frame_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+
+        // 94 AAC packets at 1024 samples / 48 kHz = ~2.005s
+        let (_pcm_sys, sys_aac) =
+            macos_test_resample_mix_aac_frames(48_000, 2, 0.5, 0.0, 94)
+                .expect("AudioToolbox synthetic system AAC encode should succeed");
+        let (_pcm_mic, mic_aac) =
+            macos_test_resample_mix_aac_frames(44_100, 1, 0.0, 0.5, 94)
+                .expect("AudioToolbox synthetic mic AAC encode should succeed");
+
+        let aac_dur_hns = (1024 * HNS_PER_SECOND) / 48_000;
+        let audio_pkts: Vec<EncodedPacket> = sys_aac
+            .iter()
+            .enumerate()
+            .map(|(i, data)| EncodedPacket {
+                track: TrackKind::Audio,
+                data: Arc::from(data.as_slice()),
+                pts_hns: i as i64 * aac_dur_hns,
+                duration_hns: aac_dur_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+        let mic_pkts: Vec<EncodedPacket> = mic_aac
+            .iter()
+            .enumerate()
+            .map(|(i, data)| EncodedPacket {
+                track: TrackKind::AudioMic,
+                data: Arc::from(data.as_slice()),
+                pts_hns: i as i64 * aac_dur_hns,
+                duration_hns: aac_dur_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+
+        // 2. Batch mux both 1-track and 2-track MP4 files and verify probe().
+        let mp4_1track = dir.join("roundtrip_1track.mp4");
+        mux(&mp4_1track, &header, &video_pkts, &audio_pkts, &[])
+            .expect("1-track AVFoundation mux should succeed");
+        assert!(mp4_1track.exists());
+        let p1 = super::probe(&mp4_1track).expect("probe 1-track MP4");
+        assert!(
+            (p1.duration_seconds - 2.0).abs() <= 0.25,
+            "expected ~2.0s duration, got {}",
+            p1.duration_seconds
+        );
+        assert!(p1.has_audio, "1-track MP4 must report has_audio == true");
+        assert_eq!((p1.width, p1.height), (640, 360));
+
+        let mp4_2track = dir.join("roundtrip_2track.mp4");
+        mux(&mp4_2track, &header, &video_pkts, &audio_pkts, &mic_pkts)
+            .expect("2-track AVFoundation mux should succeed");
+        assert!(mp4_2track.exists());
+        let p2 = super::probe(&mp4_2track).expect("probe 2-track MP4");
+        assert!(
+            (p2.duration_seconds - 2.0).abs() <= 0.25,
+            "expected ~2.0s duration, got {}",
+            p2.duration_seconds
+        );
+        assert!(p2.has_audio, "2-track MP4 must report has_audio == true");
+        assert_eq!((p2.width, p2.height), (640, 360));
+
+        // 2b. Exercise streaming run_direct_writer with 2-track packets.
+        let direct_mp4 = dir.join("roundtrip_direct.mp4");
+        let mut interleaved = Vec::with_capacity(video_pkts.len() + audio_pkts.len() + mic_pkts.len());
+        interleaved.extend(video_pkts.iter().cloned());
+        interleaved.extend(audio_pkts.iter().cloned());
+        interleaved.extend(mic_pkts.iter().cloned());
+        interleaved.sort_by_key(|p| p.pts_hns);
+        let (direct_dur, direct_size, direct_audio) =
+            test_run_direct_writer(&direct_mp4, &header, interleaved, true, true)
+                .expect("AVFoundation direct writer should succeed");
+        assert!(direct_size > 0);
+        assert!(direct_audio);
+        assert!(direct_dur > 1.5);
+        let pd = super::probe(&direct_mp4).expect("probe direct MP4");
+        assert!(pd.has_audio);
+        assert_eq!((pd.width, pd.height), (640, 360));
+
+        // 3. extract_thumbnail (JPEG <= 360px) and extract_frame_png (valid PNG header).
+        let thumb_uri = super::extract_thumbnail_in(&mp4_1track, 1.0, &dir.join("thumbs"))
+            .expect("extract_thumbnail should succeed");
+        let thumb_b64 = thumb_uri
+            .strip_prefix("data:image/jpeg;base64,")
+            .expect("thumbnail must be JPEG data URI");
+        let thumb_bytes = base64::engine::general_purpose::STANDARD
+            .decode(thumb_b64)
+            .expect("thumbnail base64 decode");
+        assert!(thumb_bytes.starts_with(&[0xFF, 0xD8, 0xFF]), "valid JPEG magic");
+        let thumb_img = image::load_from_memory(&thumb_bytes).expect("decode thumbnail JPEG");
+        assert!(thumb_img.width() <= 360 && thumb_img.width() > 0);
+        assert!(thumb_img.height() > 0);
+
+        let png_uri = super::extract_frame_png(&mp4_1track, 1.0, 0)
+            .expect("extract_frame_png should succeed");
+        let png_b64 = png_uri
+            .strip_prefix("data:image/png;base64,")
+            .expect("snapshot must be PNG data URI");
+        let png_bytes = base64::engine::general_purpose::STANDARD
+            .decode(png_b64)
+            .expect("PNG base64 decode");
+        assert!(
+            png_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+            "valid PNG magic"
+        );
+        let png_img = image::load_from_memory(&png_bytes).expect("decode snapshot PNG");
+        assert_eq!((png_img.width(), png_img.height()), (640, 360));
+
+        // Also test end-of-clip extraction edge case.
+        let png_end = super::extract_frame_png(&mp4_1track, p1.duration_seconds, 0)
+            .expect("extract_frame_png at end should succeed");
+        assert!(png_end.starts_with("data:image/png;base64,"));
+
+        // 4. trim_stream_copy(..., 0.5, 1.5) on both 1-track and 2-track MP4s.
+        let trimmed_1 = dir.join("trimmed_1track.mp4");
+        let trim_res1 = super::trim_stream_copy(&mp4_1track, &trimmed_1, 0.5, 1.5)
+            .expect("trim_stream_copy 1-track should succeed");
+        assert!(trim_res1.size_bytes > 0);
+        assert!(
+            trim_res1.duration_seconds > 0.4,
+            "trimmed duration must be > 0.4s, got {}",
+            trim_res1.duration_seconds
+        );
+        assert!(
+            trim_res1.snapped_start_seconds <= 0.501,
+            "snapped_start_seconds must be <= 0.5, got {}",
+            trim_res1.snapped_start_seconds
+        );
+        let pt1 = super::probe(&trimmed_1).expect("probe trimmed 1-track MP4");
+        assert!(pt1.duration_seconds > 0.4);
+        assert!(pt1.has_audio);
+
+        let trimmed_2 = dir.join("trimmed_2track.mp4");
+        let trim_res2 = super::trim_stream_copy(&mp4_2track, &trimmed_2, 0.5, 1.5)
+            .expect("trim_stream_copy 2-track should succeed");
+        assert!(trim_res2.size_bytes > 0);
+        assert!(trim_res2.duration_seconds > 0.4);
+        assert!(trim_res2.snapped_start_seconds <= 0.501);
+        let pt2 = super::probe(&trimmed_2).expect("probe trimmed 2-track MP4");
+        assert!(pt2.duration_seconds > 0.4);
+        assert!(pt2.has_audio);
+
+        // 5. export_fit_to_size(..., 0.0, 2.0, 1.0) on both 1-track and 2-track MP4s.
+        let export_dir = dir.join("exports");
+        let fit_1 = super::export_fit_to_size_in_dir(&mp4_1track, &export_dir, 0.0, 2.0, 1.0)
+            .expect("export_fit_to_size 1-track should succeed");
+        assert!(fit_1.size_bytes > 0);
+        assert!(
+            fit_1.size_bytes <= fit_1.target_bytes,
+            "1-track fit export {} bytes exceeded target {} bytes",
+            fit_1.size_bytes,
+            fit_1.target_bytes
+        );
+        let pf1 = super::probe(Path::new(&fit_1.path)).expect("probe fit export 1-track");
+        assert!(pf1.duration_seconds > 1.0);
+        assert!(pf1.has_audio);
+
+        let fit_2 = super::export_fit_to_size_in_dir(&mp4_2track, &export_dir, 0.0, 2.0, 1.0)
+            .expect("export_fit_to_size 2-track should succeed");
+        assert!(fit_2.size_bytes > 0);
+        assert!(
+            fit_2.size_bytes <= fit_2.target_bytes,
+            "2-track fit export {} bytes exceeded target {} bytes",
+            fit_2.size_bytes,
+            fit_2.target_bytes
+        );
+        let pf2 = super::probe(Path::new(&fit_2.path)).expect("probe fit export 2-track");
+        assert!(pf2.duration_seconds > 1.0);
+        assert!(pf2.has_audio);
+
+        // 6. Verify trim_stream_copy keyframe snapping on transcoded 1s-GOP clip.
+        let trimmed_gop = dir.join("trimmed_gop.mp4");
+        let trim_gop = super::trim_stream_copy(Path::new(&fit_1.path), &trimmed_gop, 0.5, 1.5)
+            .expect("trim_stream_copy on GOP clip should succeed");
+        assert!(trim_gop.size_bytes > 0);
+        assert!(trim_gop.duration_seconds > 0.4);
+        assert!(
+            trim_gop.snapped_start_seconds <= 0.501,
+            "GOP trim must snap start to preceding sync sample <= 0.5, got {}",
+            trim_gop.snapped_start_seconds
+        );
+
+        // 7. Verify HEVC mux + probe + thumbnail works through AVFoundation as well.
+        let (hevc_hdr, hevc_nal, hevc_key) =
+            test_encode_synthetic_nv12(Codec::Hevc, 640, 360, 2_000, 30, true)
+                .expect("VideoToolbox synthetic HEVC encode should succeed");
+        assert!(hevc_key);
+        let hevc_header = VideoFormatHeader {
+            width: 640,
+            height: 360,
+            fps_num: 30,
+            fps_den: 1,
+            bitrate: 2_000_000,
+            profile: 1,
+            codec: 1,
+            sequence_header: hevc_hdr,
+        };
+        let hevc_pkts: Vec<EncodedPacket> = (0..15i64)
+            .map(|i| EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(hevc_nal.as_slice()),
+                pts_hns: i * frame_hns,
+                duration_hns: frame_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+        let hevc_mp4 = dir.join("roundtrip_hevc.mp4");
+        mux(&hevc_mp4, &hevc_header, &hevc_pkts, &audio_pkts[..24], &[])
+            .expect("HEVC AVFoundation mux should succeed");
+        let p_hevc = super::probe(&hevc_mp4).expect("probe HEVC MP4");
+        assert_eq!((p_hevc.width, p_hevc.height), (640, 360));
+        assert!(p_hevc.has_audio);
+        let hevc_thumb = super::extract_thumbnail_in(&hevc_mp4, 0.2, &dir.join("thumbs"))
+            .expect("extract_thumbnail on HEVC MP4 should succeed");
+        assert!(hevc_thumb.starts_with("data:image/jpeg;base64,"));
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
