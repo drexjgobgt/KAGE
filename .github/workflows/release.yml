@@ -20,29 +20,44 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest]
+        include:
+          - platform: windows-latest
+            args: ""
+            upload_plain_binary: true
+          - platform: macos-14
+            args: "--bundles app,dmg"
+            upload_plain_binary: false
     runs-on: ${{ matrix.platform }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify tag matches package version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        run: |
-          $tagVer = "${{ github.ref_name }}".TrimStart('v')
-          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $tauriVer = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ($tagVer -ne $pkgVer -or $tagVer -ne $tauriVer) {
-            throw "Version mismatch: tag=$tagVer package=$pkgVer tauri=$tauriVer"
-          }
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
+
+      - name: Verify tag matches package versions
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tagVer = process.env.REF_NAME.replace(/^v/, "");
+            const pkgVer = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const tauriVer = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const cargoToml = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            const cargoMatch = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
+            const cargoVer = cargoMatch ? cargoMatch[1] : "";
+            if (tagVer !== pkgVer || tagVer !== tauriVer || tagVer !== cargoVer) {
+              console.error(`Version mismatch: tag=${tagVer} package=${pkgVer} tauri=${tauriVer} cargo=${cargoVer}`);
+              process.exit(1);
+            }
+            console.log(`Verified release version ${tagVer}`);
+          '
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -61,11 +76,12 @@ jobs:
         run: |
           npm run typecheck
           npm test
+          npm run build
 
-      - name: Rust tests and clippy
+      - name: Rust tests and clippy (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          npm run build
           cargo test --manifest-path src-tauri/Cargo.toml --features headless-sim
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --manifest-path src-tauri/Cargo.toml
@@ -73,15 +89,35 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build and publish draft release
+      - name: Swift typecheck, Rust tests, and clippy (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          xcrun swiftc -target arm64-apple-macosx13.0 -parse-as-library -module-name KageMacOS -swift-version 5 -warnings-as-errors -sdk "$(xcrun --show-sdk-path)" -typecheck src-tauri/macos/*.swift
+          cargo test --manifest-path src-tauri/Cargo.toml --features headless-sim
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Build and publish release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: true
         with:
           tagName: v__VERSION__
           releaseName: "KAGE Studio v__VERSION__"
           releaseBody: |
-            Windows installers (NSIS setup, MSI) and executable for KAGE Studio.
-          releaseDraft: true
+            ## KAGE Studio v__VERSION__
+
+            KAGE Studio now officially supports **macOS 13.0+ (Apple Silicon)** alongside **Windows 10 & 11**.
+
+            ### Highlights
+            - **Native macOS 13.0+ Support**: Hardware-accelerated VideoToolbox H.264/HEVC capture via ScreenCaptureKit, native AVFoundation lossless trimming/muxing, and native macOS Overlay window chrome with top-left traffic lights and SF Pro / SF Mono typography.
+            - **Built-In Mac Internal Audio + Microphone (Zero BlackHole)**: Record internal app/game audio and your microphone simultaneously (mixed or split AAC tracks), with per-app audio isolation and automatic echo protection against macOS audio mixer utilities (Vorssaint, SoundSource, eqMac, Background Music).
+            - **Windows 10 & 11**: Direct3D 11 Desktop Duplication, NVENC/AMF/QSV hardware encoding, WASAPI loopback + mic audio, and NSIS/MSI/standalone `.exe` builds.
+
+            ### Downloads
+            - **macOS (Apple Silicon)**: `KAGE___VERSION___aarch64.dmg` (ad-hoc signed; on first launch right-click `KAGE.app` -> Open, then grant Screen & System Audio Recording permission and relaunch with `Cmd + Q`).
+            - **Windows (64-bit)**: NSIS setup `.exe`, `.msi` installer, or standalone binary.
+          releaseDraft: false
           prerelease: false
-          uploadPlainBinary: true
+          args: ${{ matrix.args }}
+          uploadPlainBinary: ${{ matrix.upload_plain_binary }}

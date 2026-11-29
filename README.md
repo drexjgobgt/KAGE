@@ -2,22 +2,25 @@
   <img src="design/exports/kage-wordmark.png" alt="KAGE Studio wordmark and monogram" width="520">
 </p>
 
-<h3 align="center">Lightweight Instant Replay &amp; Direct MP4 Capture Studio for Windows</h3>
+<h3 align="center">Lightweight Instant Replay &amp; Direct MP4 Capture Studio for Windows &amp; macOS</h3>
 
 <p align="center">
-  <em>Formerly ClipFlow. Rebuilt from the ground up for low memory overhead, zero background telemetry, GPU hardware encoding, and an editorial obsidian deck.</em>
+  <em>Now officially supporting <strong>macOS 13.0+</strong> (with native internal system audio + microphone capture and zero BlackHole required) alongside <strong>Windows 10 &amp; 11</strong>. Rebuilt from the ground up for low memory overhead, zero background telemetry, GPU hardware encoding, and an editorial obsidian deck.</em>
 </p>
 
 ---
 
 ## Overview
 
-**KAGE** (`KAGE Studio`) is a native Windows 10 and Windows 11 screen capture application built with **Rust**, **Direct3D 11 Desktop Duplication**, **Windows Media Foundation**, **WASAPI**, and **Tauri v2**.
+**KAGE** (`KAGE Studio`) is a native desktop screen capture studio built with **Rust** and **Tauri v2**, powered by native OS media frameworks on each platform:
+
+- **Windows 10 &amp; 11**: **Direct3D 11 Desktop Duplication**, **Windows Media Foundation**, and **WASAPI** loopback + microphone capture.
+- **macOS 13.0+ (Ventura and newer)**: **ScreenCaptureKit**, **Apple VideoToolbox**, **AVCaptureSession**, **CoreAudio Process Taps** (macOS 14.2+), **AudioToolbox**, and **AVFoundation**, with **built-in internal system audio + microphone recording without BlackHole or any third-party virtual audio driver**.
 
 It combines two capture workflows inside a single lightweight GPU pipeline:
 
-1. **Instant Replay (`Alt + C`)**: Keeps the last 15 to 300 seconds of GPU-encoded H.264/HEVC frames inside a bounded circular RAM buffer and flushes them instantaneously to MP4 without interrupting gameplay or stealing window focus.
-2. **Direct MP4 Recording (`Alt + R`)**: Streams long-form screen + audio recordings straight to disk with zero replay ring overhead when disarmed, or shares the live hardware encoder when Replay Buffer is already armed.
+1. **Instant Replay (`Alt + C` on Windows / `Option + C` on macOS)**: Keeps the last 15 to 300 seconds of GPU-encoded H.264/HEVC frames inside a bounded circular RAM buffer and flushes them instantaneously to MP4 without interrupting gameplay or stealing window focus.
+2. **Direct MP4 Recording (`Alt + R` on Windows / `Option + R` on macOS)**: Streams long-form screen + audio recordings straight to disk with zero replay ring overhead when disarmed, or shares the live hardware encoder when Replay Buffer is already armed.
 
 | Studio Deck (Armed) | Signal Flow Telemetry |
 | :---: | :---: |
@@ -35,23 +38,27 @@ It combines two capture workflows inside a single lightweight GPU pipeline:
 
 ## Key Features
 
-- **GPU-Accelerated Zero-Copy Capture**: Supports **NVIDIA NVENC**, **AMD AMF**, and **Intel Quick Sync** (H.264 &amp; HEVC) over Direct3D 11 textures, falling back cleanly when needed.
-- **Direct MP4 Recording (`Alt + R`)**: Start and stop continuous MP4 recordings with a single hotkey or deck toggle via a dedicated bounded `IMFSinkWriter` thread (`kage-rec-writer`).
-- **Low RAM &amp; Tray Working-Set Trimming**: Bounded `RollingRingBuffer`, disk-backed JPEG thumbnail cache (`%APPDATA%\KAGE\thumbs\`), reusable AAC COM encoder buffers, and automatic Windows working-set trimming (`SetProcessWorkingSetSizeEx`) when minimized to tray.
-- **Dual WASAPI Synchronized Audio**: Mixes game/desktop loopback audio and microphone input (`0%` to `100%` gain) with monotonic timestamp drift tracking and automatic device recovery.
-- **Lossless Keyframe Stream-Copy Editor**: Trim In/Out points (Copy or Overwrite), Split at Playhead, and extract full-resolution PNG frame snapshots without re-encoding video.
-- **Per-Game Profiles &amp; ECO Power Policy**: Map `.exe` targets to dedicated FPS/bitrate/buffer presets, pause capture automatically via Privacy Gate on desktop focus, or shrink ring size under Adaptive ECO battery/RAM rules.
+- **Native macOS &amp; Windows Support**:
+  - **macOS 13.0+**: Hardware-accelerated **Apple VideoToolbox** H.264/HEVC encoding, native Overlay window chrome with top-left traffic lights, SF Pro / SF Mono typography, menu bar tray controls, and guided Screen Recording + Microphone privacy setup.
+  - **Windows 10/11**: Zero-copy **NVIDIA NVENC**, **AMD AMF**, and **Intel Quick Sync** hardware encoding over Direct3D 11 textures, frameless obsidian chrome, and tray working-set trimming (`SetProcessWorkingSetSizeEx`).
+- **Built-In Internal Audio + Microphone (Zero BlackHole on macOS)**:
+  - Capture internal desktop/game audio, microphone audio, or both at once directly from the GUI with independent `0%` to `100%` gain sliders, synchronized single-track mix or separate AAC tracks, and monotonic drift tracking.
+  - Includes per-app audio isolation (Include / Exclude targets via WASAPI on Windows and CoreAudio Process Taps / ScreenCaptureKit on macOS) and automatic echo protection against macOS audio router/mixer utilities (such as Vorssaint, SoundSource, eqMac, and Background Music).
+- **Direct MP4 Recording (`Alt + R` / `Option + R`)**: Start and stop continuous MP4 recordings with a single hotkey or deck toggle via a dedicated bounded writer (`IMFSinkWriter` on Windows, `AVAssetWriter` on macOS).
+- **Low RAM Footprint**: Bounded `RollingRingBuffer`, disk-backed JPEG thumbnail cache (`%APPDATA%\KAGE\thumbs\` on Windows, `~/Library/Caches/KAGE/thumbs/` on macOS), and reusable hardware encoder buffers.
+- **Lossless Keyframe Stream-Copy Editor**: Trim In/Out points (Copy or Overwrite), Split at Playhead, Fit-to-Size export, and extract full-resolution PNG frame snapshots without re-encoding video.
+- **Per-App Profiles &amp; ECO Power Policy**: Map games or apps to dedicated FPS/bitrate/buffer presets, pause capture automatically via Privacy Gate on desktop focus, or shrink ring size under Adaptive ECO battery/RAM rules.
 - **100% Offline &amp; Private**: Zero cloud accounts, zero telemetry sockets, and zero background update polling.
 
 ---
 
 ## Default Keyboard Shortcuts
 
-| Shortcut | Action | Behavior |
-| :--- | :--- | :--- |
-| `Alt + C` | **Save Replay** | Flushes the active rolling memory buffer to an MP4 file |
-| `Alt + R` | **Start / Stop Recording** | Streams a continuous MP4 directly to disk (0 extra ring RAM if idle) |
-| `Alt + Shift + C` | **Arm / Disarm Buffer** | Starts or releases the background rolling memory buffer |
+| Windows | macOS | Action | Behavior |
+| :--- | :--- | :--- | :--- |
+| `Alt + C` | `Option + C` | **Save Replay** | Flushes the active rolling memory buffer to an MP4 file |
+| `Alt + R` | `Option + R` | **Start / Stop Recording** | Streams a continuous MP4 directly to disk (0 extra ring RAM if idle) |
+| `Alt + Shift + C` | `Option + Shift + C` | **Arm / Disarm Buffer** | Starts or releases the background rolling memory buffer |
 
 All three hotkeys can be customized with conflict detection and OS rollback in **Settings -&gt; Global Shortcuts**.
 
@@ -61,27 +68,39 @@ All three hotkeys can be customized with conflict detection and OS rollback in *
 
 ```text
 kage/
-├── design/                # FigCraft design file, command generator & PNG/SVG exports
-├── src/                   # Modular React 19 + TypeScript + Tailwind v4 desktop deck
-│   ├── components/        # TitleBar, Sidebar, TransportBar, GalleryGrid, ClipTrimmerModal
-│   ├── views/             # StudioView, LibraryView, ProfilesView, TelemetryView, SettingsView
-│   └── lib/               # Tauri IPC bridge, virtual grid, selection, privacy & ECO policy
-└── src-tauri/             # Native Rust backend
+├── design/                     # FigCraft design file, command generator & PNG/SVG exports
+├── src/                        # Modular React 19 + TypeScript + Tailwind v4 desktop deck
+│   ├── components/             # TitleBar, Sidebar, TransportBar, GalleryGrid, ClipTrimmerModal
+│   ├── views/                  # StudioView, LibraryView, ProfilesView, TelemetryView, SettingsView
+│   └── lib/                    # Tauri IPC bridge, platform helpers, virtual grid, selection, ECO policy
+└── src-tauri/                  # Native Rust backend + macOS Swift bridge
+    ├── tauri.conf.json         # Base Tauri v2 configuration (Windows frameless chrome)
+    ├── tauri.macos.conf.json   # macOS Overlay titlebar & native traffic-light configuration
+    ├── macos/                  # Statically linked Swift bridge (ScreenCaptureKit, VideoToolbox, CoreAudio, AVFoundation)
     └── src/
-        ├── media/         # DXGI D3D11 + MFT recorder, WASAPI/AAC audio, lossless MP4 library
-        ├── hotkeys.rs     # Global Windows shortcut manager (Alt+C / Alt+R / Alt+Shift+C)
-        ├── commands.rs    # Tauri IPC surface, CF_HDROP clipboard & disk telemetry
-        ├── settings.rs    # Persistent JSON configuration (%APPDATA%\KAGE\settings.json)
-        └── foreground.rs  # Toolhelp32 active executable detection for profiles & privacy gate
+        ├── media/              # Windows (DXGI/MFT/WASAPI) & macOS FFI capture, audio mix, lossless MP4 library
+        ├── hotkeys.rs          # Global shortcut manager (Windows & macOS)
+        ├── commands.rs         # Tauri IPC surface, native file clipboard, permissions & disk telemetry
+        ├── settings.rs         # Persistent JSON config (%APPDATA%\KAGE or ~/Library/Application Support/KAGE)
+        └── foreground.rs       # Active app detection for profiles & privacy gate
 ```
 
 ---
 
 ## System Requirements
 
+### Windows
 - **OS**: Windows 10 (1809+) or Windows 11 (64-bit)
 - **GPU**: DirectX 11.1 GPU with hardware encode support (NVIDIA NVENC, AMD AMF, or Intel Quick Sync)
 - **RAM**: 8 GB recommended (4 GB supported with shorter rolling buffer windows; Direct `Alt + R` recording uses 0 ring memory)
+
+### macOS
+- **OS**: macOS 13.0 (Ventura) or newer (macOS 14.2+ recommended for CoreAudio Process Tap per-app audio isolation)
+- **Hardware**: Apple Silicon (M1/M2/M3/M4) with hardware VideoToolbox H.264/HEVC encoding
+- **Permissions**: **Screen &amp; System Audio Recording** permission (required for video + internal Mac audio, no BlackHole driver needed) and optional **Microphone** permission
+- **RAM**: 8 GB recommended (Direct `Option + R` recording uses 0 ring memory)
+
+> **Note for macOS ad-hoc / unsigned builds**: On first launch from the DMG, if macOS shows an unidentified developer warning, right-click `KAGE.app` -> **Open** (or allow it in **System Settings -&gt; Privacy &amp; Security**). When upgrading between ad-hoc builds, if macOS keeps prompting for Screen Recording access, remove the old `KAGE` entry in **System Settings -&gt; Privacy &amp; Security -&gt; Screen &amp; System Audio Recording** (click `-` or run `tccutil reset ScreenCapture app.kage.studio`), re-enable the new `KAGE.app`, then quit (`Cmd + Q`) and reopen KAGE.
 
 ---
 
@@ -91,9 +110,10 @@ kage/
 
 - [Rust](https://www.rust-lang.org/tools/install) (1.77.2 or newer)
 - [Node.js](https://nodejs.org/) (v20+)
-- Visual Studio C++ Build Tools with Windows 10/11 SDK
+- **Windows**: Visual Studio C++ Build Tools with Windows 10/11 SDK
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`) with macOS 13.0+ SDK
 
-### Development &amp; Verification
+### Windows Build &amp; Verification
 
 ```powershell
 # Install dependencies
@@ -113,8 +133,27 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run tauri build
 ```
 
+### macOS Build &amp; Verification
+
+```bash
+# Install dependencies
+npm install
+
+# Typecheck Swift bridge, frontend, and run unit tests
+xcrun swiftc -target arm64-apple-macosx13.0 -parse-as-library -module-name KageMacOS -swift-version 5 -warnings-as-errors -sdk "$(xcrun --show-sdk-path)" -typecheck src-tauri/macos/*.swift
+npm run typecheck && npm test && npm run build
+
+# Run Rust tests & Clippy
+cargo test --manifest-path src-tauri/Cargo.toml --features headless-sim
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+# Build KAGE.app and Apple Silicon DMG installer
+npm run tauri:build:mac
+```
+
 ---
 
 ## Credits &amp; Origin
 
-KAGE evolved from [ClipFlow-Dev](https://github.com/drexjgobgt/ClipFlow-Dev), rebranded and engineered with direct MP4 recording, COM/DXGI resource leak fixes, working-set RAM optimizations, and a ground-up FigCraft UI overhaul. Licensed under the [MIT License](LICENSE).
+KAGE evolved from [ClipFlow-Dev](https://github.com/drexjgobgt/ClipFlow-Dev), rebranded and engineered with direct MP4 recording, full macOS native ScreenCaptureKit/VideoToolbox/CoreAudio support, COM/DXGI resource leak fixes, working-set RAM optimizations, and a ground-up FigCraft UI overhaul. Licensed under the [MIT License](LICENSE).

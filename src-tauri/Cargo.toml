@@ -1,7 +1,7 @@
 [package]
 name = "kage"
-version = "2.0.5"
-description = "KAGE: lightweight instant replay and direct screen recorder for Windows"
+version = "2.1.0"
+description = "KAGE: lightweight instant replay and direct capture studio for Windows and macOS"
 authors = ["KAGE Contributors"]
 license = "MIT"
 edition = "2021"

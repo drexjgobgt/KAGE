@@ -36,8 +36,8 @@ jobs:
       - name: Frontend build (vite)
         run: npm run build
 
-  rust:
-    name: Rust (tests + clippy)
+  rust-windows:
+    name: Rust Windows (tests + clippy)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -71,6 +71,46 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Clippy lint check (Windows + headless-sim)
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features headless-sim --all-targets -- -D warnings
+
+  rust-macos:
+    name: Rust & Swift macOS (typecheck + tests + clippy)
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Swift strict typecheck
+        run: |
+          xcrun swiftc -target arm64-apple-macosx13.0 -parse-as-library -module-name KageMacOS -swift-version 5 -warnings-as-errors -sdk "$(xcrun --show-sdk-path)" -typecheck src-tauri/macos/*.swift
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Build frontend (for tauri context)
+        run: |
+          npm ci
+          npm run build
+
+      - name: Headless-sim unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --features headless-sim
+
+      - name: Clippy lint check (macOS + headless-sim)
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path src-tauri/Cargo.toml --features headless-sim --all-targets -- -D warnings
