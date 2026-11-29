@@ -2928,6 +2928,68 @@ mod tests {
         assert!(pf2.duration_seconds > 1.0);
         assert!(pf2.has_audio);
 
+        // 5b. Verify fit export downscales 1920x1080 -> 1280x720 under tight 1.0 MB target.
+        let (hd_hdr, hd_nal, hd_key) =
+            test_encode_synthetic_nv12(Codec::H264, 1920, 1080, 4_000, 30, true)
+                .expect("VideoToolbox synthetic 1080p H.264 encode should succeed");
+        assert!(hd_key);
+        let hd_header = VideoFormatHeader {
+            width: 1920,
+            height: 1080,
+            fps_num: 30,
+            fps_den: 1,
+            bitrate: 4_000_000,
+            profile: 100,
+            codec: 0,
+            sequence_header: hd_hdr,
+        };
+        let hd_video_pkts: Vec<EncodedPacket> = (0..120i64)
+            .map(|i| EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(hd_nal.as_slice()),
+                pts_hns: i * frame_hns,
+                duration_hns: frame_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+        let (_pcm_hd, hd_sys_aac) =
+            macos_test_resample_mix_aac_frames(48_000, 2, 0.5, 0.0, 188)
+                .expect("AudioToolbox synthetic 4s AAC encode should succeed");
+        let hd_audio_pkts: Vec<EncodedPacket> = hd_sys_aac
+            .iter()
+            .enumerate()
+            .map(|(i, data)| EncodedPacket {
+                track: TrackKind::Audio,
+                data: Arc::from(data.as_slice()),
+                pts_hns: i as i64 * aac_dur_hns,
+                duration_hns: aac_dur_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+        let mp4_1080p = dir.join("roundtrip_1080p.mp4");
+        mux(&mp4_1080p, &hd_header, &hd_video_pkts, &hd_audio_pkts, &[])
+            .expect("1080p AVFoundation mux should succeed");
+        let fit_downscaled =
+            super::export_fit_to_size_in_dir(&mp4_1080p, &export_dir, 0.0, 4.0, 1.0)
+                .expect("downscaled 1080p fit export should succeed");
+        assert_eq!(
+            (fit_downscaled.width, fit_downscaled.height),
+            (1280, 720),
+            "expected 1080p clip under 1 MB / 4s target to downscale to 1280x720"
+        );
+        assert!(
+            fit_downscaled.size_bytes > 0 && fit_downscaled.size_bytes <= fit_downscaled.target_bytes,
+            "downscaled fit export {} bytes exceeded target {} bytes",
+            fit_downscaled.size_bytes,
+            fit_downscaled.target_bytes
+        );
+        let p_down = super::probe(Path::new(&fit_downscaled.path)).expect("probe downscaled MP4");
+        assert_eq!((p_down.width, p_down.height), (1280, 720));
+        assert!(p_down.duration_seconds > 3.0);
+        assert!(p_down.has_audio);
+
         // 6. Verify trim_stream_copy keyframe snapping on transcoded 1s-GOP clip.
         let trimmed_gop = dir.join("trimmed_gop.mp4");
         let trim_gop = super::trim_stream_copy(Path::new(&fit_1.path), &trimmed_gop, 0.5, 1.5)

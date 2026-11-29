@@ -4177,38 +4177,71 @@ pub(crate) mod mac {
             return Err(RecorderError::EmptyBuffer);
         }
 
-        let has_audio = !audio.is_empty();
-        let has_mic = !audio_mic.is_empty();
-        let mut writer = MacMp4Writer::open(path, header, has_audio, has_mic)?;
-
         let base_pts = video.first().map(|p| p.pts_hns).unwrap_or(0);
         let mut vi = 0usize;
         let mut ai = 0usize;
         let mut mi = 0usize;
+        while ai < audio.len() && audio[ai].pts_hns < base_pts {
+            ai += 1;
+        }
+        while mi < audio_mic.len() && audio_mic[mi].pts_hns < base_pts {
+            mi += 1;
+        }
+
+        let has_audio = ai < audio.len();
+        let has_mic = mi < audio_mic.len();
+        let mut writer = MacMp4Writer::open(path, header, has_audio, has_mic)?;
 
         loop {
+            while has_audio && ai < audio.len() && audio[ai].pts_hns < base_pts {
+                ai += 1;
+            }
+            while has_mic && mi < audio_mic.len() && audio_mic[mi].pts_hns < base_pts {
+                mi += 1;
+            }
             let v_pts = video.get(vi).map(|p| (p.pts_hns - base_pts).max(0));
             let a_pts = if has_audio {
-                audio.get(ai).map(|p| (p.pts_hns - base_pts).max(0))
+                audio.get(ai).map(|p| p.pts_hns - base_pts)
             } else {
                 None
             };
             let m_pts = if has_mic {
-                audio_mic.get(mi).map(|p| (p.pts_hns - base_pts).max(0))
+                audio_mic.get(mi).map(|p| p.pts_hns - base_pts)
             } else {
                 None
             };
 
-            let next = [
-                v_pts.map(|t| (t, 0u8)),
-                a_pts.map(|t| (t, 1u8)),
-                m_pts.map(|t| (t, 2u8)),
-            ]
-            .into_iter()
-            .flatten()
-            .min();
+            if v_pts.is_none() && a_pts.is_none() && m_pts.is_none() {
+                break;
+            }
 
-            let Some((_, pick)) = next else { break };
+            let wait_start = Instant::now();
+            let pick = loop {
+                let ready_next = [
+                    v_pts.filter(|_| writer.is_ready(0)).map(|t| (t, 0u8)),
+                    a_pts.filter(|_| writer.is_ready(1)).map(|t| (t, 1u8)),
+                    m_pts.filter(|_| writer.is_ready(2)).map(|t| (t, 2u8)),
+                ]
+                .into_iter()
+                .flatten()
+                .min();
+                if let Some((_, p)) = ready_next {
+                    break p;
+                }
+                if wait_start.elapsed() >= Duration::from_secs(10) {
+                    let (_, p) = [
+                        v_pts.map(|t| (t, 0u8)),
+                        a_pts.map(|t| (t, 1u8)),
+                        m_pts.map(|t| (t, 2u8)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .unwrap();
+                    break p;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            };
             match pick {
                 0 => {
                     let pkt = &video[vi];
@@ -4219,13 +4252,13 @@ pub(crate) mod mac {
                 1 => {
                     let pkt = &audio[ai];
                     ai += 1;
-                    let t = (pkt.pts_hns - base_pts).max(0);
+                    let t = pkt.pts_hns - base_pts;
                     writer.append_audio(1, &pkt.data, t, pkt.duration_hns)?;
                 }
                 _ => {
                     let pkt = &audio_mic[mi];
                     mi += 1;
-                    let t = (pkt.pts_hns - base_pts).max(0);
+                    let t = pkt.pts_hns - base_pts;
                     writer.append_audio(2, &pkt.data, t, pkt.duration_hns)?;
                 }
             }
@@ -5686,6 +5719,86 @@ mod macos_video_tests {
         assert!(size > 0);
         assert!(!has_audio);
         assert!(dur > 0.03);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn macos_mux_skips_early_audio_packets_without_clamping() {
+        use crate::media::audio::macos_test_resample_mix_aac_frames;
+        use crate::media::library::probe;
+
+        let dir = std::env::temp_dir().join(format!("kage-mac-early-audio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let (seq_hdr, key_nal, _) =
+            super::mac::test_encode_synthetic_nv12(Codec::H264, 640, 360, 2_000, 30, true)
+                .expect("synthetic H.264 encode");
+        let header = VideoFormatHeader {
+            width: 640,
+            height: 360,
+            fps_num: 30,
+            fps_den: 1,
+            bitrate: 2_000_000,
+            profile: 100,
+            codec: 0,
+            sequence_header: seq_hdr,
+        };
+
+        let frame_hns = HNS_PER_SECOND / 30;
+        let base_pts = 1_000_000i64; // 100ms offset
+        let video_pkts: Vec<EncodedPacket> = (0..15i64)
+            .map(|i| EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(key_nal.as_slice()),
+                pts_hns: base_pts + i * frame_hns,
+                duration_hns: frame_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+
+        let (_pcm, aac_frames) = macos_test_resample_mix_aac_frames(48_000, 2, 0.4, 0.0, 24)
+            .expect("synthetic AAC encode");
+        let aac_dur_hns = (1024 * HNS_PER_SECOND) / 48_000;
+        let audio_pkts: Vec<EncodedPacket> = aac_frames
+            .iter()
+            .enumerate()
+            .map(|(i, data)| EncodedPacket {
+                track: TrackKind::Audio,
+                data: Arc::from(data.as_slice()),
+                pts_hns: i as i64 * aac_dur_hns,
+                duration_hns: aac_dur_hns,
+                keyframe: true,
+                generation: 1,
+            })
+            .collect();
+        let mic_pkts: Vec<EncodedPacket> = audio_pkts
+            .iter()
+            .map(|p| EncodedPacket {
+                track: TrackKind::AudioMic,
+                ..p.clone()
+            })
+            .collect();
+
+        let out = dir.join("early_audio.mp4");
+        super::mac::mux(&out, &header, &video_pkts, &audio_pkts, &mic_pkts)
+            .expect("mux with leading early audio packets should succeed");
+        let probed = probe(&out).expect("probe early_audio.mp4");
+        assert!(probed.has_audio);
+        assert!(
+            probed.duration_seconds <= 0.65,
+            "duration should match ~0.5s video without clamped audio drift, got {}",
+            probed.duration_seconds
+        );
+
+        let all_early_audio = vec![audio_pkts[0].clone()];
+        let out_no_post_audio = dir.join("all_early_audio.mp4");
+        super::mac::mux(&out_no_post_audio, &header, &video_pkts, &all_early_audio, &[])
+            .expect("mux where all audio packets precede base_pts should succeed");
+        let probed2 = probe(&out_no_post_audio).expect("probe all_early_audio.mp4");
+        assert!(!probed2.has_audio);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

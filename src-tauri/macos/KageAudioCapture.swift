@@ -1250,10 +1250,6 @@ internal final class KageAudioSession: NSObject,
         guard aggStatus == noErr, aggID != kAudioObjectUnknown else {
             AudioHardwareDestroyProcessTap(tapID)
             processTapBlocked = true
-            if !reportedIsolationError && !CGPreflightScreenCaptureAccess() {
-                reportedIsolationError = true
-                emitError("Isolated audio aggregate device failed (OSStatus \(aggStatus))")
-            }
             return false
         }
 
@@ -1310,10 +1306,6 @@ internal final class KageAudioSession: NSObject,
             AudioHardwareDestroyAggregateDevice(aggID)
             AudioHardwareDestroyProcessTap(tapID)
             processTapBlocked = true
-            if !reportedIsolationError && !CGPreflightScreenCaptureAccess() {
-                reportedIsolationError = true
-                emitError("Isolated audio IOProc failed (OSStatus \(ioStatus))")
-            }
             return false
         }
 
@@ -1323,10 +1315,6 @@ internal final class KageAudioSession: NSObject,
             AudioHardwareDestroyAggregateDevice(aggID)
             AudioHardwareDestroyProcessTap(tapID)
             processTapBlocked = true
-            if !reportedIsolationError && !CGPreflightScreenCaptureAccess() {
-                reportedIsolationError = true
-                emitError("Isolated audio tap start failed (OSStatus \(startStatus))")
-            }
             return false
         }
 

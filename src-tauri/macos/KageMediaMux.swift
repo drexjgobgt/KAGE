@@ -477,6 +477,20 @@ private final class KageMp4Writer {
         self.audioFmtDesc = aDesc
     }
 
+    func isReady(track: UInt8) -> Bool {
+        guard !finished, writer.status == .writing else {
+            return false
+        }
+        let target: AVAssetWriterInput?
+        switch track {
+        case 0: target = videoInput
+        case 1: target = audioInput
+        case 2: target = audioMicInput
+        default: target = nil
+        }
+        return target?.isReadyForMoreMediaData ?? false
+    }
+
     func append(
         track: UInt8,
         dataPtr: UnsafePointer<UInt8>,
@@ -672,6 +686,18 @@ public func kage_mac_mp4_writer_open(
         outErr?.pointee = makeCString(error.localizedDescription)
         return nil
     }
+}
+
+@_cdecl("kage_mac_mp4_writer_is_ready")
+public func kage_mac_mp4_writer_is_ready(
+    _ handle: UnsafeMutableRawPointer?,
+    _ track: UInt8
+) -> Bool {
+    guard let handle = handle else {
+        return false
+    }
+    let writer = Unmanaged<KageMp4Writer>.fromOpaque(handle).takeUnretainedValue()
+    return writer.isReady(track: track)
 }
 
 @_cdecl("kage_mac_mp4_writer_append")
@@ -1164,19 +1190,48 @@ private func runPassthroughTrimPass(
 
         var pickKind = -1
         var pickPts = CMTime.positiveInfinity
+        let readyDeadline = CFAbsoluteTimeGetCurrent() + 10.0
 
-        if let vSb = nextVideo {
-            pickKind = 0
-            pickPts = CMSampleBufferGetPresentationTimeStamp(vSb)
-        }
-        for idx in 0..<activeAudio.count {
-            if let aSb = nextAudio[idx] {
-                let aPts = CMSampleBufferGetPresentationTimeStamp(aSb)
-                if CMTimeCompare(aPts, pickPts) < 0 {
-                    pickKind = idx + 1
-                    pickPts = aPts
+        while true {
+            var anyPending = false
+            var bestAnyKind = -1
+            var bestAnyPts = CMTime.positiveInfinity
+
+            if let vSb = nextVideo {
+                anyPending = true
+                let vPts = CMSampleBufferGetPresentationTimeStamp(vSb)
+                if CMTimeCompare(vPts, bestAnyPts) < 0 {
+                    bestAnyKind = 0
+                    bestAnyPts = vPts
+                }
+                if vIn.isReadyForMoreMediaData && CMTimeCompare(vPts, pickPts) < 0 {
+                    pickKind = 0
+                    pickPts = vPts
                 }
             }
+            for idx in 0..<activeAudio.count {
+                if let aSb = nextAudio[idx] {
+                    anyPending = true
+                    let aPts = CMSampleBufferGetPresentationTimeStamp(aSb)
+                    if CMTimeCompare(aPts, bestAnyPts) < 0 {
+                        bestAnyKind = idx + 1
+                        bestAnyPts = aPts
+                    }
+                    if activeAudio[idx].1.isReadyForMoreMediaData && CMTimeCompare(aPts, pickPts) < 0 {
+                        pickKind = idx + 1
+                        pickPts = aPts
+                    }
+                }
+            }
+
+            if !anyPending || pickKind >= 0 {
+                break
+            }
+            if writer.status != .writing || CFAbsoluteTimeGetCurrent() >= readyDeadline {
+                pickKind = bestAnyKind
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.002)
         }
 
         if pickKind < 0 {
@@ -1206,8 +1261,17 @@ private func runPassthroughTrimPass(
                         : CMTimeAdd(finalPts, CMTime(value: 1, timescale: 48_000))
                     activeAudio[idx].2 = nextMin
 
-                    if waitUntilReady(aIn, writer: writer) {
-                        _ = aIn.append(retimed)
+                    guard waitUntilReady(aIn, writer: writer) else {
+                        let msg = writer.error?.localizedDescription ?? "trim audio writer input failed"
+                        reader.cancelReading()
+                        writer.cancelWriting()
+                        throw NSError(domain: "KageMediaMux", code: -52, userInfo: [NSLocalizedDescriptionKey: msg])
+                    }
+                    if !aIn.append(retimed) {
+                        let msg = writer.error?.localizedDescription ?? "failed appending trimmed audio sample"
+                        reader.cancelReading()
+                        writer.cancelWriting()
+                        throw NSError(domain: "KageMediaMux", code: -53, userInfo: [NSLocalizedDescriptionKey: msg])
                     }
                 }
                 nextAudio[idx] = pullNextAudio(index: idx)
@@ -1435,6 +1499,7 @@ public func kage_mac_export_fit_to_size(
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(encW),
             AVVideoHeightKey: Int(encH),
+            AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: Int(max(100_000, videoBitrateBps)),
                 AVVideoMaxKeyFrameIntervalKey: fps,
@@ -1506,6 +1571,7 @@ public func kage_mac_export_fit_to_size(
 
         let stateLock = NSLock()
         var writeError: String?
+        var abortCleanups: [() -> Void] = []
         let group = DispatchGroup()
 
         func isAborted() -> Bool {
@@ -1515,17 +1581,28 @@ public func kage_mac_export_fit_to_size(
             return failed || writer.status != .writing
         }
 
+        func registerAbortCleanup(_ cleanup: @escaping () -> Void) {
+            stateLock.lock()
+            abortCleanups.append(cleanup)
+            stateLock.unlock()
+        }
+
         func recordFailure(_ message: String) {
             var shouldCancel = false
+            var cleanups: [() -> Void] = []
             stateLock.lock()
             if writeError == nil {
                 writeError = message
                 shouldCancel = true
+                cleanups = abortCleanups
             }
             stateLock.unlock()
             if shouldCancel {
                 reader.cancelReading()
                 writer.cancelWriting()
+                for cleanup in cleanups {
+                    cleanup()
+                }
             }
         }
 
@@ -1539,6 +1616,11 @@ public func kage_mac_export_fit_to_size(
                     vIn.markAsFinished()
                 }
                 group.leave()
+            }
+        }
+        registerAbortCleanup {
+            videoQueue.async {
+                finishVideo()
             }
         }
         vIn.requestMediaDataWhenReady(on: videoQueue) {
@@ -1577,6 +1659,11 @@ public func kage_mac_export_fit_to_size(
                 }
             }
         }
+        if isAborted() {
+            videoQueue.async {
+                finishVideo()
+            }
+        }
 
         if let mixOut = aOut, let audioInput = aIn {
             let audioQueue = DispatchQueue(label: "kage.export.audio")
@@ -1590,6 +1677,11 @@ public func kage_mac_export_fit_to_size(
                         audioInput.markAsFinished()
                     }
                     group.leave()
+                }
+            }
+            registerAbortCleanup {
+                audioQueue.async {
+                    finishAudio()
                 }
             }
             audioInput.requestMediaDataWhenReady(on: audioQueue) {
@@ -1635,6 +1727,11 @@ public func kage_mac_export_fit_to_size(
                         finishAudio()
                         return
                     }
+                }
+            }
+            if isAborted() {
+                audioQueue.async {
+                    finishAudio()
                 }
             }
         }

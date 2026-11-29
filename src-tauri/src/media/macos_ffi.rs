@@ -143,6 +143,8 @@ extern "C" {
         include_audio_mic: bool,
         out_err: *mut *mut c_char,
     ) -> *mut c_void;
+    fn kage_mac_mp4_writer_is_ready(handle: *mut c_void, track: u8) -> bool;
+
     fn kage_mac_mp4_writer_append(
         handle: *mut c_void,
         track: u8,
@@ -855,6 +857,13 @@ impl MacMp4Writer {
             unsafe { kage_mac_free_cstring(err_ptr) };
         }
         Ok(Self { handle })
+    }
+
+    pub fn is_ready(&self, track: u8) -> bool {
+        if self.handle.is_null() {
+            return false;
+        }
+        unsafe { kage_mac_mp4_writer_is_ready(self.handle, track) }
     }
 
     pub fn append_video(

@@ -56,7 +56,7 @@ internal final class KageVideoAudioBridge {
         session = activeSession
         lock.unlock()
 
-        session?.setSystemAudioEnabled(enabled)
+        session?.setSystemAudioEnabled()
     }
 
     func attachSession(_ session: KageVideoSession, initialCapturesAudio: Bool) -> Bool {
@@ -647,7 +647,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             let wantsAudio = KageVideoAudioBridge.shared.desiredSystemAudio()
             if self.pendingAudioSync || wantsAudio != self.streamConfig.capturesAudio {
                 self.pendingAudioSync = false
-                self.applySystemAudioConfigOnEncodeQueue(wantsAudio)
+                self.applySystemAudioConfigOnEncodeQueue()
             }
         }
 
@@ -721,7 +721,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
         }
     }
 
-    func setSystemAudioEnabled(_ enabled: Bool) {
+    func setSystemAudioEnabled() {
         encodeQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else {
                 return
@@ -730,14 +730,15 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
                 self.pendingAudioSync = true
                 return
             }
-            self.applySystemAudioConfigOnEncodeQueue(enabled)
+            self.applySystemAudioConfigOnEncodeQueue()
         }
     }
 
-    private func applySystemAudioConfigOnEncodeQueue(_ enabled: Bool) {
+    private func applySystemAudioConfigOnEncodeQueue() {
         guard !isStopped(), let scStream = activeStream else {
             return
         }
+        let enabled = KageVideoAudioBridge.shared.desiredSystemAudio()
         if enabled && !audioOutputAdded {
             do {
                 try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioQueue)
@@ -746,6 +747,9 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
                 emitError("failed to add SCStream audio output: \(error.localizedDescription)", fatal: false)
                 return
             }
+        }
+        if streamConfig.capturesAudio == enabled && (!enabled || audioOutputAdded) {
+            return
         }
         streamConfig.capturesAudio = enabled
         streamConfig.excludesCurrentProcessAudio = true
