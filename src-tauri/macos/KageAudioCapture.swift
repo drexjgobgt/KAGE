@@ -265,7 +265,8 @@ private func queryCoreAudioProcesses() -> [CoreAudioProcessInfo] {
 }
 
 private final class PcmFeedState {
-    var interleavedStereo: [Float] = []
+    var basePtr: UnsafeMutablePointer<Float>?
+    var totalFrames: Int = 0
     var offsetFrames: Int = 0
 }
 
@@ -276,25 +277,18 @@ private let kResamplerInputProc: AudioConverterComplexInputDataProc = {
         return kNoMoreInputStatus
     }
     let state = Unmanaged<PcmFeedState>.fromOpaque(userData).takeUnretainedValue()
-    let totalFrames = state.interleavedStereo.count / 2
-    let remaining = totalFrames - state.offsetFrames
-    if remaining <= 0 {
+    let remaining = state.totalFrames - state.offsetFrames
+    guard remaining > 0, let base = state.basePtr else {
         ioNumberDataPackets.pointee = 0
         return kNoMoreInputStatus
     }
     let toProvide = min(Int(ioNumberDataPackets.pointee), remaining)
     ioNumberDataPackets.pointee = UInt32(toProvide)
     let startFloatIndex = state.offsetFrames * 2
-    state.interleavedStereo.withUnsafeMutableBufferPointer { buf in
-        ioData.pointee.mNumberBuffers = 1
-        ioData.pointee.mBuffers.mNumberChannels = 2
-        ioData.pointee.mBuffers.mDataByteSize = UInt32(toProvide * 8)
-        if let base = buf.baseAddress {
-            ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(base.advanced(by: startFloatIndex))
-        } else {
-            ioData.pointee.mBuffers.mData = nil
-        }
-    }
+    ioData.pointee.mNumberBuffers = 1
+    ioData.pointee.mBuffers.mNumberChannels = 2
+    ioData.pointee.mBuffers.mDataByteSize = UInt32(toProvide * 8)
+    ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(base.advanced(by: startFloatIndex))
     state.offsetFrames += toProvide
     return noErr
 }
@@ -303,6 +297,7 @@ private final class KagePcmResampler {
     let inputRate: Double
     private var converter: AudioConverterRef?
     private let feed = PcmFeedState()
+    private var scratchIn: [Float] = []
     private var scratchOut: [Float] = []
 
     init?(inputRate: Double) {
@@ -360,8 +355,8 @@ private final class KagePcmResampler {
         let inFrames = stereoAtInRate.count / 2
         guard inFrames > 0 else { return }
 
-        feed.interleavedStereo = stereoAtInRate
-        feed.offsetFrames = 0
+        scratchIn.removeAll(keepingCapacity: true)
+        scratchIn.append(contentsOf: stereoAtInRate)
 
         let chunkCap = max(2048, Int(ceil(Double(inFrames) * kTargetSampleRate / max(1000.0, inputRate))) + 256)
         if scratchOut.count < chunkCap * 2 {
@@ -369,44 +364,52 @@ private final class KagePcmResampler {
         }
 
         let userData = Unmanaged.passUnretained(feed).toOpaque()
-        while feed.offsetFrames < inFrames {
-            var outFrames = UInt32(chunkCap)
-            let status = scratchOut.withUnsafeMutableBytes { raw -> OSStatus in
-                var abl = AudioBufferList(
-                    mNumberBuffers: 1,
-                    mBuffers: AudioBuffer(
-                        mNumberChannels: 2,
-                        mDataByteSize: UInt32(chunkCap * 8),
-                        mData: raw.baseAddress
+        scratchIn.withUnsafeMutableBufferPointer { inBuf in
+            feed.basePtr = inBuf.baseAddress
+            feed.totalFrames = inFrames
+            feed.offsetFrames = 0
+            defer {
+                feed.basePtr = nil
+                feed.totalFrames = 0
+                feed.offsetFrames = 0
+            }
+
+            while feed.offsetFrames < inFrames {
+                var outFrames = UInt32(chunkCap)
+                let status = scratchOut.withUnsafeMutableBytes { raw -> OSStatus in
+                    var abl = AudioBufferList(
+                        mNumberBuffers: 1,
+                        mBuffers: AudioBuffer(
+                            mNumberChannels: 2,
+                            mDataByteSize: UInt32(chunkCap * 8),
+                            mData: raw.baseAddress
+                        )
                     )
-                )
-                return AudioConverterFillComplexBuffer(
-                    conv,
-                    kResamplerInputProc,
-                    userData,
-                    &outFrames,
-                    &abl,
-                    nil
-                )
-            }
-            if outFrames > 0 {
-                out.append(contentsOf: scratchOut.prefix(Int(outFrames) * 2))
-            }
-            if status == kNoMoreInputStatus || outFrames == 0 {
-                break
-            }
-            if status != noErr {
-                break
+                    return AudioConverterFillComplexBuffer(
+                        conv,
+                        kResamplerInputProc,
+                        userData,
+                        &outFrames,
+                        &abl,
+                        nil
+                    )
+                }
+                if outFrames > 0 {
+                    out.append(contentsOf: scratchOut.prefix(Int(outFrames) * 2))
+                }
+                if status == kNoMoreInputStatus || outFrames == 0 || status != noErr {
+                    break
+                }
             }
         }
-        feed.interleavedStereo.removeAll(keepingCapacity: true)
-        feed.offsetFrames = 0
+        scratchIn.removeAll(keepingCapacity: true)
     }
 }
 
 private final class KageAacEncoder {
     private var converter: AudioConverterRef?
     private let feed = PcmFeedState()
+    private var inBuffer: [Float]
     private var outBuffer: [UInt8]
     private let maxPacketBytes: Int
 
@@ -459,6 +462,7 @@ private final class KageAacEncoder {
         let cap = max(Int(maxPkt), 2048)
         self.converter = created
         self.maxPacketBytes = cap
+        self.inBuffer = [Float](repeating: 0, count: kAacFrameSize * Int(kTargetChannels))
         self.outBuffer = [UInt8](repeating: 0, count: cap)
     }
 
@@ -477,35 +481,43 @@ private final class KageAacEncoder {
         guard let conv = converter, samples.count == kAacFrameSize * 2 else {
             return nil
         }
-        feed.interleavedStereo.removeAll(keepingCapacity: true)
-        feed.interleavedStereo.append(contentsOf: samples)
-        feed.offsetFrames = 0
+        for (idx, val) in samples.enumerated() {
+            inBuffer[idx] = val
+        }
 
         var outPackets: UInt32 = 1
         var pktDesc = AudioStreamPacketDescription()
         let userData = Unmanaged.passUnretained(feed).toOpaque()
 
-        let status = outBuffer.withUnsafeMutableBytes { raw -> OSStatus in
-            var abl = AudioBufferList(
-                mNumberBuffers: 1,
-                mBuffers: AudioBuffer(
-                    mNumberChannels: kTargetChannels,
-                    mDataByteSize: UInt32(maxPacketBytes),
-                    mData: raw.baseAddress
-                )
-            )
-            return AudioConverterFillComplexBuffer(
-                conv,
-                kResamplerInputProc,
-                userData,
-                &outPackets,
-                &abl,
-                &pktDesc
-            )
-        }
+        let status = inBuffer.withUnsafeMutableBufferPointer { inBuf -> OSStatus in
+            feed.basePtr = inBuf.baseAddress
+            feed.totalFrames = kAacFrameSize
+            feed.offsetFrames = 0
+            defer {
+                feed.basePtr = nil
+                feed.totalFrames = 0
+                feed.offsetFrames = 0
+            }
 
-        feed.interleavedStereo.removeAll(keepingCapacity: true)
-        feed.offsetFrames = 0
+            return outBuffer.withUnsafeMutableBytes { raw -> OSStatus in
+                var abl = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(
+                        mNumberChannels: kTargetChannels,
+                        mDataByteSize: UInt32(maxPacketBytes),
+                        mData: raw.baseAddress
+                    )
+                )
+                return AudioConverterFillComplexBuffer(
+                    conv,
+                    kResamplerInputProc,
+                    userData,
+                    &outPackets,
+                    &abl,
+                    &pktDesc
+                )
+            }
+        }
 
         guard status == noErr, outPackets > 0, pktDesc.mDataByteSize > 0 else {
             return nil
@@ -770,14 +782,16 @@ private func extractSampleBufferTo48kStereo(
 
     var out: [Float] = []
     out.reserveCapacity(frameCount * 2)
-    extractAndResampleAudioBufferList(
-        ablPtr: ablPtr,
-        asbd: asbd,
-        frameCount: frameCount,
-        resampler: &resampler,
-        scratchStereo: &scratchStereo,
-        out48k: &out
-    )
+    withExtendedLifetime(blockBuffer) {
+        extractAndResampleAudioBufferList(
+            ablPtr: ablPtr,
+            asbd: asbd,
+            frameCount: frameCount,
+            resampler: &resampler,
+            scratchStereo: &scratchStereo,
+            out48k: &out
+        )
+    }
     return out.isEmpty ? nil : out
 }
 
@@ -822,6 +836,7 @@ internal final class KageAudioSession: NSObject,
     private var activeTapProcessIDs: [AudioObjectID] = []
     private var activeTapMode: UInt8 = 255
     private var processTapBlocked = false
+    private var reportedIsolationError = false
 
     // Auxiliary 2x2 1fps SCStream state (macOS 13.0-14.1 or fallback, owned by controlQueue)
     private var auxStream: SCStream?
@@ -922,7 +937,7 @@ internal final class KageAudioSession: NSObject,
         let timer = DispatchSource.makeTimerSource(queue: mixerQueue)
         timer.schedule(deadline: .now() + .milliseconds(20), repeating: .milliseconds(20))
         timer.setEventHandler { [weak self] in
-            self?.drainMixer(fromTimer: true)
+            self?.drainMixer()
         }
         mixerQueue.async { [weak self] in
             self?.mixerTimer = timer
@@ -975,6 +990,7 @@ internal final class KageAudioSession: NSObject,
             self.isolationEnabled = enabled
             self.isolationMode = mode
             self.isolationTargets = targets
+            self.reportedIsolationError = false
             self.mixerQueue.async { [weak self] in
                 self?.sysPending.removeAll(keepingCapacity: true)
             }
@@ -1233,9 +1249,12 @@ internal final class KageAudioSession: NSObject,
         let aggStatus = AudioHardwareCreateAggregateDevice(aggDict as CFDictionary, &aggID)
         guard aggStatus == noErr, aggID != kAudioObjectUnknown else {
             AudioHardwareDestroyProcessTap(tapID)
-            emitError("Isolated audio aggregate device failed (OSStatus \(aggStatus))")
-            setSystemLive(false)
-            return true
+            processTapBlocked = true
+            if !reportedIsolationError && !CGPreflightScreenCaptureAccess() {
+                reportedIsolationError = true
+                emitError("Isolated audio aggregate device failed (OSStatus \(aggStatus))")
+            }
+            return false
         }
 
         var streamAsbd = tapAsbd
@@ -1290,9 +1309,12 @@ internal final class KageAudioSession: NSObject,
         guard ioStatus == noErr, let procID = ioProcID else {
             AudioHardwareDestroyAggregateDevice(aggID)
             AudioHardwareDestroyProcessTap(tapID)
-            emitError("Isolated audio IOProc failed (OSStatus \(ioStatus))")
-            setSystemLive(false)
-            return true
+            processTapBlocked = true
+            if !reportedIsolationError && !CGPreflightScreenCaptureAccess() {
+                reportedIsolationError = true
+                emitError("Isolated audio IOProc failed (OSStatus \(ioStatus))")
+            }
+            return false
         }
 
         let startStatus = AudioDeviceStart(aggID, procID)
@@ -1300,9 +1322,12 @@ internal final class KageAudioSession: NSObject,
             AudioDeviceDestroyIOProcID(aggID, procID)
             AudioHardwareDestroyAggregateDevice(aggID)
             AudioHardwareDestroyProcessTap(tapID)
-            emitError("Isolated audio tap start failed (OSStatus \(startStatus))")
-            setSystemLive(false)
-            return true
+            processTapBlocked = true
+            if !reportedIsolationError && !CGPreflightScreenCaptureAccess() {
+                reportedIsolationError = true
+                emitError("Isolated audio tap start failed (OSStatus \(startStatus))")
+            }
+            return false
         }
 
         activeTapID = tapID
@@ -1310,6 +1335,7 @@ internal final class KageAudioSession: NSObject,
         activeIOProcID = procID
         activeTapProcessIDs = tapObjIDs
         activeTapMode = isolationMode
+        reportedIsolationError = false
         setSystemLive(true)
         return true
     }
@@ -1340,7 +1366,10 @@ internal final class KageAudioSession: NSObject,
     private func configureAuxiliarySCStreamLocked(forceRebuild: Bool) {
         guard CGPreflightScreenCaptureAccess() else {
             stopAuxiliaryStreamLocked()
-            emitError("Per-app audio isolation requires Screen Recording or System Audio Recording permission.")
+            if !reportedIsolationError {
+                reportedIsolationError = true
+                emitError("Per-app audio isolation requires Screen Recording or System Audio Recording permission.")
+            }
             setSystemLive(false)
             return
         }
@@ -1651,7 +1680,7 @@ internal final class KageAudioSession: NSObject,
         mixerQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else { return }
             self.sysPending.append(contentsOf: samples)
-            self.drainMixer(fromTimer: false)
+            self.drainMixer()
         }
     }
 
@@ -1659,7 +1688,7 @@ internal final class KageAudioSession: NSObject,
         mixerQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else { return }
             self.micPending.append(contentsOf: samples)
-            self.drainMixer(fromTimer: false)
+            self.drainMixer()
         }
     }
 
@@ -1698,59 +1727,60 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    private func drainMixer(fromTimer: Bool) {
+    private func drainMixer() {
         if isStopped() { return }
         let frameSamples = kAacFrameSize * Int(kTargetChannels)
         let frameDurationHns = (Int64(kAacFrameSize) * 10_000_000) / Int64(kTargetSampleRateU32)
 
         if splitTracks {
+            var emittedMainDrift = false
             if let enc = mainEncoder {
-                if sysLive || !sysPending.isEmpty {
-                    let gg = gameGain
-                    syncStreamClock(
-                        pending: &sysPending,
-                        anchorHns: &mainPtsAnchorHns,
-                        emittedFrames: &mainEmittedFrames,
-                        frameSamples: frameSamples,
-                        frameDurationHns: frameDurationHns,
-                        padSilence: sysLive
-                    )
-                    while sysPending.count >= frameSamples {
-                        for i in 0..<frameSamples {
-                            encodeScratch[i] = max(-1.0, min(1.0, sysPending[i] * gg))
-                        }
-                        sysPending.removeFirst(frameSamples)
-                        let pts = ptsForEmittedFrames(anchorHns: mainPtsAnchorHns, frameIndex: mainEmittedFrames)
-                        mainEmittedFrames += 1
-                        updateAndMaybeEmitDrift(emittedEndPtsHns: pts + frameDurationHns)
-                        if let pkt = enc.encode1024Frames(encodeScratch[0..<frameSamples]) {
-                            emitPacket(track: 0, data: pkt, ptsHns: pts, durationHns: frameDurationHns)
-                        }
+                let gg = gameGain
+                syncStreamClock(
+                    pending: &sysPending,
+                    anchorHns: &mainPtsAnchorHns,
+                    emittedFrames: &mainEmittedFrames,
+                    frameSamples: frameSamples,
+                    frameDurationHns: frameDurationHns,
+                    padSilence: true
+                )
+                while sysPending.count >= frameSamples {
+                    for i in 0..<frameSamples {
+                        encodeScratch[i] = max(-1.0, min(1.0, sysPending[i] * gg))
+                    }
+                    sysPending.removeFirst(frameSamples)
+                    let pts = ptsForEmittedFrames(anchorHns: mainPtsAnchorHns, frameIndex: mainEmittedFrames)
+                    mainEmittedFrames += 1
+                    updateAndMaybeEmitDrift(emittedEndPtsHns: pts + frameDurationHns)
+                    emittedMainDrift = true
+                    if let pkt = enc.encode1024Frames(encodeScratch[0..<frameSamples]) {
+                        emitPacket(track: 0, data: pkt, ptsHns: pts, durationHns: frameDurationHns)
                     }
                 }
             }
 
             if let mEnc = micEncoder {
-                if micLive || !micPending.isEmpty {
-                    let mg = micGain
-                    syncStreamClock(
-                        pending: &micPending,
-                        anchorHns: &micPtsAnchorHns,
-                        emittedFrames: &micEmittedFrames,
-                        frameSamples: frameSamples,
-                        frameDurationHns: frameDurationHns,
-                        padSilence: micLive
-                    )
-                    while micPending.count >= frameSamples {
-                        for i in 0..<frameSamples {
-                            encodeScratch[i] = max(-1.0, min(1.0, micPending[i] * mg))
-                        }
-                        micPending.removeFirst(frameSamples)
-                        let pts = ptsForEmittedFrames(anchorHns: micPtsAnchorHns, frameIndex: micEmittedFrames)
-                        micEmittedFrames += 1
-                        if let pkt = mEnc.encode1024Frames(encodeScratch[0..<frameSamples]) {
-                            emitPacket(track: 1, data: pkt, ptsHns: pts, durationHns: frameDurationHns)
-                        }
+                let mg = micGain
+                syncStreamClock(
+                    pending: &micPending,
+                    anchorHns: &micPtsAnchorHns,
+                    emittedFrames: &micEmittedFrames,
+                    frameSamples: frameSamples,
+                    frameDurationHns: frameDurationHns,
+                    padSilence: true
+                )
+                while micPending.count >= frameSamples {
+                    for i in 0..<frameSamples {
+                        encodeScratch[i] = max(-1.0, min(1.0, micPending[i] * mg))
+                    }
+                    micPending.removeFirst(frameSamples)
+                    let pts = ptsForEmittedFrames(anchorHns: micPtsAnchorHns, frameIndex: micEmittedFrames)
+                    micEmittedFrames += 1
+                    if mainEncoder == nil && !emittedMainDrift {
+                        updateAndMaybeEmitDrift(emittedEndPtsHns: pts + frameDurationHns)
+                    }
+                    if let pkt = mEnc.encode1024Frames(encodeScratch[0..<frameSamples]) {
+                        emitPacket(track: 1, data: pkt, ptsHns: pts, durationHns: frameDurationHns)
                     }
                 }
             }
@@ -1821,8 +1851,7 @@ internal final class KageAudioSession: NSObject,
             }
         }
 
-        let anyLive = sysLive || micLive
-        if fromTimer && !anyLive && mixedPending.isEmpty {
+        if !systemEnabled && !micEnabled {
             return
         }
 
@@ -1832,7 +1861,7 @@ internal final class KageAudioSession: NSObject,
             emittedFrames: &mainEmittedFrames,
             frameSamples: frameSamples,
             frameDurationHns: frameDurationHns,
-            padSilence: anyLive
+            padSilence: true
         )
 
         if sysPending.count > frameSamples * 16 {

@@ -470,6 +470,8 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
     private var consecutiveEncodeErrors: UInt32 = 0
     private var lastSequenceHeader: Data?
     private var audioOutputAdded = false
+    private var captureStarted = false
+    private var pendingAudioSync = false
 
     init?(
         monitorIndex: UInt32,
@@ -641,9 +643,11 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
 
         encodeQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else { return }
+            self.captureStarted = true
             let wantsAudio = KageVideoAudioBridge.shared.desiredSystemAudio()
-            if wantsAudio != self.streamConfig.capturesAudio {
-                self.setSystemAudioEnabled(wantsAudio)
+            if self.pendingAudioSync || wantsAudio != self.streamConfig.capturesAudio {
+                self.pendingAudioSync = false
+                self.applySystemAudioConfigOnEncodeQueue(wantsAudio)
             }
         }
 
@@ -719,26 +723,37 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
 
     func setSystemAudioEnabled(_ enabled: Bool) {
         encodeQueue.async { [weak self] in
-            guard let self = self, !self.isStopped(), let scStream = self.activeStream else {
+            guard let self = self, !self.isStopped() else {
                 return
             }
-            if enabled && !self.audioOutputAdded {
-                do {
-                    try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: self.audioQueue)
-                    self.audioOutputAdded = true
-                } catch {
-                    self.emitError("failed to add SCStream audio output: \(error.localizedDescription)", fatal: false)
-                    return
-                }
+            if !self.captureStarted {
+                self.pendingAudioSync = true
+                return
             }
-            self.streamConfig.capturesAudio = enabled
-            self.streamConfig.excludesCurrentProcessAudio = true
-            self.streamConfig.sampleRate = 48_000
-            self.streamConfig.channelCount = 2
-            scStream.updateConfiguration(self.streamConfig) { [weak self] err in
-                if let err = err {
-                    self?.emitError("SCStream audio configuration update failed: \(err.localizedDescription)", fatal: false)
-                }
+            self.applySystemAudioConfigOnEncodeQueue(enabled)
+        }
+    }
+
+    private func applySystemAudioConfigOnEncodeQueue(_ enabled: Bool) {
+        guard !isStopped(), let scStream = activeStream else {
+            return
+        }
+        if enabled && !audioOutputAdded {
+            do {
+                try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioQueue)
+                audioOutputAdded = true
+            } catch {
+                emitError("failed to add SCStream audio output: \(error.localizedDescription)", fatal: false)
+                return
+            }
+        }
+        streamConfig.capturesAudio = enabled
+        streamConfig.excludesCurrentProcessAudio = true
+        streamConfig.sampleRate = 48_000
+        streamConfig.channelCount = 2
+        scStream.updateConfiguration(streamConfig) { [weak self] err in
+            if let err = err {
+                self?.emitError("SCStream audio configuration update failed: \(err.localizedDescription)", fatal: false)
             }
         }
     }
