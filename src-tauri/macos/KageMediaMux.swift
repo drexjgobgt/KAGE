@@ -821,8 +821,8 @@ public func kage_mac_extract_frame(
     let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
 
     do {
-        let encoded: Data = try runAsyncSync {
-            let duration = try await asset.load(.duration)
+        let (duration, srcW, srcH): (CMTime, CGFloat, CGFloat) = try runAsyncSync {
+            let dur = try await asset.load(.duration)
             let videoTracks = try await asset.loadTracks(withMediaType: .video)
             guard let vTrack = videoTracks.first else {
                 throw NSError(
@@ -834,59 +834,57 @@ public func kage_mac_extract_frame(
             let naturalSize = try await vTrack.load(.naturalSize)
             let transform = try await vTrack.load(.preferredTransform)
             let displaySize = naturalSize.applying(transform)
-            let srcW = abs(displaySize.width)
-            let srcH = abs(displaySize.height)
+            return (dur, abs(displaySize.width), abs(displaySize.height))
+        }
 
-            let durSec = CMTimeGetSeconds(duration)
-            let safeDur = durSec.isFinite && durSec > 0 ? durSec : 0.0
-            let rawTarget = atSeconds.isFinite ? max(0.0, Double(atSeconds)) : 0.0
-            let seekSec: Double
-            if safeDur > 0.02 {
-                seekSec = min(rawTarget, max(0.0, safeDur - 0.02))
+        let durSec = CMTimeGetSeconds(duration)
+        let safeDur = durSec.isFinite && durSec > 0 ? durSec : 0.0
+        let rawTarget = atSeconds.isFinite ? max(0.0, Double(atSeconds)) : 0.0
+        let seekSec: Double
+        if safeDur > 0.02 {
+            seekSec = min(rawTarget, max(0.0, safeDur - 0.02))
+        } else {
+            seekSec = 0.0
+        }
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+
+        if maxWidth > 0 && srcW > Double(maxWidth) && srcW > 0 && srcH > 0 {
+            let targetW = Double(maxWidth)
+            let targetH = max(1.0, (targetW * srcH / srcW).rounded())
+            generator.maximumSize = CGSize(width: targetW, height: targetH)
+        }
+
+        let reqTime = CMTime(seconds: seekSec, preferredTimescale: 600)
+        let cgImg: CGImage
+        if let exact = try? generator.copyCGImage(at: reqTime, actualTime: nil) {
+            cgImg = exact
+        } else {
+            generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+            generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+            if let relaxed = try? generator.copyCGImage(at: reqTime, actualTime: nil) {
+                cgImg = relaxed
             } else {
-                seekSec = 0.0
+                cgImg = try generator.copyCGImage(at: .zero, actualTime: nil)
             }
+        }
 
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.requestedTimeToleranceBefore = .zero
-            generator.requestedTimeToleranceAfter = .zero
-
-            if maxWidth > 0 && srcW > Double(maxWidth) && srcW > 0 && srcH > 0 {
-                let targetW = Double(maxWidth)
-                let targetH = max(1.0, (targetW * srcH / srcW).rounded())
-                generator.maximumSize = CGSize(width: targetW, height: targetH)
-            }
-
-            let reqTime = CMTime(seconds: seekSec, preferredTimescale: 600)
-            let cgImg: CGImage
-            if let exact = try? generator.copyCGImage(at: reqTime, actualTime: nil) {
-                cgImg = exact
-            } else {
-                generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
-                generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
-                if let relaxed = try? generator.copyCGImage(at: reqTime, actualTime: nil) {
-                    cgImg = relaxed
-                } else {
-                    cgImg = try generator.copyCGImage(at: .zero, actualTime: nil)
-                }
-            }
-
-            let rep = NSBitmapImageRep(cgImage: cgImg)
-            let imgData: Data?
-            if format == 0 {
-                imgData = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82])
-            } else {
-                imgData = rep.representation(using: .png, properties: [:])
-            }
-            guard let bytes = imgData, !bytes.isEmpty else {
-                throw NSError(
-                    domain: "KageMediaMux",
-                    code: -31,
-                    userInfo: [NSLocalizedDescriptionKey: "failed to encode extracted frame"]
-                )
-            }
-            return bytes
+        let rep = NSBitmapImageRep(cgImage: cgImg)
+        let imgData: Data?
+        if format == 0 {
+            imgData = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82])
+        } else {
+            imgData = rep.representation(using: .png, properties: [:])
+        }
+        guard let encoded = imgData, !encoded.isEmpty else {
+            throw NSError(
+                domain: "KageMediaMux",
+                code: -31,
+                userInfo: [NSLocalizedDescriptionKey: "failed to encode extracted frame"]
+            )
         }
 
         let (ptr, len) = allocateOwnedBytes(encoded)
@@ -901,6 +899,96 @@ public func kage_mac_extract_frame(
         outErr?.pointee = makeCString(error.localizedDescription)
         return false
     }
+}
+
+private func sliceSampleBufferToWindow(
+    _ sampleBuffer: CMSampleBuffer,
+    basePts: CMTime,
+    endTime: CMTime
+) -> CMSampleBuffer? {
+    let numSamples = CMSampleBufferGetNumSamples(sampleBuffer)
+    guard numSamples > 0 else {
+        return nil
+    }
+
+    let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+    let dur = CMSampleBufferGetDuration(sampleBuffer)
+    let sampleEnd = (dur.isValid && dur.isNumeric && dur.value > 0) ? CMTimeAdd(pts, dur) : pts
+    if CMTimeCompare(sampleEnd, basePts) <= 0 || CMTimeCompare(pts, endTime) >= 0 {
+        return nil
+    }
+
+    if numSamples == 1 {
+        return CMTimeCompare(pts, basePts) >= 0 ? sampleBuffer : nil
+    }
+
+    var timingCount: CMItemCount = 0
+    guard CMSampleBufferGetSampleTimingInfoArray(
+        sampleBuffer,
+        entryCount: 0,
+        arrayToFill: nil,
+        entriesNeededOut: &timingCount
+    ) == noErr, timingCount > 0 else {
+        return CMTimeCompare(pts, basePts) >= 0 ? sampleBuffer : nil
+    }
+
+    var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: timingCount)
+    guard CMSampleBufferGetSampleTimingInfoArray(
+        sampleBuffer,
+        entryCount: timingCount,
+        arrayToFill: &timings,
+        entriesNeededOut: &timingCount
+    ) == noErr else {
+        return CMTimeCompare(pts, basePts) >= 0 ? sampleBuffer : nil
+    }
+
+    func samplePtsAt(_ idx: Int) -> CMTime {
+        if timings.count >= numSamples {
+            return timings[idx].presentationTimeStamp
+        }
+        let step = timings[0].duration
+        if step.isValid && step.isNumeric && step.value > 0 {
+            return CMTimeAdd(timings[0].presentationTimeStamp, CMTimeMultiply(step, multiplier: Int32(idx)))
+        }
+        if dur.isValid && dur.isNumeric && dur.value > 0 {
+            let perSample = CMTimeMultiplyByRatio(dur, multiplier: 1, divisor: Int32(numSamples))
+            return CMTimeAdd(timings[0].presentationTimeStamp, CMTimeMultiply(perSample, multiplier: Int32(idx)))
+        }
+        return timings[0].presentationTimeStamp
+    }
+
+    var firstIdx = 0
+    while firstIdx < numSamples && CMTimeCompare(samplePtsAt(firstIdx), basePts) < 0 {
+        firstIdx += 1
+    }
+    if firstIdx >= numSamples {
+        return nil
+    }
+
+    var endIdx = firstIdx
+    while endIdx < numSamples && CMTimeCompare(samplePtsAt(endIdx), endTime) < 0 {
+        endIdx += 1
+    }
+    let keepCount = endIdx - firstIdx
+    if keepCount <= 0 {
+        return nil
+    }
+    if firstIdx == 0 && keepCount == numSamples {
+        return sampleBuffer
+    }
+
+    var sliced: CMSampleBuffer?
+    let range = CFRange(location: firstIdx, length: keepCount)
+    let status = CMSampleBufferCopySampleBufferForRange(
+        allocator: kCFAllocatorDefault,
+        sampleBuffer: sampleBuffer,
+        sampleRange: range,
+        sampleBufferOut: &sliced
+    )
+    guard status == noErr else {
+        return nil
+    }
+    return sliced
 }
 
 private func runPassthroughTrimPass(
@@ -1052,18 +1140,12 @@ private func runPassthroughTrimPass(
         let aOut = activeAudio[index].0
         while let sb = aOut.copyNextSampleBuffer() {
             let pts = CMSampleBufferGetPresentationTimeStamp(sb)
-            let dur = CMSampleBufferGetDuration(sb)
-            let sampleEnd = (dur.isValid && dur.isNumeric && dur.value > 0) ? CMTimeAdd(pts, dur) : pts
-            if CMTimeCompare(sampleEnd, basePts) <= 0 {
-                continue
-            }
-            if CMTimeCompare(pts, basePts) < 0 && CMSampleBufferGetNumSamples(sb) <= 1 {
-                continue
-            }
             if CMTimeCompare(pts, endTime) >= 0 {
                 return nil
             }
-            return sb
+            if let sliced = sliceSampleBufferToWindow(sb, basePts: basePts, endTime: endTime) {
+                return sliced
+            }
         }
         return nil
     }
@@ -1179,49 +1261,57 @@ public func kage_mac_trim_stream_copy(
     let asset = AVURLAsset(url: sourceURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
 
     do {
-        let result: (Float, Float) = try runAsyncSync {
-            let duration = try await asset.load(.duration)
+        let (duration, vTrack, vFmt, transform, audioTracks): (
+            CMTime,
+            AVAssetTrack,
+            CMFormatDescription,
+            CGAffineTransform,
+            [(AVAssetTrack, CMFormatDescription)]
+        ) = try runAsyncSync {
+            let dur = try await asset.load(.duration)
             let videoTracks = try await asset.loadTracks(withMediaType: .video)
             let rawAudioTracks = try await asset.loadTracks(withMediaType: .audio)
 
-            guard let vTrack = videoTracks.first else {
+            guard let vt = videoTracks.first else {
                 throw NSError(domain: "KageMediaMux", code: -50, userInfo: [NSLocalizedDescriptionKey: "no video track in source clip"])
             }
-            let vDescs = try await vTrack.load(.formatDescriptions)
-            guard let vFmt = vDescs.first else {
+            let vDescs = try await vt.load(.formatDescriptions)
+            guard let vf = vDescs.first else {
                 throw NSError(domain: "KageMediaMux", code: -51, userInfo: [NSLocalizedDescriptionKey: "missing video format description"])
             }
-            let transform = try await vTrack.load(.preferredTransform)
+            let xf = try await vt.load(.preferredTransform)
 
-            var audioTracks: [(AVAssetTrack, CMFormatDescription)] = []
+            var aTracks: [(AVAssetTrack, CMFormatDescription)] = []
             for aTrack in rawAudioTracks.prefix(2) {
                 let aDescs = try await aTrack.load(.formatDescriptions)
                 if let aFmt = aDescs.first {
-                    audioTracks.append((aTrack, aFmt))
+                    aTracks.append((aTrack, aFmt))
                 }
             }
+            return (dur, vt, vf, xf, aTracks)
+        }
 
-            let durSec = CMTimeGetSeconds(duration)
-            let safeStart = startSeconds.isFinite ? max(0.0, Double(startSeconds)) : 0.0
-            let rawEnd = endSeconds.isFinite ? max(safeStart + 0.01, Double(endSeconds)) : (safeStart + 1.0)
-            let safeEnd = (durSec.isFinite && durSec > 0) ? min(rawEnd, durSec + 0.05) : rawEnd
+        let durSec = CMTimeGetSeconds(duration)
+        let safeStart = startSeconds.isFinite ? max(0.0, Double(startSeconds)) : 0.0
+        let rawEnd = endSeconds.isFinite ? max(safeStart + 0.01, Double(endSeconds)) : (safeStart + 1.0)
+        let safeEnd = (durSec.isFinite && durSec > 0) ? min(rawEnd, durSec + 0.05) : rawEnd
 
-            let initialScan = max(0.0, safeStart - 15.0)
-            let pass1 = try runPassthroughTrimPass(
-                asset: asset,
-                destURL: destURL,
-                startSeconds: safeStart,
-                endSeconds: safeEnd,
-                scanStartSeconds: initialScan,
-                vTrack: vTrack,
-                vFmtDesc: vFmt,
-                preferredTransform: transform,
-                audioTracks: audioTracks
-            )
-            if pass1.didFindPrecedingSync {
-                return (pass1.durationSeconds, pass1.snappedStartSeconds)
-            }
-
+        let initialScan = max(0.0, safeStart - 15.0)
+        let pass1 = try runPassthroughTrimPass(
+            asset: asset,
+            destURL: destURL,
+            startSeconds: safeStart,
+            endSeconds: safeEnd,
+            scanStartSeconds: initialScan,
+            vTrack: vTrack,
+            vFmtDesc: vFmt,
+            preferredTransform: transform,
+            audioTracks: audioTracks
+        )
+        let result: (Float, Float)
+        if pass1.didFindPrecedingSync {
+            result = (pass1.durationSeconds, pass1.snappedStartSeconds)
+        } else {
             let pass2 = try runPassthroughTrimPass(
                 asset: asset,
                 destURL: destURL,
@@ -1233,7 +1323,7 @@ public func kage_mac_trim_stream_copy(
                 preferredTransform: transform,
                 audioTracks: audioTracks
             )
-            return (pass2.durationSeconds, pass2.snappedStartSeconds)
+            result = (pass2.durationSeconds, pass2.snappedStartSeconds)
         }
 
         outDurationSeconds?.pointee = result.0
@@ -1270,291 +1360,305 @@ public func kage_mac_export_fit_to_size(
     let asset = AVURLAsset(url: sourceURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
 
     do {
-        let result: (Float, UInt32, UInt32) = try runAsyncSync {
-            try? FileManager.default.removeItem(at: destURL)
+        try? FileManager.default.removeItem(at: destURL)
 
-            let duration = try await asset.load(.duration)
+        let (duration, vTrack, audioTracks, transform, fps): (
+            CMTime,
+            AVAssetTrack,
+            [AVAssetTrack],
+            CGAffineTransform,
+            Int
+        ) = try runAsyncSync {
+            let dur = try await asset.load(.duration)
             let videoTracks = try await asset.loadTracks(withMediaType: .video)
-            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+            let aTracks = try await asset.loadTracks(withMediaType: .audio)
 
-            guard let vTrack = videoTracks.first else {
+            guard let vt = videoTracks.first else {
                 throw NSError(domain: "KageMediaMux", code: -60, userInfo: [NSLocalizedDescriptionKey: "no video track in source clip"])
             }
-            let transform = try await vTrack.load(.preferredTransform)
-            let nominalFps = try await vTrack.load(.nominalFrameRate)
-            let fps = (nominalFps.isFinite && nominalFps > 0) ? max(1, Int(nominalFps.rounded())) : 30
+            let xf = try await vt.load(.preferredTransform)
+            let nominalFps = try await vt.load(.nominalFrameRate)
+            let resolvedFps = (nominalFps.isFinite && nominalFps > 0) ? max(1, Int(nominalFps.rounded())) : 30
+            return (dur, vt, aTracks, xf, resolvedFps)
+        }
 
-            let durSec = CMTimeGetSeconds(duration)
-            let safeStart = startSeconds.isFinite ? max(0.0, Double(startSeconds)) : 0.0
-            let rawEnd = endSeconds.isFinite ? max(safeStart + 0.05, Double(endSeconds)) : (safeStart + 1.0)
-            let safeEnd = (durSec.isFinite && durSec > 0) ? min(rawEnd, durSec + 0.05) : rawEnd
+        let durSec = CMTimeGetSeconds(duration)
+        let safeStart = startSeconds.isFinite ? max(0.0, Double(startSeconds)) : 0.0
+        let rawEnd = endSeconds.isFinite ? max(safeStart + 0.05, Double(endSeconds)) : (safeStart + 1.0)
+        let safeEnd = (durSec.isFinite && durSec > 0) ? min(rawEnd, durSec + 0.05) : rawEnd
 
-            let finalOutW = max(16, outWidth & ~1)
-            let finalOutH = max(16, outHeight & ~1)
-            let rotated = abs(transform.b) > 0.5
-            let encW = rotated ? finalOutH : finalOutW
-            let encH = rotated ? finalOutW : finalOutH
+        let finalOutW = max(16, outWidth & ~1)
+        let finalOutH = max(16, outHeight & ~1)
+        let rotated = abs(transform.b) > 0.5
+        let encW = rotated ? finalOutH : finalOutW
+        let encH = rotated ? finalOutW : finalOutH
 
-            let reader = try AVAssetReader(asset: asset)
-            reader.timeRange = CMTimeRange(
-                start: CMTime(seconds: safeStart, preferredTimescale: 600),
-                end: CMTime(seconds: safeEnd, preferredTimescale: 600)
-            )
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(
+            start: CMTime(seconds: safeStart, preferredTimescale: 600),
+            end: CMTime(seconds: safeEnd, preferredTimescale: 600)
+        )
 
-            let vReadSettings: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let vReadSettings: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        ]
+        let vOut = AVAssetReaderTrackOutput(track: vTrack, outputSettings: vReadSettings)
+        vOut.alwaysCopiesSampleData = false
+        guard reader.canAdd(vOut) else {
+            throw NSError(domain: "KageMediaMux", code: -61, userInfo: [NSLocalizedDescriptionKey: "cannot add decoded video reader output"])
+        }
+        reader.add(vOut)
+
+        var aOut: AVAssetReaderAudioMixOutput?
+        if audioBitrateBps > 0 && !audioTracks.isEmpty {
+            let pcmReadSettings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
             ]
-            let vOut = AVAssetReaderTrackOutput(track: vTrack, outputSettings: vReadSettings)
-            vOut.alwaysCopiesSampleData = false
-            guard reader.canAdd(vOut) else {
-                throw NSError(domain: "KageMediaMux", code: -61, userInfo: [NSLocalizedDescriptionKey: "cannot add decoded video reader output"])
+            let mixOut = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: pcmReadSettings)
+            mixOut.alwaysCopiesSampleData = false
+            if reader.canAdd(mixOut) {
+                reader.add(mixOut)
+                aOut = mixOut
             }
-            reader.add(vOut)
+        }
 
-            var aOut: AVAssetReaderAudioMixOutput?
-            if audioBitrateBps > 0 && !audioTracks.isEmpty {
-                let pcmReadSettings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatLinearPCM,
-                    AVSampleRateKey: 48_000,
-                    AVNumberOfChannelsKey: 2,
-                    AVLinearPCMBitDepthKey: 16,
-                    AVLinearPCMIsFloatKey: false,
-                    AVLinearPCMIsBigEndianKey: false,
-                    AVLinearPCMIsNonInterleaved: false,
-                ]
-                let mixOut = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: pcmReadSettings)
-                mixOut.alwaysCopiesSampleData = false
-                if reader.canAdd(mixOut) {
-                    reader.add(mixOut)
-                    aOut = mixOut
-                }
-            }
+        let writer = try AVAssetWriter(outputURL: destURL, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = false
 
-            let writer = try AVAssetWriter(outputURL: destURL, fileType: .mp4)
-            writer.shouldOptimizeForNetworkUse = false
+        let vWriteSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: Int(encW),
+            AVVideoHeightKey: Int(encH),
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: Int(max(100_000, videoBitrateBps)),
+                AVVideoMaxKeyFrameIntervalKey: fps,
+                AVVideoExpectedSourceFrameRateKey: fps,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoAllowFrameReorderingKey: false,
+            ],
+        ]
+        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: vWriteSettings)
+        vIn.expectsMediaDataInRealTime = false
+        vIn.transform = transform
+        guard writer.canAdd(vIn) else {
+            throw NSError(domain: "KageMediaMux", code: -62, userInfo: [NSLocalizedDescriptionKey: "cannot add H.264 video writer input"])
+        }
+        writer.add(vIn)
 
-            let vWriteSettings: [String: Any] = [
-                AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: Int(encW),
-                AVVideoHeightKey: Int(encH),
-                AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: Int(max(100_000, videoBitrateBps)),
-                    AVVideoMaxKeyFrameIntervalKey: fps,
-                    AVVideoExpectedSourceFrameRateKey: fps,
-                    AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-                    AVVideoAllowFrameReorderingKey: false,
-                ],
+        var aIn: AVAssetWriterInput?
+        if aOut != nil {
+            let aWriteSettings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: Int(max(48_000, audioBitrateBps)),
             ]
-            let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: vWriteSettings)
-            vIn.expectsMediaDataInRealTime = false
-            vIn.transform = transform
-            guard writer.canAdd(vIn) else {
-                throw NSError(domain: "KageMediaMux", code: -62, userInfo: [NSLocalizedDescriptionKey: "cannot add H.264 video writer input"])
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aWriteSettings)
+            input.expectsMediaDataInRealTime = false
+            if writer.canAdd(input) {
+                writer.add(input)
+                aIn = input
+            } else {
+                aOut = nil
             }
-            writer.add(vIn)
+        }
 
-            var aIn: AVAssetWriterInput?
-            if aOut != nil {
-                let aWriteSettings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC,
-                    AVSampleRateKey: 48_000,
-                    AVNumberOfChannelsKey: 2,
-                    AVEncoderBitRateKey: Int(max(48_000, audioBitrateBps)),
-                ]
-                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aWriteSettings)
-                input.expectsMediaDataInRealTime = false
-                if writer.canAdd(input) {
-                    writer.add(input)
-                    aIn = input
-                } else {
-                    aOut = nil
+        guard reader.startReading() else {
+            let msg = reader.error?.localizedDescription ?? "AVAssetReader.startReading failed for export"
+            throw NSError(domain: "KageMediaMux", code: -63, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        guard writer.startWriting() else {
+            reader.cancelReading()
+            let msg = writer.error?.localizedDescription ?? "AVAssetWriter.startWriting failed for export"
+            throw NSError(domain: "KageMediaMux", code: -64, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+
+        guard let firstVideo = vOut.copyNextSampleBuffer() else {
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw NSError(domain: "KageMediaMux", code: -65, userInfo: [NSLocalizedDescriptionKey: "no video frames found in the selected range"])
+        }
+        let basePts = CMSampleBufferGetPresentationTimeStamp(firstVideo)
+        writer.startSession(atSourceTime: .zero)
+
+        let firstDur = CMSampleBufferGetDuration(firstVideo)
+        var lastVideoEndPts = (firstDur.isValid && firstDur.isNumeric && firstDur.value > 0)
+            ? CMTimeAdd(basePts, firstDur)
+            : basePts
+
+        guard let firstRetimed = retimeSampleBuffer(firstVideo, subtract: basePts, clampNonNegative: true) else {
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw NSError(domain: "KageMediaMux", code: -66, userInfo: [NSLocalizedDescriptionKey: "failed to retime initial video frame"])
+        }
+        guard waitUntilReady(vIn, writer: writer), vIn.append(firstRetimed) else {
+            let msg = writer.error?.localizedDescription ?? "failed appending initial export video frame"
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw NSError(domain: "KageMediaMux", code: -67, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+
+        let stateLock = NSLock()
+        var writeError: String?
+        let group = DispatchGroup()
+
+        func isAborted() -> Bool {
+            stateLock.lock()
+            let failed = writeError != nil
+            stateLock.unlock()
+            return failed || writer.status != .writing
+        }
+
+        func recordFailure(_ message: String) {
+            stateLock.lock()
+            if writeError == nil {
+                writeError = message
+            }
+            stateLock.unlock()
+        }
+
+        let videoQueue = DispatchQueue(label: "kage.export.video")
+        group.enter()
+        var videoFinished = false
+        func finishVideo() {
+            if !videoFinished {
+                videoFinished = true
+                if writer.status == .writing {
+                    vIn.markAsFinished()
                 }
+                group.leave()
             }
-
-            guard reader.startReading() else {
-                let msg = reader.error?.localizedDescription ?? "AVAssetReader.startReading failed for export"
-                throw NSError(domain: "KageMediaMux", code: -63, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        vIn.requestMediaDataWhenReady(on: videoQueue) {
+            if isAborted() {
+                finishVideo()
+                return
             }
-            guard writer.startWriting() else {
-                reader.cancelReading()
-                let msg = writer.error?.localizedDescription ?? "AVAssetWriter.startWriting failed for export"
-                throw NSError(domain: "KageMediaMux", code: -64, userInfo: [NSLocalizedDescriptionKey: msg])
-            }
-
-            guard let firstVideo = vOut.copyNextSampleBuffer() else {
-                reader.cancelReading()
-                writer.cancelWriting()
-                throw NSError(domain: "KageMediaMux", code: -65, userInfo: [NSLocalizedDescriptionKey: "no video frames found in the selected range"])
-            }
-            let basePts = CMSampleBufferGetPresentationTimeStamp(firstVideo)
-            writer.startSession(atSourceTime: .zero)
-
-            let firstDur = CMSampleBufferGetDuration(firstVideo)
-            var lastVideoEndPts = (firstDur.isValid && firstDur.isNumeric && firstDur.value > 0)
-                ? CMTimeAdd(basePts, firstDur)
-                : basePts
-
-            guard let firstRetimed = retimeSampleBuffer(firstVideo, subtract: basePts, clampNonNegative: true) else {
-                reader.cancelReading()
-                writer.cancelWriting()
-                throw NSError(domain: "KageMediaMux", code: -66, userInfo: [NSLocalizedDescriptionKey: "failed to retime initial video frame"])
-            }
-            guard waitUntilReady(vIn, writer: writer), vIn.append(firstRetimed) else {
-                let msg = writer.error?.localizedDescription ?? "failed appending initial export video frame"
-                reader.cancelReading()
-                writer.cancelWriting()
-                throw NSError(domain: "KageMediaMux", code: -67, userInfo: [NSLocalizedDescriptionKey: msg])
-            }
-
-            let stateLock = NSLock()
-            var writeError: String?
-            let group = DispatchGroup()
-
-            let videoQueue = DispatchQueue(label: "kage.export.video")
-            group.enter()
-            var videoFinished = false
-            vIn.requestMediaDataWhenReady(on: videoQueue) {
-                while vIn.isReadyForMoreMediaData {
+            while vIn.isReadyForMoreMediaData {
+                if isAborted() {
+                    finishVideo()
+                    return
+                }
+                if let sb = vOut.copyNextSampleBuffer() {
+                    let pts = CMSampleBufferGetPresentationTimeStamp(sb)
+                    let dur = CMSampleBufferGetDuration(sb)
+                    let sampleEnd = (dur.isValid && dur.isNumeric && dur.value > 0) ? CMTimeAdd(pts, dur) : pts
                     stateLock.lock()
-                    let failed = writeError != nil
+                    if CMTimeCompare(sampleEnd, lastVideoEndPts) > 0 {
+                        lastVideoEndPts = sampleEnd
+                    }
                     stateLock.unlock()
-                    if failed || writer.status != .writing {
-                        if !videoFinished {
-                            videoFinished = true
-                            vIn.markAsFinished()
-                            group.leave()
+
+                    if let retimed = retimeSampleBuffer(sb, subtract: basePts, clampNonNegative: true) {
+                        if !vIn.append(retimed) {
+                            recordFailure(writer.error?.localizedDescription ?? "failed appending export video frame")
+                            finishVideo()
+                            return
                         }
+                    }
+                } else {
+                    if reader.status == .failed {
+                        recordFailure(reader.error?.localizedDescription ?? "AVAssetReader failed reading video")
+                    }
+                    finishVideo()
+                    return
+                }
+            }
+        }
+
+        if let mixOut = aOut, let audioInput = aIn {
+            let audioQueue = DispatchQueue(label: "kage.export.audio")
+            group.enter()
+            var audioFinished = false
+            var nextAudioMinPts = CMTime.zero
+            func finishAudio() {
+                if !audioFinished {
+                    audioFinished = true
+                    if writer.status == .writing {
+                        audioInput.markAsFinished()
+                    }
+                    group.leave()
+                }
+            }
+            audioInput.requestMediaDataWhenReady(on: audioQueue) {
+                if isAborted() {
+                    finishAudio()
+                    return
+                }
+                while audioInput.isReadyForMoreMediaData {
+                    if isAborted() {
+                        finishAudio()
                         return
                     }
-
-                    if let sb = vOut.copyNextSampleBuffer() {
+                    if let sb = mixOut.copyNextSampleBuffer() {
                         let pts = CMSampleBufferGetPresentationTimeStamp(sb)
                         let dur = CMSampleBufferGetDuration(sb)
                         let sampleEnd = (dur.isValid && dur.isNumeric && dur.value > 0) ? CMTimeAdd(pts, dur) : pts
-                        stateLock.lock()
-                        if CMTimeCompare(sampleEnd, lastVideoEndPts) > 0 {
-                            lastVideoEndPts = sampleEnd
+                        if CMTimeCompare(sampleEnd, basePts) <= 0 {
+                            continue
                         }
-                        stateLock.unlock()
-
-                        if let retimed = retimeSampleBuffer(sb, subtract: basePts, clampNonNegative: true) {
-                            if !vIn.append(retimed) {
-                                stateLock.lock()
-                                if writeError == nil {
-                                    writeError = writer.error?.localizedDescription ?? "failed appending export video frame"
+                        if var retimed = retimeSampleBuffer(sb, subtract: basePts, clampNonNegative: true) {
+                            let rawPts = CMSampleBufferGetPresentationTimeStamp(sb)
+                            if CMTimeCompare(CMTimeSubtract(rawPts, basePts), nextAudioMinPts) < 0 {
+                                let targetSub = CMTimeSubtract(rawPts, nextAudioMinPts)
+                                if let shifted = retimeSampleBuffer(sb, subtract: targetSub, clampNonNegative: true) {
+                                    retimed = shifted
                                 }
-                                stateLock.unlock()
-                                if !videoFinished {
-                                    videoFinished = true
-                                    vIn.markAsFinished()
-                                    group.leave()
-                                }
+                            }
+                            let fPts = CMSampleBufferGetPresentationTimeStamp(retimed)
+                            let fDur = CMSampleBufferGetDuration(retimed)
+                            if fDur.isValid && fDur.isNumeric && fDur.value > 0 {
+                                nextAudioMinPts = CMTimeAdd(fPts, fDur)
+                            }
+                            if !audioInput.append(retimed) {
+                                recordFailure(writer.error?.localizedDescription ?? "failed appending export audio sample")
+                                finishAudio()
                                 return
                             }
                         }
                     } else {
-                        if !videoFinished {
-                            videoFinished = true
-                            vIn.markAsFinished()
-                            group.leave()
+                        if reader.status == .failed {
+                            recordFailure(reader.error?.localizedDescription ?? "AVAssetReader failed reading audio")
                         }
+                        finishAudio()
                         return
                     }
                 }
             }
-
-            if let mixOut = aOut, let audioInput = aIn {
-                let audioQueue = DispatchQueue(label: "kage.export.audio")
-                group.enter()
-                var audioFinished = false
-                var nextAudioMinPts = CMTime.zero
-                audioInput.requestMediaDataWhenReady(on: audioQueue) {
-                    while audioInput.isReadyForMoreMediaData {
-                        stateLock.lock()
-                        let failed = writeError != nil
-                        stateLock.unlock()
-                        if failed || writer.status != .writing {
-                            if !audioFinished {
-                                audioFinished = true
-                                audioInput.markAsFinished()
-                                group.leave()
-                            }
-                            return
-                        }
-
-                        if let sb = mixOut.copyNextSampleBuffer() {
-                            let pts = CMSampleBufferGetPresentationTimeStamp(sb)
-                            let dur = CMSampleBufferGetDuration(sb)
-                            let sampleEnd = (dur.isValid && dur.isNumeric && dur.value > 0) ? CMTimeAdd(pts, dur) : pts
-                            if CMTimeCompare(sampleEnd, basePts) <= 0 {
-                                continue
-                            }
-                            if var retimed = retimeSampleBuffer(sb, subtract: basePts, clampNonNegative: true) {
-                                let rawPts = CMSampleBufferGetPresentationTimeStamp(sb)
-                                if CMTimeCompare(CMTimeSubtract(rawPts, basePts), nextAudioMinPts) < 0 {
-                                    let targetSub = CMTimeSubtract(rawPts, nextAudioMinPts)
-                                    if let shifted = retimeSampleBuffer(sb, subtract: targetSub, clampNonNegative: true) {
-                                        retimed = shifted
-                                    }
-                                }
-                                let fPts = CMSampleBufferGetPresentationTimeStamp(retimed)
-                                let fDur = CMSampleBufferGetDuration(retimed)
-                                if fDur.isValid && fDur.isNumeric && fDur.value > 0 {
-                                    nextAudioMinPts = CMTimeAdd(fPts, fDur)
-                                }
-                                if !audioInput.append(retimed) {
-                                    stateLock.lock()
-                                    if writeError == nil {
-                                        writeError = writer.error?.localizedDescription ?? "failed appending export audio sample"
-                                    }
-                                    stateLock.unlock()
-                                    if !audioFinished {
-                                        audioFinished = true
-                                        audioInput.markAsFinished()
-                                        group.leave()
-                                    }
-                                    return
-                                }
-                            }
-                        } else {
-                            if !audioFinished {
-                                audioFinished = true
-                                audioInput.markAsFinished()
-                                group.leave()
-                            }
-                            return
-                        }
-                    }
-                }
-            }
-
-            group.wait()
-
-            if let errMsg = writeError {
-                reader.cancelReading()
-                writer.cancelWriting()
-                throw NSError(domain: "KageMediaMux", code: -68, userInfo: [NSLocalizedDescriptionKey: errMsg])
-            }
-            if reader.status == .failed {
-                let msg = reader.error?.localizedDescription ?? "AVAssetReader failed during export"
-                writer.cancelWriting()
-                throw NSError(domain: "KageMediaMux", code: -69, userInfo: [NSLocalizedDescriptionKey: msg])
-            }
-
-            let finSem = DispatchSemaphore(value: 0)
-            writer.finishWriting {
-                finSem.signal()
-            }
-            finSem.wait()
-
-            if writer.status != .completed {
-                let msg = writer.error?.localizedDescription ?? "AVAssetWriter failed finalizing export"
-                throw NSError(domain: "KageMediaMux", code: -70, userInfo: [NSLocalizedDescriptionKey: msg])
-            }
-
-            let finalDur = Float(max(0.0, CMTimeGetSeconds(CMTimeSubtract(lastVideoEndPts, basePts))))
-            return (finalDur, finalOutW, finalOutH)
         }
+
+        group.wait()
+
+        if let errMsg = writeError {
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw NSError(domain: "KageMediaMux", code: -68, userInfo: [NSLocalizedDescriptionKey: errMsg])
+        }
+        if reader.status == .failed {
+            let msg = reader.error?.localizedDescription ?? "AVAssetReader failed during export"
+            writer.cancelWriting()
+            throw NSError(domain: "KageMediaMux", code: -69, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+
+        let finSem = DispatchSemaphore(value: 0)
+        writer.finishWriting {
+            finSem.signal()
+        }
+        finSem.wait()
+
+        if writer.status != .completed {
+            let msg = writer.error?.localizedDescription ?? "AVAssetWriter failed finalizing export"
+            throw NSError(domain: "KageMediaMux", code: -70, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+
+        let finalDur = Float(max(0.0, CMTimeGetSeconds(CMTimeSubtract(lastVideoEndPts, basePts))))
+        let result = (finalDur, finalOutW, finalOutH)
 
         outDurationSeconds?.pointee = result.0
         outActualWidth?.pointee = result.1
@@ -1603,4 +1707,79 @@ public func kage_mac_read_clipboard_file_urls_json() -> UnsafeMutablePointer<CCh
         return strdup("[]")
     }
     return strdup(json)
+}
+
+@_cdecl("kage_mac_test_slice_multisample_aac")
+public func kage_mac_test_slice_multisample_aac(
+    _ outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Bool {
+    guard let aacFmt = createAacFormatDescription() else {
+        outErr?.pointee = makeCString("failed to create AAC format description")
+        return false
+    }
+
+    let packetBytes = [UInt8](repeating: 0x21, count: 4 * 16)
+    let blockOpt: CMBlockBuffer? = packetBytes.withUnsafeBufferPointer { buf in
+        guard let base = buf.baseAddress else { return nil }
+        return makeBlockBuffer(copying: base, count: buf.count)
+    }
+    guard let block = blockOpt else {
+        outErr?.pointee = makeCString("failed to create CMBlockBuffer for multi-sample test")
+        return false
+    }
+
+    var descs = (0..<4).map { idx in
+        AudioStreamPacketDescription(
+            mStartOffset: Int64(idx * 16),
+            mVariableFramesInPacket: 0,
+            mDataByteSize: 16
+        )
+    }
+
+    var multiSbOpt: CMSampleBuffer?
+    let createStatus = descs.withUnsafeMutableBufferPointer { descBuf in
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: block,
+            formatDescription: aacFmt,
+            sampleCount: 4,
+            presentationTimeStamp: .zero,
+            packetDescriptions: descBuf.baseAddress,
+            sampleBufferOut: &multiSbOpt
+        )
+    }
+    guard createStatus == noErr, let multiSb = multiSbOpt else {
+        outErr?.pointee = makeCString("CMAudioSampleBufferCreateReadyWithPacketDescriptions failed (\(createStatus))")
+        return false
+    }
+
+    let t1 = CMTime(value: 1024, timescale: 48_000)
+    let t2 = CMTime(value: 2048, timescale: 48_000)
+    let t3 = CMTime(value: 3072, timescale: 48_000)
+    let t4 = CMTime(value: 4096, timescale: 48_000)
+
+    guard let s1 = sliceSampleBufferToWindow(multiSb, basePts: t1, endTime: t4) else {
+        outErr?.pointee = makeCString("sliceSampleBufferToWindow returned nil for [1024..4096)")
+        return false
+    }
+    if CMSampleBufferGetNumSamples(s1) != 3 || CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(s1), t1) != 0 {
+        outErr?.pointee = makeCString("unexpected count/PTS for [1024..4096): count=\(CMSampleBufferGetNumSamples(s1))")
+        return false
+    }
+
+    guard let s2 = sliceSampleBufferToWindow(multiSb, basePts: t2, endTime: t3) else {
+        outErr?.pointee = makeCString("sliceSampleBufferToWindow returned nil for [2048..3072)")
+        return false
+    }
+    if CMSampleBufferGetNumSamples(s2) != 1 || CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(s2), t2) != 0 {
+        outErr?.pointee = makeCString("unexpected count/PTS for [2048..3072): count=\(CMSampleBufferGetNumSamples(s2))")
+        return false
+    }
+
+    if sliceSampleBufferToWindow(multiSb, basePts: t4, endTime: CMTime(value: 5120, timescale: 48_000)) != nil {
+        outErr?.pointee = makeCString("expected nil for pre-window buffer")
+        return false
+    }
+
+    return true
 }

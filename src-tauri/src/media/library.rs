@@ -2977,4 +2977,11 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn macos_trim_slices_multisample_aac_buffers_cleanly() {
+        crate::media::macos_ffi::test_slice_multisample_aac()
+            .expect("multi-sample compressed AAC buffer slicing should preserve post-basePts samples");
+    }
 }

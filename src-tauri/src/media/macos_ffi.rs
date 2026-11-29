@@ -203,6 +203,8 @@ extern "C" {
     ) -> bool;
     #[cfg(test)]
     fn kage_mac_read_clipboard_file_urls_json() -> *mut c_char;
+    #[cfg(test)]
+    fn kage_mac_test_slice_multisample_aac(out_err: *mut *mut c_char) -> bool;
 }
 
 unsafe fn take_owned_cstring(ptr: *mut c_char) -> Option<String> {
@@ -1100,6 +1102,19 @@ pub fn read_clipboard_file_urls() -> Vec<PathBuf> {
         .into_iter()
         .map(PathBuf::from)
         .collect()
+}
+
+#[cfg(test)]
+pub fn test_slice_multisample_aac() -> RResult<()> {
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+    let ok = unsafe { kage_mac_test_slice_multisample_aac(&mut err_ptr) };
+    if !ok {
+        return Err(unsafe { take_err(err_ptr, "multi-sample AAC slice test failed") });
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok(())
 }
 
 #[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
