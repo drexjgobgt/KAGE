@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyPlatformDataset,
   defaultPreviewOutputDir,
   formatHotkeyLabel,
   needsScreenPermissionBanner,
   normalizeAppTargetInput,
+  usesNativeMacWindowChrome,
 } from "./platform";
 
 describe("formatHotkeyLabel", () => {
@@ -73,5 +75,26 @@ describe("needsScreenPermissionBanner", () => {
         microphone: "denied",
       }),
     ).toBe(false);
+  });
+});
+
+describe("usesNativeMacWindowChrome and applyPlatformDataset", () => {
+  it("enables native overlay traffic-light chrome on macOS only", () => {
+    expect(usesNativeMacWindowChrome(true)).toBe(true);
+    expect(usesNativeMacWindowChrome(false)).toBe(false);
+  });
+
+  it("sets documentElement.dataset.platform cleanly", () => {
+    const mockDoc = {
+      documentElement: { dataset: {} as Record<string, string> },
+    } as unknown as Document;
+
+    applyPlatformDataset(mockDoc, true);
+    expect(mockDoc.documentElement.dataset.platform).toBe("macos");
+
+    applyPlatformDataset(mockDoc, false);
+    expect(mockDoc.documentElement.dataset.platform).toBe("windows");
+
+    expect(() => applyPlatformDataset(undefined, true)).not.toThrow();
   });
 });

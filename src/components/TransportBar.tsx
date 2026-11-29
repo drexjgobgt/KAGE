@@ -31,7 +31,11 @@ export function TransportBar({
       : 0;
 
   return (
-    <footer className="flex h-[68px] shrink-0 items-center justify-between gap-4 border-t border-[#282320] bg-[#0D0B0A] px-4">
+    <footer
+      className={`flex h-[68px] shrink-0 items-center justify-between gap-4 border-t border-[#282320] px-4 ${
+        mac ? "kage-toolbar-mac" : "bg-[#0D0B0A]"
+      }`}
+    >
       {/* Left: Buffer & Recording Live Readout */}
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex flex-col">
@@ -114,7 +118,11 @@ export function TransportBar({
           className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-2 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F] hover:bg-[#1A1715] disabled:opacity-50 transition-colors"
         >
           {armed ? "Disarm" : "Arm"}
-          <kbd className="ml-2 hidden lg:inline rounded border border-[#282320] bg-[#0D0B0A] px-1.5 py-0.5 font-mono text-[10px] text-[#B5AA9F]">
+          <kbd
+            className={`ml-2 hidden lg:inline border border-[#282320] bg-[#0D0B0A] px-1.5 py-0.5 font-mono text-[10px] text-[#B5AA9F] ${
+              mac ? "rounded-[5px]" : "rounded"
+            }`}
+          >
             {formatHotkeyLabel(settings.hotkeyToggle, mac)}
           </kbd>
         </button>

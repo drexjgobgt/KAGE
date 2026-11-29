@@ -1,5 +1,6 @@
 import { kage } from "../lib/bridge";
 import { formatDuration } from "../lib/format";
+import { usesNativeMacWindowChrome } from "../lib/platform";
 import type { EngineStats } from "../lib/types";
 import { IconClose, IconFolder, IconMaximize, IconMinimize } from "./Icons";
 
@@ -10,6 +11,7 @@ interface TitleBarProps {
 }
 
 export function TitleBar({ stats, minimizeToTray, onOpenFolder }: TitleBarProps) {
+  const macChrome = usesNativeMacWindowChrome();
   const armed =
     (stats.state === "buffering" || stats.state === "flushing") &&
     stats.ring_enabled;
@@ -50,13 +52,22 @@ export function TitleBar({ stats, minimizeToTray, onOpenFolder }: TitleBarProps)
 
   return (
     <header
+      data-tauri-drag-region
       onMouseDown={(e) => {
         if ((e.target as HTMLElement).closest(".no-drag")) return;
         if (e.buttons === 1) void kage.startDragging();
       }}
-      className="drag-region flex h-[38px] shrink-0 items-center justify-between border-b border-[#282320] bg-[#0D0B0A] px-3"
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest(".no-drag")) return;
+        void kage.toggleMaximize();
+      }}
+      className={`drag-region flex shrink-0 items-center justify-between border-b border-[#282320] ${
+        macChrome
+          ? "kage-titlebar-mac h-[40px] pl-[80px] pr-3.5"
+          : "h-[38px] bg-[#0D0B0A] px-3"
+      }`}
     >
-      <div className="flex items-center gap-2.5">
+      <div data-tauri-drag-region className="flex items-center gap-2.5">
         <span className="text-[11px] font-semibold tracking-[0.22em] text-[#B5AA9F] uppercase">
           KAGE Studio
         </span>
@@ -79,41 +90,47 @@ export function TitleBar({ stats, minimizeToTray, onOpenFolder }: TitleBarProps)
           onClick={onOpenFolder}
           title="Open output folder"
           aria-label="Open output folder"
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#6E655E] bg-[#12100E] px-2.5 text-[11px] font-medium text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4] transition-colors"
+          className={`inline-flex h-7 items-center gap-1.5 border border-[#6E655E] bg-[#12100E] px-2.5 text-[11px] font-medium text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4] transition-colors ${
+            macChrome ? "rounded-[7px]" : "rounded-md"
+          }`}
         >
           <IconFolder className="h-3.5 w-3.5" />
           <span className="hidden md:inline">Clips Folder</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => void kage.minimize()}
-          title="Minimize window"
-          aria-label="Minimize window"
-          className="grid h-7 w-7 place-items-center rounded-md text-[#B5AA9F] hover:bg-[#1A1715] hover:text-[#F3ECE4] transition-colors"
-        >
-          <IconMinimize />
-        </button>
+        {!macChrome && (
+          <>
+            <button
+              type="button"
+              onClick={() => void kage.minimize()}
+              title="Minimize window"
+              aria-label="Minimize window"
+              className="grid h-7 w-7 place-items-center rounded-md text-[#B5AA9F] hover:bg-[#1A1715] hover:text-[#F3ECE4] transition-colors"
+            >
+              <IconMinimize />
+            </button>
 
-        <button
-          type="button"
-          onClick={() => void kage.toggleMaximize()}
-          title="Maximize or restore window"
-          aria-label="Maximize or restore window"
-          className="grid h-7 w-7 place-items-center rounded-md text-[#B5AA9F] hover:bg-[#1A1715] hover:text-[#F3ECE4] transition-colors"
-        >
-          <IconMaximize />
-        </button>
+            <button
+              type="button"
+              onClick={() => void kage.toggleMaximize()}
+              title="Maximize or restore window"
+              aria-label="Maximize or restore window"
+              className="grid h-7 w-7 place-items-center rounded-md text-[#B5AA9F] hover:bg-[#1A1715] hover:text-[#F3ECE4] transition-colors"
+            >
+              <IconMaximize />
+            </button>
 
-        <button
-          type="button"
-          onClick={() => void (minimizeToTray ? kage.hideToTray() : kage.quit())}
-          title={minimizeToTray ? "Hide to system tray" : "Quit KAGE"}
-          aria-label={minimizeToTray ? "Hide to system tray" : "Quit KAGE"}
-          className="grid h-7 w-7 place-items-center rounded-md text-[#B5AA9F] hover:bg-[#C92A32] hover:text-white transition-colors"
-        >
-          <IconClose className="h-3.5 w-3.5" />
-        </button>
+            <button
+              type="button"
+              onClick={() => void (minimizeToTray ? kage.hideToTray() : kage.quit())}
+              title={minimizeToTray ? "Hide to system tray" : "Quit KAGE"}
+              aria-label={minimizeToTray ? "Hide to system tray" : "Quit KAGE"}
+              className="grid h-7 w-7 place-items-center rounded-md text-[#B5AA9F] hover:bg-[#C92A32] hover:text-white transition-colors"
+            >
+              <IconClose className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
       </div>
     </header>
   );

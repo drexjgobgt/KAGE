@@ -68,7 +68,7 @@
       "minimumSystemVersion": "13.0",
       "signingIdentity": null
     },
-    "shortDescription": "Lightweight instant replay and direct capture studio for Windows",
+    "shortDescription": "Lightweight instant replay and direct capture studio",
     "longDescription": "KAGE keeps the last 15 to 300 seconds of your screen in a GPU-encoded rolling memory buffer (Alt + C) and streams direct MP4 recordings straight to disk (Alt + R) with zero cloud, zero telemetry, and minimal memory overhead."
   }
 }

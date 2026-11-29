@@ -161,6 +161,124 @@ private func isNoiseMacProcess(exe: String, bundleId: String?) -> Bool {
     return false
 }
 
+private let kKnownAudioRouterBundleIds: Set<String> = [
+    "com.vorssaint.utils",
+    "com.bearisdriving.bgm.app",
+    "com.rogueamoeba.soundsource",
+    "com.rogueamoeba.loopback",
+    "com.rogueamoeba.audiohijack",
+    "com.bitgapp.eqmac",
+    "com.staticz.soundcontrol",
+    "com.globaldelight.boom3d",
+    "com.globaldelight.boom2",
+    "com.sonarworks.soundid.reference.systemwide",
+    "com.gingeraudio.groundcontrol",
+    "com.finetuneapp.finetune",
+    "com.prosofteng.hear",
+]
+
+private let kKnownAudioRouterExes: Set<String> = [
+    "vorssaint",
+    "background music",
+    "bgmapp",
+    "soundsource",
+    "loopback",
+    "audio hijack",
+    "eqmac",
+    "soundcontrol",
+    "boom 3d",
+    "boom 2",
+    "soundid reference",
+    "groundcontrol",
+    "finetune",
+]
+
+private func isKnownMacAudioRouter(bundleId: String?, exeName: String?) -> Bool {
+    if let bid = bundleId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+       !bid.isEmpty,
+       kKnownAudioRouterBundleIds.contains(bid) {
+        return true
+    }
+    if let exe = exeName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+       !exe.isEmpty {
+        let base = exe.hasSuffix(".app") ? String(exe.dropLast(4)) : exe
+        if kKnownAudioRouterExes.contains(exe) || kKnownAudioRouterExes.contains(base) {
+            return true
+        }
+    }
+    return false
+}
+
+private func isDetectedMacAudioRouter(pid: pid_t, bundleId: String?, exeName: String?) -> Bool {
+    if pid <= 0 || pid == getpid() {
+        return false
+    }
+    let resolvedExe: String?
+    if let exeName = exeName, !exeName.isEmpty {
+        resolvedExe = exeName
+    } else {
+        let p = processExeName(pid: pid)
+        resolvedExe = p.isEmpty ? nil : p
+    }
+    if isKnownMacAudioRouter(bundleId: bundleId, exeName: resolvedExe) {
+        return true
+    }
+    // Generic check for macOS 14.2+ menu-bar process-tap mixers (LSUIElement + audio capture permission)
+    guard let running = NSRunningApplication(processIdentifier: pid),
+          running.activationPolicy != .regular,
+          let bundleURL = running.bundleURL,
+          let bundle = Bundle(url: bundleURL),
+          let info = bundle.infoDictionary else {
+        return false
+    }
+    let isUIElement: Bool
+    if let flag = info["LSUIElement"] as? Bool {
+        isUIElement = flag
+    } else if let str = info["LSUIElement"] as? String {
+        let lower = str.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        isUIElement = (lower == "1" || lower == "true" || lower == "yes")
+    } else {
+        isUIElement = false
+    }
+    guard isUIElement,
+          let usageDesc = info["NSAudioCaptureUsageDescription"] as? String,
+          !usageDesc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        return false
+    }
+    return true
+}
+
+private func detectRunningAudioRouterPids() -> Set<pid_t> {
+    let ownPid = getpid()
+    var detected = Set<pid_t>()
+
+    for running in NSWorkspace.shared.runningApplications {
+        let pid = running.processIdentifier
+        if pid <= 0 || pid == ownPid {
+            continue
+        }
+        let exe = running.executableURL?.lastPathComponent
+        if isDetectedMacAudioRouter(pid: pid, bundleId: running.bundleIdentifier, exeName: exe) {
+            detected.insert(pid)
+        }
+    }
+
+    if #available(macOS 14.2, *) {
+        for proc in queryCoreAudioProcesses() where proc.pid > 0 && proc.pid != ownPid {
+            let exe = processExeName(pid: proc.pid)
+            if isDetectedMacAudioRouter(
+                pid: proc.pid,
+                bundleId: proc.bundleId,
+                exeName: exe.isEmpty ? nil : exe
+            ) {
+                detected.insert(proc.pid)
+            }
+        }
+    }
+
+    return detected
+}
+
 private func rootAppPid(for pid: pid_t) -> pid_t {
     var cur = pid
     for _ in 0..<8 {
@@ -811,6 +929,8 @@ internal final class KageAudioSession: NSObject,
     private var onError: KageAudioErrorCb?
     private var onDrift: KageAudioDriftCb?
     private var stopped = false
+    private var systemSourceGen: UInt64 = 0
+    private var auxGenByStream: [ObjectIdentifier: UInt64] = [:]
 
     private let controlQueue: DispatchQueue
     private let systemQueue: DispatchQueue
@@ -825,7 +945,9 @@ internal final class KageAudioSession: NSObject,
     private var desiredMicDeviceId: String?
     private var micSession: AVCaptureSession?
     private var micOutput: AVCaptureAudioDataOutput?
-    private var isolationTimer: DispatchSourceTimer?
+    private var systemMonitorTimer: DispatchSourceTimer?
+    private var systemMonitorIntervalSec: Int = 0
+    private var usingPrimaryBridge = false
 
     // CoreAudio Process Tap state (macOS 14.2+, owned by controlQueue)
     private var activeTapID: AudioObjectID = kAudioObjectUnknown
@@ -838,9 +960,10 @@ internal final class KageAudioSession: NSObject,
     private var processTapBlocked = false
     private var reportedIsolationError = false
 
-    // Auxiliary 2x2 1fps SCStream state (macOS 13.0-14.1 or fallback, owned by controlQueue)
+    // Auxiliary 2x2 1fps SCStream state (macOS 13.0-14.1 or router-exclusion, owned by controlQueue)
     private var auxStream: SCStream?
     private var activeAuxPids: [pid_t] = []
+    private var activeAuxExtraPids: Set<pid_t> = []
     private var activeAuxMode: UInt8 = 255
 
     // Owned by systemQueue / micQueue respectively
@@ -948,7 +1071,7 @@ internal final class KageAudioSession: NSObject,
             guard let self = self, !self.isStopped() else { return }
             if self.systemEnabled {
                 self.applySystemCaptureStateLocked(forceRebuild: true)
-                self.startIsolationTimerIfNeeded()
+                self.startSystemMonitorTimerIfNeeded()
             }
             if self.micEnabled {
                 self.startMicrophoneCaptureLocked()
@@ -997,12 +1120,7 @@ internal final class KageAudioSession: NSObject,
             if !self.systemEnabled {
                 return
             }
-            if enabled {
-                self.startIsolationTimerIfNeeded()
-            } else {
-                self.isolationTimer?.cancel()
-                self.isolationTimer = nil
-            }
+            self.startSystemMonitorTimerIfNeeded()
             self.applySystemCaptureStateLocked(forceRebuild: true)
         }
     }
@@ -1011,6 +1129,8 @@ internal final class KageAudioSession: NSObject,
         callbackLock.lock()
         let wasStopped = stopped
         stopped = true
+        systemSourceGen &+= 1
+        auxGenByStream.removeAll()
         callbackLock.unlock()
         if wasStopped {
             return
@@ -1019,8 +1139,10 @@ internal final class KageAudioSession: NSObject,
         KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
 
         controlQueue.sync {
-            self.isolationTimer?.cancel()
-            self.isolationTimer = nil
+            self.systemMonitorTimer?.cancel()
+            self.systemMonitorTimer = nil
+            self.systemMonitorIntervalSec = 0
+            self.usingPrimaryBridge = false
             self.stopMicrophoneCaptureLocked()
             self.stopCoreAudioTapLocked()
             self.stopAuxiliaryStreamLocked()
@@ -1069,6 +1191,40 @@ internal final class KageAudioSession: NSObject,
         return s
     }
 
+    private func bumpSystemSourceGen() -> UInt64 {
+        callbackLock.lock()
+        systemSourceGen &+= 1
+        let gen = systemSourceGen
+        callbackLock.unlock()
+        return gen
+    }
+
+    private func currentSystemSourceGen() -> UInt64 {
+        callbackLock.lock()
+        let gen = systemSourceGen
+        callbackLock.unlock()
+        return gen
+    }
+
+    private func registerAuxStream(_ stream: SCStream, gen: UInt64) {
+        callbackLock.lock()
+        auxGenByStream[ObjectIdentifier(stream)] = gen
+        callbackLock.unlock()
+    }
+
+    private func unregisterAuxStream(_ stream: SCStream) {
+        callbackLock.lock()
+        auxGenByStream.removeValue(forKey: ObjectIdentifier(stream))
+        callbackLock.unlock()
+    }
+
+    private func auxStreamGeneration(for stream: SCStream) -> UInt64? {
+        callbackLock.lock()
+        let gen = auxGenByStream[ObjectIdentifier(stream)]
+        callbackLock.unlock()
+        return gen
+    }
+
     private func emitPacket(track: UInt8, data: Data, ptsHns: Int64, durationHns: Int64) {
         callbackLock.lock()
         defer { callbackLock.unlock() }
@@ -1097,22 +1253,37 @@ internal final class KageAudioSession: NSObject,
 
     // MARK: - System Audio & Per-App Isolation (controlQueue)
 
-    private func startIsolationTimerIfNeeded() {
-        guard isolationEnabled, isolationTimer == nil else { return }
+    private func startSystemMonitorTimerIfNeeded() {
+        guard systemEnabled else {
+            systemMonitorTimer?.cancel()
+            systemMonitorTimer = nil
+            systemMonitorIntervalSec = 0
+            return
+        }
+        let wantSec = isolationEnabled ? 2 : 3
+        if systemMonitorTimer != nil && systemMonitorIntervalSec == wantSec {
+            return
+        }
+        systemMonitorTimer?.cancel()
+        systemMonitorTimer = nil
+
         let timer = DispatchSource.makeTimerSource(queue: controlQueue)
-        timer.schedule(deadline: .now() + .seconds(2), repeating: .seconds(2))
+        timer.schedule(deadline: .now() + .seconds(wantSec), repeating: .seconds(wantSec))
         timer.setEventHandler { [weak self] in
-            guard let self = self, !self.isStopped(), self.systemEnabled, self.isolationEnabled else {
+            guard let self = self, !self.isStopped(), self.systemEnabled else {
                 return
             }
             self.applySystemCaptureStateLocked(forceRebuild: false)
         }
-        isolationTimer = timer
+        systemMonitorIntervalSec = wantSec
+        systemMonitorTimer = timer
         timer.resume()
     }
 
     private func applySystemCaptureStateLocked(forceRebuild: Bool) {
         if !systemEnabled || isStopped() {
+            usingPrimaryBridge = false
+            _ = bumpSystemSourceGen()
             KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
             stopCoreAudioTapLocked()
             stopAuxiliaryStreamLocked()
@@ -1120,35 +1291,97 @@ internal final class KageAudioSession: NSObject,
             return
         }
 
+        let routerPids = detectRunningAudioRouterPids()
+
         if !isolationEnabled {
-            stopCoreAudioTapLocked()
-            stopAuxiliaryStreamLocked()
-            if isStopped() { return }
-            KageVideoAudioBridge.shared.configureSystemAudio(enabled: true) { [weak self] sb in
-                self?.handlePrimarySystemSampleBuffer(sb)
+            if routerPids.isEmpty {
+                if !forceRebuild && usingPrimaryBridge
+                    && activeTapID == kAudioObjectUnknown && auxStream == nil {
+                    setSystemLive(true)
+                    return
+                }
+                stopCoreAudioTapLocked()
+                stopAuxiliaryStreamLocked()
+                if isStopped() { return }
+                let gen = bumpSystemSourceGen()
+                usingPrimaryBridge = true
+                KageVideoAudioBridge.shared.configureSystemAudio(enabled: true) { [weak self] sb in
+                    self?.handlePrimarySystemSampleBuffer(sb, sourceGen: gen)
+                }
+                setSystemLive(true)
+                return
             }
-            setSystemLive(true)
+
+            // An active macOS process-tap or virtual audio router (e.g. Vorssaint, SoundSource,
+            // eqMac) was detected: exclude its re-emitted output from audio capture so SCStream
+            // does not double-record app audio while keeping the primary video SCStream unfiltered.
+            usingPrimaryBridge = false
+            KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
+
+            if configureAuxiliarySCStreamLocked(
+                forceRebuild: forceRebuild,
+                effectiveMode: 1,
+                extraExcludedPids: routerPids,
+                requireAllExtraMatched: true
+            ) {
+                stopCoreAudioTapLocked()
+                return
+            }
+
+            stopAuxiliaryStreamLocked()
+            if #available(macOS 14.2, *), !processTapBlocked {
+                if configureCoreAudioProcessTapLocked(
+                    forceRebuild: forceRebuild,
+                    effectiveMode: 1,
+                    extraExcludedPids: routerPids
+                ) {
+                    return
+                }
+            }
+
+            stopCoreAudioTapLocked()
+            _ = configureAuxiliarySCStreamLocked(
+                forceRebuild: forceRebuild,
+                effectiveMode: 1,
+                extraExcludedPids: routerPids,
+                requireAllExtraMatched: false
+            )
             return
         }
 
         // Per-app isolation active: keep primary video SCStream visually unfiltered and silent.
+        usingPrimaryBridge = false
         KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
+        let extraExcludes: Set<pid_t> = (isolationMode == 1) ? routerPids : []
 
         if #available(macOS 14.2, *), !processTapBlocked {
             stopAuxiliaryStreamLocked()
-            if configureCoreAudioProcessTapLocked(forceRebuild: forceRebuild) {
+            if configureCoreAudioProcessTapLocked(
+                forceRebuild: forceRebuild,
+                effectiveMode: isolationMode,
+                extraExcludedPids: extraExcludes
+            ) {
                 return
             }
         }
 
         stopCoreAudioTapLocked()
-        configureAuxiliarySCStreamLocked(forceRebuild: forceRebuild)
+        _ = configureAuxiliarySCStreamLocked(
+            forceRebuild: forceRebuild,
+            effectiveMode: isolationMode,
+            extraExcludedPids: extraExcludes,
+            requireAllExtraMatched: false
+        )
     }
 
     @available(macOS 14.2, *)
-    private func configureCoreAudioProcessTapLocked(forceRebuild: Bool) -> Bool {
+    private func configureCoreAudioProcessTapLocked(
+        forceRebuild: Bool,
+        effectiveMode: UInt8,
+        extraExcludedPids: Set<pid_t>
+    ) -> Bool {
         let caProcs = queryCoreAudioProcesses()
-        let targetsSet = Set(isolationTargets)
+        let targetsSet = isolationEnabled ? Set(isolationTargets) : Set<String>()
         let ownPid = getpid()
 
         var matchedObjIDs: [AudioObjectID] = []
@@ -1158,23 +1391,27 @@ internal final class KageAudioSession: NSObject,
                 ownObjID = proc.objectID
                 continue
             }
-            if processChainMatchesTargets(pid: proc.pid, targets: targetsSet, bundleIdHint: proc.bundleId) {
+            let targetMatch = !targetsSet.isEmpty
+                && processChainMatchesTargets(pid: proc.pid, targets: targetsSet, bundleIdHint: proc.bundleId)
+            let extraExcludeMatch = effectiveMode == 1 && extraExcludedPids.contains(proc.pid)
+            if targetMatch || extraExcludeMatch {
                 matchedObjIDs.append(proc.objectID)
             }
         }
         matchedObjIDs.sort()
 
-        if isolationMode == 0 && matchedObjIDs.isEmpty {
+        if effectiveMode == 0 && matchedObjIDs.isEmpty {
             // Include mode with 0 matching target audio processes: keep system audio silent.
+            _ = bumpSystemSourceGen()
             stopCoreAudioTapLocked()
             activeTapProcessIDs = []
-            activeTapMode = isolationMode
+            activeTapMode = effectiveMode
             setSystemLive(false)
             return true
         }
 
         let tapObjIDs: [AudioObjectID]
-        if isolationMode == 0 {
+        if effectiveMode == 0 {
             tapObjIDs = matchedObjIDs
         } else {
             var excludes = matchedObjIDs
@@ -1186,7 +1423,7 @@ internal final class KageAudioSession: NSObject,
         }
 
         if !forceRebuild && activeTapID != kAudioObjectUnknown
-            && activeTapMode == isolationMode
+            && activeTapMode == effectiveMode
             && activeTapProcessIDs == tapObjIDs {
             setSystemLive(true)
             return true
@@ -1195,7 +1432,7 @@ internal final class KageAudioSession: NSObject,
         stopCoreAudioTapLocked()
 
         let desc: CATapDescription
-        if isolationMode == 0 {
+        if effectiveMode == 0 {
             desc = CATapDescription(stereoMixdownOfProcesses: tapObjIDs)
         } else {
             desc = CATapDescription(stereoGlobalTapButExcludeProcesses: tapObjIDs)
@@ -1274,10 +1511,15 @@ internal final class KageAudioSession: NSObject,
                 mReserved: 0
             )
         }
+        let tapGen = bumpSystemSourceGen()
         var ioProcID: AudioDeviceIOProcID?
         let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggID, tapQueue) {
             [weak self, fmt = streamAsbd] _, inInputData, _, _, _ in
-            guard let self = self, !self.isStopped() else { return }
+            guard let self = self,
+                  !self.isStopped(),
+                  tapGen == self.currentSystemSourceGen() else {
+                return
+            }
             let ablMutable = UnsafeMutablePointer(mutating: inInputData)
             let buffers = UnsafeMutableAudioBufferListPointer(ablMutable)
             guard let first = buffers.first, first.mDataByteSize > 0 else { return }
@@ -1298,7 +1540,7 @@ internal final class KageAudioSession: NSObject,
                 out48k: &out48k
             )
             if !out48k.isEmpty {
-                self.enqueueSystem48kSamples(out48k)
+                self.enqueueSystem48kSamples(out48k, sourceGen: tapGen)
             }
         }
 
@@ -1322,7 +1564,7 @@ internal final class KageAudioSession: NSObject,
         activeAggregateID = aggID
         activeIOProcID = procID
         activeTapProcessIDs = tapObjIDs
-        activeTapMode = isolationMode
+        activeTapMode = effectiveMode
         reportedIsolationError = false
         setSystemLive(true)
         return true
@@ -1351,15 +1593,28 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    private func configureAuxiliarySCStreamLocked(forceRebuild: Bool) {
+    @discardableResult
+    private func configureAuxiliarySCStreamLocked(
+        forceRebuild: Bool,
+        effectiveMode: UInt8,
+        extraExcludedPids: Set<pid_t>,
+        requireAllExtraMatched: Bool
+    ) -> Bool {
+        if !forceRebuild && !isolationEnabled && auxStream != nil
+            && activeAuxMode == effectiveMode && !extraExcludedPids.isEmpty
+            && activeAuxExtraPids == extraExcludedPids {
+            setSystemLive(true)
+            return true
+        }
+
         guard CGPreflightScreenCaptureAccess() else {
             stopAuxiliaryStreamLocked()
-            if !reportedIsolationError {
+            if isolationEnabled && !reportedIsolationError {
                 reportedIsolationError = true
                 emitError("Per-app audio isolation requires Screen Recording or System Audio Recording permission.")
             }
             setSystemLive(false)
-            return
+            return false
         }
 
         let contentSem = DispatchSemaphore(value: 0)
@@ -1372,23 +1627,29 @@ internal final class KageAudioSession: NSObject,
         }
         if contentSem.wait(timeout: .now() + 3.0) == .timedOut || contentErr != nil {
             stopAuxiliaryStreamLocked()
-            if let err = contentErr {
+            if isolationEnabled, let err = contentErr {
                 emitError("Per-app audio stream unavailable: \(err.localizedDescription)")
             }
             setSystemLive(false)
-            return
+            return false
         }
         guard let content = shareable,
               let scDisplay = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
             stopAuxiliaryStreamLocked()
             setSystemLive(false)
-            return
+            return false
         }
 
-        let targetsSet = Set(isolationTargets)
+        let targetsSet = isolationEnabled ? Set(isolationTargets) : Set<String>()
         let ownPid = getpid()
         let matchedApps = content.applications.filter { app in
             if app.processID == ownPid {
+                return false
+            }
+            if effectiveMode == 1 && extraExcludedPids.contains(app.processID) {
+                return true
+            }
+            guard !targetsSet.isEmpty else {
                 return false
             }
             return processChainMatchesTargets(
@@ -1399,21 +1660,31 @@ internal final class KageAudioSession: NSObject,
         }
         let matchedPids = matchedApps.map { $0.processID }.sorted()
 
-        if isolationMode == 0 && matchedApps.isEmpty {
-            stopAuxiliaryStreamLocked()
-            activeAuxPids = []
-            activeAuxMode = isolationMode
-            setSystemLive(false)
-            return
+        if requireAllExtraMatched && !extraExcludedPids.isEmpty {
+            let matchedSet = Set(matchedPids)
+            if !extraExcludedPids.isSubset(of: matchedSet) {
+                return false
+            }
         }
 
-        if !forceRebuild && auxStream != nil && activeAuxMode == isolationMode && activeAuxPids == matchedPids {
+        if effectiveMode == 0 && matchedApps.isEmpty {
+            _ = bumpSystemSourceGen()
+            stopAuxiliaryStreamLocked()
+            activeAuxPids = []
+            activeAuxExtraPids = []
+            activeAuxMode = effectiveMode
+            setSystemLive(false)
+            return true
+        }
+
+        if !forceRebuild && auxStream != nil && activeAuxMode == effectiveMode && activeAuxPids == matchedPids {
+            activeAuxExtraPids = extraExcludedPids
             setSystemLive(true)
-            return
+            return true
         }
 
         let filter: SCContentFilter
-        if isolationMode == 0 {
+        if effectiveMode == 0 {
             filter = SCContentFilter(display: scDisplay, including: matchedApps, exceptingWindows: [])
         } else {
             filter = SCContentFilter(display: scDisplay, excludingApplications: matchedApps, exceptingWindows: [])
@@ -1429,9 +1700,10 @@ internal final class KageAudioSession: NSObject,
                 }
                 if updSem.wait(timeout: .now() + 2.0) != .timedOut && updErr == nil {
                     activeAuxPids = matchedPids
-                    activeAuxMode = isolationMode
+                    activeAuxExtraPids = extraExcludedPids
+                    activeAuxMode = effectiveMode
                     setSystemLive(true)
-                    return
+                    return true
                 }
             }
             stopAuxiliaryStreamLocked()
@@ -1449,15 +1721,18 @@ internal final class KageAudioSession: NSObject,
         config.channelCount = Int(kTargetChannels)
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        let streamGen = bumpSystemSourceGen()
+        registerAuxStream(stream, gen: streamGen)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: systemQueue)
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: systemQueue)
         } catch {
+            unregisterAuxStream(stream)
             try? stream.removeStreamOutput(self, type: .screen)
             try? stream.removeStreamOutput(self, type: .audio)
             emitError("Failed to attach isolated audio stream: \(error.localizedDescription)")
             setSystemLive(false)
-            return
+            return false
         }
 
         let startSem = DispatchSemaphore(value: 0)
@@ -1467,25 +1742,30 @@ internal final class KageAudioSession: NSObject,
             startSem.signal()
         }
         if startSem.wait(timeout: .now() + 4.0) == .timedOut || startErr != nil {
+            unregisterAuxStream(stream)
             try? stream.removeStreamOutput(self, type: .screen)
             try? stream.removeStreamOutput(self, type: .audio)
             if let err = startErr {
                 emitError("Isolated audio stream start failed: \(err.localizedDescription)")
             }
             setSystemLive(false)
-            return
+            return false
         }
 
         auxStream = stream
         activeAuxPids = matchedPids
-        activeAuxMode = isolationMode
+        activeAuxExtraPids = extraExcludedPids
+        activeAuxMode = effectiveMode
         setSystemLive(true)
+        return true
     }
 
     private func stopAuxiliaryStreamLocked() {
         guard let stream = auxStream else { return }
         auxStream = nil
         activeAuxPids = []
+        activeAuxExtraPids = []
+        unregisterAuxStream(stream)
 
         let stopSem = DispatchSemaphore(value: 0)
         stream.stopCapture { _ in
@@ -1600,34 +1880,44 @@ internal final class KageAudioSession: NSObject,
 
     // MARK: - Incoming Sample Buffers
 
-    private func handlePrimarySystemSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
-        if isStopped() { return }
+    private func handlePrimarySystemSampleBuffer(_ sampleBuffer: CMSampleBuffer, sourceGen: UInt64) {
+        if isStopped() || sourceGen != currentSystemSourceGen() { return }
         systemQueue.async { [weak self] in
-            guard let self = self, !self.isStopped() else { return }
+            guard let self = self,
+                  !self.isStopped(),
+                  sourceGen == self.currentSystemSourceGen() else {
+                return
+            }
             if let samples = extractSampleBufferTo48kStereo(
                 sampleBuffer,
                 resampler: &self.sysResampler,
                 scratchStereo: &self.sysScratch
             ) {
-                self.enqueueSystem48kSamples(samples)
+                self.enqueueSystem48kSamples(samples, sourceGen: sourceGen)
             }
         }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, !isStopped() else { return }
+        guard let sourceGen = auxStreamGeneration(for: stream),
+              sourceGen == currentSystemSourceGen() else {
+            return
+        }
         if let samples = extractSampleBufferTo48kStereo(
             sampleBuffer,
             resampler: &sysResampler,
             scratchStereo: &sysScratch
         ) {
-            enqueueSystem48kSamples(samples)
+            enqueueSystem48kSamples(samples, sourceGen: sourceGen)
         }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         if isStopped() { return }
-        emitError("Isolated audio stream stopped: \(error.localizedDescription)")
+        if isolationEnabled {
+            emitError("Isolated audio stream stopped: \(error.localizedDescription)")
+        }
         controlQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else { return }
             self.stopAuxiliaryStreamLocked()
@@ -1664,9 +1954,13 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    private func enqueueSystem48kSamples(_ samples: [Float]) {
+    private func enqueueSystem48kSamples(_ samples: [Float], sourceGen: UInt64) {
         mixerQueue.async { [weak self] in
-            guard let self = self, !self.isStopped() else { return }
+            guard let self = self,
+                  !self.isStopped(),
+                  sourceGen == self.currentSystemSourceGen() else {
+                return
+            }
             self.sysPending.append(contentsOf: samples)
             self.drainMixer()
         }
@@ -1693,10 +1987,12 @@ internal final class KageAudioSession: NSObject,
         padSilence: Bool
     ) {
         let nowHns = nowUptimeHns()
-        let pendingFrames = Int64(pending.count / frameSamples)
-        var virtualPts = ptsForEmittedFrames(anchorHns: anchorHns, frameIndex: emittedFrames + pendingFrames)
+        let pendingSamples = Int64(pending.count / Int(kTargetChannels))
+        let pendingHns = (pendingSamples * 10_000_000) / Int64(kTargetSampleRateU32)
+        var virtualPts = ptsForEmittedFrames(anchorHns: anchorHns, frameIndex: emittedFrames) + pendingHns
+        let silenceGraceHns = frameDurationHns * 4
 
-        if nowHns > virtualPts + frameDurationHns {
+        if nowHns > virtualPts + silenceGraceHns {
             if nowHns - virtualPts > 20_000_000 {
                 anchorHns = nowHns
                 emittedFrames = 0
@@ -2245,4 +2541,14 @@ public func kage_mac_audio_test_mix_and_aac(
     outAacBufPtr?.pointee = aacPtr
     outAacBufLen?.pointee = aacLen
     return true
+}
+
+@_cdecl("kage_mac_audio_test_is_known_router")
+public func kage_mac_audio_test_is_known_router(
+    _ bundleIdUtf8: UnsafePointer<CChar>?,
+    _ exeNameUtf8: UnsafePointer<CChar>?
+) -> Bool {
+    let bid = bundleIdUtf8.map { String(cString: $0) }
+    let exe = exeNameUtf8.map { String(cString: $0) }
+    return isKnownMacAudioRouter(bundleId: bid, exeName: exe)
 }

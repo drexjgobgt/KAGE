@@ -77,6 +77,28 @@ export function defaultPreviewOutputDir(
 }
 
 /**
+ * Returns true when running on macOS so UI chrome uses native traffic lights
+ * rather than custom top-right Windows Minimize/Maximize/Close buttons.
+ */
+export function usesNativeMacWindowChrome(
+  mac: boolean = isMacPlatform(),
+): boolean {
+  return mac;
+}
+
+/**
+ * Stamps `data-platform="macos" | "windows"` onto `<html>` before React mounts
+ * so platform typography and surface refinements apply with zero flash.
+ */
+export function applyPlatformDataset(
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined,
+  mac: boolean = isMacPlatform(),
+): void {
+  if (!doc?.documentElement) return;
+  doc.documentElement.dataset.platform = mac ? "macos" : "windows";
+}
+
+/**
  * Returns true on macOS when Screen Recording TCC permission has been read and
  * is not granted yet so StudioView can show guided permission actions.
  */

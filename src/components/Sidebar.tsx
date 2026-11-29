@@ -1,4 +1,5 @@
 import { formatBytes } from "../lib/format";
+import { isMacPlatform } from "../lib/platform";
 import { VENDOR_LABEL, type EngineStats } from "../lib/types";
 import {
   IconLibrary,
@@ -42,13 +43,18 @@ export function Sidebar({
   activeProfileName,
   ecoActive,
 }: SidebarProps) {
+  const mac = isMacPlatform();
   const vendor =
     stats.state === "idle" && stats.encoder.vendor === "unavailable"
       ? "Standby"
       : (VENDOR_LABEL[stats.encoder.vendor] ?? stats.encoder.codec);
 
   return (
-    <aside className="flex w-[204px] shrink-0 flex-col justify-between border-r border-[#282320] bg-[#0D0B0A] p-3">
+    <aside
+      className={`flex w-[204px] shrink-0 flex-col justify-between border-r border-[#282320] p-3 ${
+        mac ? "kage-sidebar-mac" : "bg-[#0D0B0A]"
+      }`}
+    >
       <div className="flex flex-col gap-5">
         {/* Brand Identity */}
         <div className="flex items-center gap-2.5 px-1.5 pt-1">
@@ -73,9 +79,13 @@ export function Sidebar({
                 type="button"
                 onClick={() => onTabChange(id)}
                 aria-current={active ? "page" : undefined}
-                className={`group flex items-center justify-between rounded-[10px] px-3 py-2 text-[13px] font-medium transition-colors ${
+                className={`group flex items-center justify-between px-3 py-2 text-[13px] font-medium transition-colors ${
+                  mac ? "rounded-[8px]" : "rounded-[10px]"
+                } ${
                   active
-                    ? "bg-[#1A1715] text-[#F3ECE4] border border-[#6E655E]"
+                    ? mac
+                      ? "bg-[#1C1816] text-[#F3ECE4] border border-[#6E655E] shadow-[inset_0_1px_0_rgba(243,236,228,0.06)]"
+                      : "bg-[#1A1715] text-[#F3ECE4] border border-[#6E655E]"
                     : "border border-transparent text-[#B5AA9F] hover:bg-[#141210] hover:text-[#F3ECE4]"
                 }`}
               >

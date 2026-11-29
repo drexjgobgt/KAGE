@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { applyPlatformDataset } from "./lib/platform";
+
+applyPlatformDataset();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

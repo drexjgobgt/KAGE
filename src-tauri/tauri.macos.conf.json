@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "KAGE Studio",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 1040,
+        "minHeight": 680,
+        "resizable": true,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 24
+        },
+        "transparent": false,
+        "shadow": true,
+        "center": true,
+        "visible": true,
+        "dragDropEnabled": true,
+        "theme": "Dark",
+        "backgroundColor": "#0A0908"
+      }
+    ]
+  }
+}

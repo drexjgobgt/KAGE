@@ -2321,4 +2321,36 @@ mod tests {
             assert!(!s.display_name.is_empty());
         }
     }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn classifies_audio_routers_without_false_positives() {
+        use crate::media::macos_ffi::audio_test_is_known_router;
+
+        for &(bundle_id, exe) in &[
+            ("com.vorssaint.utils", "Vorssaint"),
+            ("com.rogueamoeba.soundsource", "SoundSource"),
+            ("com.bitgapp.eqmac", "eqMac"),
+            ("com.bearisdriving.bgm.app", "BGMApp"),
+            ("com.finetuneapp.finetune", "FineTune"),
+        ] {
+            assert!(
+                audio_test_is_known_router(bundle_id, exe),
+                "expected known audio router to match: {bundle_id} / {exe}"
+            );
+        }
+
+        for &(bundle_id, exe) in &[
+            ("com.hnc.discord", "Discord"),
+            ("com.brave.Browser", "Brave Browser"),
+            ("com.google.Chrome", "Google Chrome"),
+            ("app.kage.studio", "KAGE"),
+            ("com.obsproject.obs-studio", "OBS"),
+        ] {
+            assert!(
+                !audio_test_is_known_router(bundle_id, exe),
+                "unexpected false positive on non-router app: {bundle_id} / {exe}"
+            );
+        }
+    }
 }

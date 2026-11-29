@@ -106,6 +106,11 @@ extern "C" {
         out_aac_buf_len: *mut usize,
         out_err: *mut *mut c_char,
     ) -> bool;
+    #[cfg(test)]
+    fn kage_mac_audio_test_is_known_router(
+        bundle_id_utf8: *const c_char,
+        exe_name_utf8: *const c_char,
+    ) -> bool;
     fn kage_mac_audio_start(
         system: bool,
         mic: bool,
@@ -639,6 +644,13 @@ pub fn audio_test_mix_and_aac(
     }
 
     Ok((pcm, packets))
+}
+
+#[cfg(test)]
+pub fn audio_test_is_known_router(bundle_id: &str, exe_name: &str) -> bool {
+    let bid_cstr = CString::new(bundle_id).unwrap_or_else(|_| CString::new("").unwrap());
+    let exe_cstr = CString::new(exe_name).unwrap_or_else(|_| CString::new("").unwrap());
+    unsafe { kage_mac_audio_test_is_known_router(bid_cstr.as_ptr(), exe_cstr.as_ptr()) }
 }
 
 pub struct MacAudioConfig<'a> {
