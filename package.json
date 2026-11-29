@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "tauri:build:mac": "tauri build --bundles app,dmg"
   },
   "dependencies": {
     "@tauri-apps/plugin-dialog": "^2.7.2",
