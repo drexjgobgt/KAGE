@@ -2,6 +2,8 @@
  * Platform-aware UI helpers for macOS vs Windows formatting.
  */
 
+import type { MacPermissionsStatus } from "./types";
+
 export function isMacPlatform(): boolean {
   if (typeof navigator === "undefined") return false;
   const platform = navigator.platform ?? "";
@@ -72,4 +74,16 @@ export function defaultPreviewOutputDir(
   mac: boolean = isMacPlatform(),
 ): string {
   return mac ? "~/Movies/KAGE" : "C:\\Users\\You\\Videos\\KAGE";
+}
+
+/**
+ * Returns true on macOS when Screen Recording TCC permission has been read and
+ * is not granted yet so StudioView can show guided permission actions.
+ */
+export function needsScreenPermissionBanner(
+  isMac: boolean,
+  perms: MacPermissionsStatus | null,
+): boolean {
+  if (!isMac || !perms) return false;
+  return perms.screenRecording !== "granted";
 }

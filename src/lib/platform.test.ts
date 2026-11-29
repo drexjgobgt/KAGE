@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   defaultPreviewOutputDir,
   formatHotkeyLabel,
+  needsScreenPermissionBanner,
   normalizeAppTargetInput,
 } from "./platform";
 
@@ -39,5 +40,38 @@ describe("defaultPreviewOutputDir", () => {
   it("returns platform-appropriate preview output directory", () => {
     expect(defaultPreviewOutputDir(true)).toBe("~/Movies/KAGE");
     expect(defaultPreviewOutputDir(false)).toBe("C:\\Users\\You\\Videos\\KAGE");
+  });
+});
+
+describe("needsScreenPermissionBanner", () => {
+  it("returns true on macOS when screenRecording is not-determined or denied", () => {
+    expect(
+      needsScreenPermissionBanner(true, {
+        screenRecording: "not-determined",
+        microphone: "granted",
+      }),
+    ).toBe(true);
+    expect(
+      needsScreenPermissionBanner(true, {
+        screenRecording: "denied",
+        microphone: "granted",
+      }),
+    ).toBe(true);
+  });
+
+  it("returns false on non-Mac, when null, or when screenRecording is granted", () => {
+    expect(
+      needsScreenPermissionBanner(false, {
+        screenRecording: "not-determined",
+        microphone: "not-determined",
+      }),
+    ).toBe(false);
+    expect(needsScreenPermissionBanner(true, null)).toBe(false);
+    expect(
+      needsScreenPermissionBanner(true, {
+        screenRecording: "granted",
+        microphone: "denied",
+      }),
+    ).toBe(false);
   });
 });

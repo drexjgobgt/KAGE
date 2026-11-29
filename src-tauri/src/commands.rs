@@ -1314,6 +1314,83 @@ pub fn get_power_state() -> Result<crate::power::PowerState, String> {
     crate::power::read_power_state()
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MacPermissionsStatus {
+    pub screen_recording: String,
+    pub microphone: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MacPermissionKind {
+    Screen,
+    Microphone,
+}
+
+fn parse_permission_kind(kind: &str) -> Result<MacPermissionKind, String> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "screen" | "screen_recording" | "screenrecording" => Ok(MacPermissionKind::Screen),
+        "microphone" | "mic" => Ok(MacPermissionKind::Microphone),
+        _ => Err(format!("Unknown macOS permission kind: {kind}")),
+    }
+}
+
+#[tauri::command]
+pub fn get_macos_permissions() -> Result<MacPermissionsStatus, String> {
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        let (screen, mic) = crate::media::macos_ffi::permissions_status();
+        Ok(MacPermissionsStatus {
+            screen_recording: screen.to_string(),
+            microphone: mic.to_string(),
+        })
+    }
+    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+    {
+        Ok(MacPermissionsStatus {
+            screen_recording: "granted".to_string(),
+            microphone: "granted".to_string(),
+        })
+    }
+}
+
+pub(crate) fn request_macos_permission_blocking(kind: &str) -> Result<bool, String> {
+    let parsed = parse_permission_kind(kind)?;
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        Ok(match parsed {
+            MacPermissionKind::Screen => crate::media::macos_ffi::request_screen_permission(),
+            MacPermissionKind::Microphone => crate::media::macos_ffi::request_microphone_permission(),
+        })
+    }
+    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+    {
+        let _ = parsed;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub async fn request_macos_permission(kind: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || request_macos_permission_blocking(&kind))
+        .await
+        .map_err(|e| format!("permission request panicked: {e}"))?
+}
+
+#[tauri::command]
+pub fn open_macos_privacy_settings(kind: String) -> Result<(), String> {
+    let parsed = parse_permission_kind(&kind)?;
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        crate::media::macos_ffi::open_privacy_settings(matches!(parsed, MacPermissionKind::Screen))
+    }
+    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+    {
+        let _ = parsed;
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub fn set_clip_favorite(
     state: State<'_, AppState>,
@@ -1815,5 +1892,41 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn get_macos_permissions_returns_valid_statuses() {
+        let status = super::get_macos_permissions()
+            .expect("get_macos_permissions should return a status");
+        assert!(matches!(
+            status.screen_recording.as_str(),
+            "granted" | "denied" | "not-determined"
+        ));
+        assert!(matches!(
+            status.microphone.as_str(),
+            "granted" | "denied" | "not-determined"
+        ));
+
+        let json = serde_json::to_value(&status).unwrap();
+        assert!(json.get("screenRecording").is_some());
+        assert!(json.get("microphone").is_some());
+        assert!(json.get("screen_recording").is_none());
+    }
+
+    #[test]
+    fn macos_permission_kind_validation_rejects_unknown_kinds() {
+        assert!(super::open_macos_privacy_settings("invalid".into()).is_err());
+    }
+
+    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+    #[test]
+    fn non_macos_and_headless_sim_permissions_default_to_granted() {
+        let status = super::get_macos_permissions().unwrap();
+        assert_eq!(status.screen_recording, "granted");
+        assert_eq!(status.microphone, "granted");
+        assert!(super::request_macos_permission_blocking("screen").unwrap());
+        assert!(super::request_macos_permission_blocking("microphone").unwrap());
+        assert!(super::open_macos_privacy_settings("screen".into()).is_ok());
+        assert!(super::open_macos_privacy_settings("microphone".into()).is_ok());
     }
 }

@@ -1,17 +1,175 @@
 import type { CSSProperties } from "react";
 import { formatBytes, formatDuration } from "../lib/format";
-import { formatHotkeyLabel, isMacPlatform } from "../lib/platform";
-import type { AppSettings, ClipMetadata, EngineStats } from "../lib/types";
+import {
+  formatHotkeyLabel,
+  isMacPlatform,
+  needsScreenPermissionBanner,
+} from "../lib/platform";
+import type {
+  AppSettings,
+  ClipMetadata,
+  EngineStats,
+  MacPermissionsStatus,
+} from "../lib/types";
 import { VENDOR_LABEL } from "../lib/types";
 import GalleryGrid from "../components/GalleryGrid";
 import {
   IconMic,
   IconRecordDot,
+  IconRefresh,
   IconSave,
   IconScissors,
+  IconShield,
   IconStopSquare,
   IconVolume,
 } from "../components/Icons";
+
+export interface MacPermissionsBannerProps {
+  perms: MacPermissionsStatus;
+  captureMicrophone: boolean;
+  permissionBusy?: boolean;
+  onRequestPermission: (kind: "screen" | "microphone") => void;
+  onOpenPrivacySettings: (kind: "screen" | "microphone") => void;
+  onRefreshPermissions: () => void;
+}
+
+export function MacPermissionsBanner({
+  perms,
+  captureMicrophone,
+  permissionBusy = false,
+  onRequestPermission,
+  onOpenPrivacySettings,
+  onRefreshPermissions,
+}: MacPermissionsBannerProps) {
+  const screenMissing = perms.screenRecording !== "granted";
+  const micMissing = captureMicrophone && perms.microphone !== "granted";
+  if (!screenMissing && !micMissing) return null;
+
+  const isDenied =
+    (screenMissing && perms.screenRecording === "denied") ||
+    (!screenMissing && micMissing && perms.microphone === "denied");
+
+  return (
+    <section
+      aria-label="macOS Privacy Permissions"
+      role="region"
+      className={`rounded-[14px] border p-4 text-xs ${
+        isDenied
+          ? "border-[#FF6B6F]/60 bg-[#241112]"
+          : "border-[#F5B971]/60 bg-[#1B1610]"
+      }`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex max-w-3xl items-start gap-3">
+          <div
+            className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border ${
+              isDenied
+                ? "border-[#FF6B6F]/50 bg-[#1A0D0E] text-[#FF6B6F]"
+                : "border-[#F5B971]/50 bg-[#15110C] text-[#F5B971]"
+            }`}
+          >
+            <IconShield className="h-4 w-4" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`font-mono text-[10px] font-semibold uppercase tracking-[0.16em] ${
+                  isDenied ? "text-[#FF6B6F]" : "text-[#F5B971]"
+                }`}
+              >
+                macOS Permissions
+              </span>
+              {screenMissing && (
+                <span className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold border border-[#282320] bg-[#0D0B0A] text-[#F3ECE4]">
+                  Screen Recording: {perms.screenRecording === "denied" ? "Not Active" : "Required"}
+                </span>
+              )}
+              {micMissing && (
+                <span className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold border border-[#282320] bg-[#0D0B0A] text-[#F3ECE4]">
+                  Microphone: {perms.microphone === "denied" ? "Denied" : "Required"}
+                </span>
+              )}
+            </div>
+
+            <h2 className="text-sm font-semibold text-[#F3ECE4]">
+              {screenMissing
+                ? "Allow Screen Recording to capture displays and internal Mac audio"
+                : "Allow Microphone access to record your voice"}
+            </h2>
+            <p className="leading-relaxed text-[#B5AA9F]">
+              {screenMissing
+                ? "KAGE uses native macOS ScreenCaptureKit for video and zero-BlackHole system audio. Autostart is paused until Screen Recording permission is granted."
+                : "Microphone capture is turned on, while Screen Recording and internal system audio continue working normally."}
+            </p>
+            {screenMissing && (
+              <p className="text-[11px] leading-relaxed text-[#E6C29F]">
+                macOS 13-14 note: after enabling KAGE in System Settings &gt; Privacy &amp; Security &gt; Screen Recording, quit and relaunch KAGE for capture access to take effect.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {screenMissing && (
+            <>
+              <button
+                type="button"
+                disabled={permissionBusy}
+                onClick={() => onRequestPermission("screen")}
+                className="rounded-[8px] bg-[#E6C29F] px-3.5 py-1.5 text-xs font-semibold text-[#0A0908] hover:bg-[#F0D2B4] disabled:opacity-50"
+              >
+                Grant Screen Recording
+              </button>
+              <button
+                type="button"
+                disabled={permissionBusy}
+                onClick={() => onOpenPrivacySettings("screen")}
+                className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-50"
+              >
+                Open System Settings
+              </button>
+            </>
+          )}
+          {micMissing && (
+            <>
+              <button
+                type="button"
+                disabled={permissionBusy}
+                onClick={() => onRequestPermission("microphone")}
+                className={`rounded-[8px] px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                  screenMissing
+                    ? "border border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F]"
+                    : "bg-[#E6C29F] text-[#0A0908] hover:bg-[#F0D2B4]"
+                }`}
+              >
+                Grant Microphone
+              </button>
+              {!screenMissing && (
+                <button
+                  type="button"
+                  disabled={permissionBusy}
+                  onClick={() => onOpenPrivacySettings("microphone")}
+                  className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-50"
+                >
+                  Open System Settings
+                </button>
+              )}
+            </>
+          )}
+          <button
+            type="button"
+            disabled={permissionBusy}
+            onClick={onRefreshPermissions}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#0D0B0A] px-2.5 py-1.5 text-xs text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4] disabled:opacity-50"
+          >
+            <IconRefresh className="h-3.5 w-3.5" />
+            <span>Check Again</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 interface StudioViewProps {
   stats: EngineStats;
@@ -20,6 +178,8 @@ interface StudioViewProps {
   clipsLoading: boolean;
   clipsError: string | null;
   diskFreeBytes: number | null;
+  macPermissions: MacPermissionsStatus | null;
+  permissionBusy: boolean;
   busy: boolean;
   sessionSaves: number;
   sessionBytes: number;
@@ -36,6 +196,9 @@ interface StudioViewProps {
   onOpenLibrary: () => void;
   onImportVideo: () => void;
   onRetryClips: () => void;
+  onRequestPermission: (kind: "screen" | "microphone") => void;
+  onOpenPrivacySettings: (kind: "screen" | "microphone") => void;
+  onRefreshPermissions: () => void;
 }
 
 const QUICK_DURATIONS = [15, 30, 60] as const;
@@ -47,6 +210,8 @@ export function StudioView({
   clipsLoading,
   clipsError,
   diskFreeBytes,
+  macPermissions,
+  permissionBusy,
   busy,
   sessionSaves,
   sessionBytes,
@@ -63,6 +228,9 @@ export function StudioView({
   onOpenLibrary,
   onImportVideo,
   onRetryClips,
+  onRequestPermission,
+  onOpenPrivacySettings,
+  onRefreshPermissions,
 }: StudioViewProps) {
   const armed =
     (stats.state === "buffering" || stats.state === "flushing") &&
@@ -114,9 +282,26 @@ export function StudioView({
   const gameGainPct = Math.min(100, Math.max(0, Math.round(settings.gameVolume)));
   const micGainPct = Math.min(100, Math.max(0, Math.round(settings.micVolume)));
   const recentClips = clips.slice(0, 4);
+  const showScreenBanner = needsScreenPermissionBanner(mac, macPermissions);
+  const showMicBanner =
+    mac &&
+    macPermissions !== null &&
+    settings.captureMicrophone &&
+    macPermissions.microphone !== "granted";
 
   return (
     <div className="flex flex-col gap-5 p-6">
+      {(showScreenBanner || showMicBanner) && macPermissions && (
+        <MacPermissionsBanner
+          perms={macPermissions}
+          captureMicrophone={settings.captureMicrophone}
+          permissionBusy={permissionBusy}
+          onRequestPermission={onRequestPermission}
+          onOpenPrivacySettings={onOpenPrivacySettings}
+          onRefreshPermissions={onRefreshPermissions}
+        />
+      )}
+
       {/* Hero Double-Bezel Capture Deck with Diagonal Shutter Cut */}
       <section aria-label="Capture Deck" className="bezel-outer">
         <div className="bezel-inner kage-slash p-6">

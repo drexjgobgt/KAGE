@@ -205,6 +205,13 @@ export interface ForegroundGame {
   title: string;
 }
 
+export type MacPermissionState = "granted" | "denied" | "not-determined";
+
+export interface MacPermissionsStatus {
+  screenRecording: MacPermissionState;
+  microphone: MacPermissionState;
+}
+
 export const VENDOR_LABEL: Record<EncoderVendor, string> = {
   nvenc: "NVIDIA NVENC",
   "amd-amf": "AMD AMF",

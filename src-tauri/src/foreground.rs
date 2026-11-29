@@ -1,4 +1,4 @@
-//! Foreground-window detection — powers the per-game capture profiles.
+//! Foreground-window detection - powers the per-game capture profiles.
 //!
 //! Reads the executable of the window that currently owns focus. The UI polls
 //! this at a low rate (2 s) and, when auto-switch is enabled, applies the
@@ -17,7 +17,7 @@ pub struct ForegroundGame {
 }
 
 /// Best-effort. Returns `None` only when nothing can be focused (lock screen,
-/// UAC secure desktop) or the query genuinely fails — never as the normal
+/// UAC secure desktop) or the query genuinely fails - never as the normal
 /// answer for a running game, see [`exe_name_for_pid`].
 #[cfg(all(windows, not(feature = "headless-sim")))]
 pub fn get_foreground_game() -> Option<ForegroundGame> {
@@ -36,7 +36,7 @@ pub fn get_foreground_game() -> Option<ForegroundGame> {
 ///
 /// Title-less on purpose: it resolves the name via the process snapshot and
 /// never calls `GetWindowTextW` (a cross-process message that blocks while a
-/// hung app ignores it), so it is safe to call from the main thread — the
+/// hung app ignores it), so it is safe to call from the main thread - the
 /// privacy gate in `update_settings` and the startup path use it for exactly
 /// that reason.
 #[cfg(all(windows, not(feature = "headless-sim")))]
@@ -129,14 +129,42 @@ fn exe_name_for_pid(pid: u32) -> Option<String> {
     }
 }
 
-/// Headless-sim / non-Windows builds have no focus to inspect; the bridge's
+/// Native macOS foreground detection via NSWorkspace.
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+pub fn get_foreground_game() -> Option<ForegroundGame> {
+    crate::media::macos_ffi::foreground_app()
+}
+
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+pub fn foreground_exe() -> Option<String> {
+    crate::media::macos_ffi::foreground_app().map(|g| g.exe)
+}
+
+/// Headless-sim / unsupported OS builds have no focus to inspect; the bridge's
 /// browser fallback simulates a game cycling in the foreground instead.
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 pub fn get_foreground_game() -> Option<ForegroundGame> {
     None
 }
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 pub fn foreground_exe() -> Option<String> {
     None
+}
+
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_foreground_query_returns_normalized_lowercase_exe_when_present() {
+        if let Some(game) = get_foreground_game() {
+            assert!(!game.exe.is_empty());
+            assert_eq!(game.exe, game.exe.to_ascii_lowercase());
+        }
+        if let Some(exe) = foreground_exe() {
+            assert!(!exe.is_empty());
+            assert_eq!(exe, exe.to_ascii_lowercase());
+        }
+    }
 }

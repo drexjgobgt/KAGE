@@ -4,6 +4,7 @@ import { formatBytes } from "../lib/format";
 import {
   formatHotkeyLabel,
   isMacPlatform,
+  needsScreenPermissionBanner,
   normalizeAppTargetInput,
 } from "../lib/platform";
 import type {
@@ -12,9 +13,11 @@ import type {
   AudioIsolationMode,
   AudioSessionApp,
   EngineStats,
+  MacPermissionsStatus,
   MonitorInfo,
   PowerState,
 } from "../lib/types";
+import { MacPermissionsBanner } from "./StudioView";
 import { IconFolder, IconMonitor, IconPlus, IconRefresh } from "../components/Icons";
 
 interface SettingsViewProps {
@@ -24,12 +27,17 @@ interface SettingsViewProps {
   audioDevices: AudioDevice[];
   powerNow: PowerState | null;
   diskFreeBytes: number | null;
+  macPermissions: MacPermissionsStatus | null;
+  permissionBusy: boolean;
   busy: boolean;
   onPatchSettings: (patch: Partial<AppSettings>) => void;
   onRestartEngine: () => void;
   onChooseOutputFolder: () => void;
   onOpenOutputFolder: () => void;
   onCleanupNow: () => void;
+  onRequestPermission: (kind: "screen" | "microphone") => void;
+  onOpenPrivacySettings: (kind: "screen" | "microphone") => void;
+  onRefreshPermissions: () => void;
 }
 
 type HotkeyField = "hotkeySave" | "hotkeyRecord" | "hotkeyToggle";
@@ -93,12 +101,17 @@ export function SettingsView({
   audioDevices,
   powerNow,
   diskFreeBytes,
+  macPermissions,
+  permissionBusy,
   busy,
   onPatchSettings,
   onRestartEngine,
   onChooseOutputFolder,
   onOpenOutputFolder,
   onCleanupNow,
+  onRequestPermission,
+  onOpenPrivacySettings,
+  onRefreshPermissions,
 }: SettingsViewProps) {
   const [capturing, setCapturing] = useState<HotkeyField | null>(null);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
@@ -240,6 +253,22 @@ export function SettingsView({
           Hotkeys, GPU video pipeline, audio routing, storage safety, and power policy.
         </p>
       </div>
+
+      {(needsScreenPermissionBanner(mac, macPermissions) ||
+        (mac &&
+          macPermissions !== null &&
+          settings.captureMicrophone &&
+          macPermissions.microphone !== "granted")) &&
+        macPermissions && (
+          <MacPermissionsBanner
+            perms={macPermissions}
+            captureMicrophone={settings.captureMicrophone}
+            permissionBusy={permissionBusy}
+            onRequestPermission={onRequestPermission}
+            onOpenPrivacySettings={onOpenPrivacySettings}
+            onRefreshPermissions={onRefreshPermissions}
+          />
+        )}
 
       {needsEngineRestart && (
         <div
@@ -682,6 +711,36 @@ export function SettingsView({
                   </option>
                 ))}
               </select>
+              {mac && (
+                <p className="text-[11px] leading-relaxed text-[#94897E]">
+                  Bluetooth headset note: macOS switches Bluetooth headsets to low-bandwidth Hands-Free (HFP) mode when their built-in mic is active. Pick your MacBook built-in mic or a USB mic above to keep stereo game audio at full quality.
+                </p>
+              )}
+              {mac && macPermissions && macPermissions.microphone !== "granted" && (
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#282320] bg-[#0D0B0A] px-3 py-2 text-[11px]">
+                  <span className="text-[#B5AA9F]">
+                    Microphone permission: {macPermissions.microphone === "denied" ? "Denied in System Settings" : "Not granted yet"}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={permissionBusy}
+                      onClick={() => onRequestPermission("microphone")}
+                      className="rounded-[6px] border border-[#6E655E] bg-[#1A1715] px-2.5 py-1 text-[11px] font-medium text-[#E6C29F] hover:border-[#E6C29F] disabled:opacity-50"
+                    >
+                      Grant
+                    </button>
+                    <button
+                      type="button"
+                      disabled={permissionBusy}
+                      onClick={() => onOpenPrivacySettings("microphone")}
+                      className="rounded-[6px] border border-[#6E655E] bg-[#12100E] px-2.5 py-1 text-[11px] text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-50"
+                    >
+                      Open System Settings
+                    </button>
+                  </div>
+                </div>
+              )}
             </label>
           </div>
         </section>
@@ -861,7 +920,11 @@ export function SettingsView({
             />
             <ToggleRow
               label="Autostart Replay Buffer on Launch"
-              hint="Arms rolling replay buffer immediately when KAGE starts."
+              hint={
+                mac
+                  ? "Arms rolling replay buffer automatically on launch once Screen Recording permission is granted."
+                  : "Arms rolling replay buffer immediately when KAGE starts."
+              }
               checked={settings.autostartBuffer}
               onChange={(v) => onPatchSettings({ autostartBuffer: v })}
             />

@@ -15,6 +15,7 @@ import type {
   EngineStats,
   FitExportResult,
   ForegroundGame,
+  MacPermissionsStatus,
   MonitorInfo,
   PowerState,
   ProfileMapEntry,
@@ -696,6 +697,22 @@ export const kage = {
       availableRamBytes: 8 * 1024 * 1024 * 1024,
       totalRamBytes: 16 * 1024 * 1024 * 1024,
     };
+  },
+
+  async getMacosPermissions(): Promise<MacPermissionsStatus> {
+    if (isTauri()) return invoke<MacPermissionsStatus>("get_macos_permissions");
+    return { screenRecording: "granted", microphone: "granted" };
+  },
+
+  async requestMacosPermission(kind: "screen" | "microphone"): Promise<boolean> {
+    if (isTauri()) return invoke<boolean>("request_macos_permission", { kind });
+    return true;
+  },
+
+  async openMacosPrivacySettings(kind: "screen" | "microphone"): Promise<void> {
+    if (isTauri()) {
+      await invoke("open_macos_privacy_settings", { kind });
+    }
   },
 
   async setClipTags(path: string, tags: string[]): Promise<void> {

@@ -13,6 +13,7 @@ import {
   type GalleryState,
 } from "./lib/galleryState";
 import { decideEco, EcoHysteresis } from "./lib/powerPolicy";
+import { isMacPlatform } from "./lib/platform";
 import { PrivacyGateHysteresis, shouldGateForForeground } from "./lib/privacyGate";
 import { EMPTY_SELECTION, selectionReducer } from "./lib/selection";
 import { playSaveSound } from "./lib/sound";
@@ -25,6 +26,7 @@ import type {
   ClipSavedPayload,
   EngineStats,
   ForegroundGame,
+  MacPermissionsStatus,
   MonitorInfo,
   PowerState,
   ProfileMapEntry,
@@ -111,6 +113,7 @@ function matchesShortcut(e: KeyboardEvent, accel: string): boolean {
 
 export default function App() {
   const native = kage.isTauri();
+  const mac = isMacPlatform();
   const [tab, setTab] = useState<AppTab>("studio");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [stats, setStats] = useState<EngineStats>(EMPTY_STATS);
@@ -124,6 +127,8 @@ export default function App() {
   const [activeProfileId, setActiveProfileId] = useState<string | null>("default");
   const [powerNow, setPowerNow] = useState<PowerState | null>(null);
   const [ecoActive, setEcoActive] = useState(false);
+  const [macPermissions, setMacPermissions] = useState<MacPermissionsStatus | null>(null);
+  const [permissionBusy, setPermissionBusy] = useState(false);
 
   const [gallery, setGallery] = useState<GalleryState>(() => loadGalleryState());
   const [selection, dispatchSelection] = useReducer(
@@ -181,6 +186,16 @@ export default function App() {
       /* disk telemetry optional */
     }
   }, []);
+
+  const refreshMacPermissions = useCallback(async () => {
+    if (!native || !mac) return;
+    try {
+      const perms = await kage.getMacosPermissions();
+      setMacPermissions(perms);
+    } catch {
+      /* permission telemetry optional */
+    }
+  }, [mac, native]);
 
   const refreshClips = useCallback(async () => {
     setClipsLoading(true);
@@ -255,12 +270,13 @@ export default function App() {
     (async () => {
       let loaded: AppSettings | null = null;
       try {
-        const [s, st, mons, devs, free] = await Promise.all([
+        const [s, st, mons, devs, free, perms] = await Promise.all([
           kage.getSettings(),
           kage.getStats(),
           kage.getMonitors(),
           kage.getAudioInputDevices(),
           kage.getDiskFreeBytes(),
+          native && mac ? kage.getMacosPermissions() : Promise.resolve(null),
         ]);
         if (cancelled) return;
         loaded = s;
@@ -269,6 +285,7 @@ export default function App() {
         setMonitors(mons);
         setAudioDevices(devs);
         setDiskFreeBytes(free);
+        setMacPermissions(perms);
       } catch (e) {
         if (!cancelled) pushToast("warn", "Settings load fallback", String(e));
       }
@@ -350,7 +367,15 @@ export default function App() {
         }
       }),
     );
-    attach(kage.onError((msg) => pushToast("err", "Engine error", String(msg))));
+    attach(
+      kage.onError((msg) => {
+        const text = String(msg);
+        pushToast("err", "Engine error", text);
+        if (/permission|screen recording|microphone/i.test(text)) {
+          void refreshMacPermissions();
+        }
+      }),
+    );
     attach(kage.onHotkey((accel) => pushToast("info", `${accel} triggered`)));
     attach(
       kage.onDeckHidden(() => {
@@ -385,25 +410,33 @@ export default function App() {
       disposed = true;
       offs.forEach((off) => off());
     };
-  }, [handleOpenExternalPath, pushToast, refreshDiskFree]);
+  }, [handleOpenExternalPath, pushToast, refreshDiskFree, refreshMacPermissions]);
 
   // Track hidden/minimized visibility for WebView idle cost and disk checks
   useEffect(() => {
     const syncVisibility = () => {
       const hidden = document.visibilityState !== "visible";
       document.documentElement.dataset.deckIdle = hidden ? "true" : "false";
-      if (!hidden) void refreshDiskFree();
+      if (!hidden) {
+        void refreshDiskFree();
+        void refreshMacPermissions();
+      }
+    };
+    const onFocus = () => {
+      void refreshMacPermissions();
     };
     syncVisibility();
     document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("focus", onFocus);
     const iv = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshDiskFree();
     }, 15_000);
     return () => {
       document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("focus", onFocus);
       window.clearInterval(iv);
     };
-  }, [refreshDiskFree]);
+  }, [refreshDiskFree, refreshMacPermissions]);
 
   // Engine Actions
   const handleSaveReplay = useCallback(
@@ -439,10 +472,11 @@ export default function App() {
       );
     } catch (e) {
       pushToast("err", "Buffer toggle failed", String(e));
+      void refreshMacPermissions();
     } finally {
       setBusy(false);
     }
-  }, [stats.state, stats.ring_enabled, settings.bufferSeconds, settings.targetFps, pushToast]);
+  }, [stats.state, stats.ring_enabled, settings.bufferSeconds, settings.targetFps, pushToast, refreshMacPermissions]);
 
   const handleToggleRecord = useCallback(async () => {
     setBusy(true);
@@ -459,10 +493,11 @@ export default function App() {
       }
     } catch (e) {
       pushToast("err", "Recording failed", String(e));
+      void refreshMacPermissions();
     } finally {
       setBusy(false);
     }
-  }, [stats.recording_active, settings.hotkeyRecord, pushToast]);
+  }, [stats.recording_active, settings.hotkeyRecord, pushToast, refreshMacPermissions]);
 
   const handleRestartEngine = useCallback(() => {
     setBusy(true);
@@ -772,7 +807,59 @@ export default function App() {
     (c: ClipMetadata) => {
       void kage
         .revealClip(c.path)
-        .catch((e) => pushToast("err", "Could not open Explorer", String(e)));
+        .catch((e) =>
+          pushToast(
+            "err",
+            mac ? "Could not reveal in Finder" : "Could not open Explorer",
+            String(e),
+          ),
+        );
+    },
+    [mac, pushToast],
+  );
+
+  const handleRequestPermission = useCallback(
+    async (kind: "screen" | "microphone") => {
+      setPermissionBusy(true);
+      try {
+        const granted = await kage.requestMacosPermission(kind);
+        const perms = await kage.getMacosPermissions();
+        setMacPermissions(perms);
+        if (kind === "screen") {
+          if (granted || perms.screenRecording === "granted") {
+            pushToast("ok", "Screen Recording granted", "You can now arm the replay buffer.");
+          } else {
+            pushToast(
+              "info",
+              "Enable Screen Recording in System Settings",
+              "Toggle KAGE on under Privacy & Security > Screen Recording, then relaunch KAGE on macOS 13-14.",
+            );
+          }
+        } else if (granted || perms.microphone === "granted") {
+          pushToast("ok", "Microphone access granted");
+        } else {
+          pushToast(
+            "warn",
+            "Microphone access not granted",
+            "Enable KAGE under System Settings > Privacy & Security > Microphone.",
+          );
+        }
+      } catch (e) {
+        pushToast("err", "Permission request failed", String(e));
+      } finally {
+        setPermissionBusy(false);
+      }
+    },
+    [pushToast],
+  );
+
+  const handleOpenPrivacySettings = useCallback(
+    async (kind: "screen" | "microphone") => {
+      try {
+        await kage.openMacosPrivacySettings(kind);
+      } catch (e) {
+        pushToast("err", "Could not open System Settings", String(e));
+      }
     },
     [pushToast],
   );
@@ -882,6 +969,8 @@ export default function App() {
               clipsLoading={clipsLoading}
               clipsError={clipsError}
               diskFreeBytes={diskFreeBytes}
+              macPermissions={macPermissions}
+              permissionBusy={permissionBusy}
               busy={busy}
               sessionSaves={sessionSaves}
               sessionBytes={sessionBytes}
@@ -898,6 +987,9 @@ export default function App() {
               onOpenLibrary={() => setTab("library")}
               onImportVideo={() => void handlePickVideoToTrim()}
               onRetryClips={() => void refreshClips()}
+              onRequestPermission={(kind) => void handleRequestPermission(kind)}
+              onOpenPrivacySettings={(kind) => void handleOpenPrivacySettings(kind)}
+              onRefreshPermissions={() => void refreshMacPermissions()}
             />
           )}
 
@@ -1051,6 +1143,8 @@ export default function App() {
               audioDevices={audioDevices}
               powerNow={powerNow}
               diskFreeBytes={diskFreeBytes}
+              macPermissions={macPermissions}
+              permissionBusy={permissionBusy}
               busy={busy}
               onPatchSettings={(p) => void patchSettings(p)}
               onRestartEngine={handleRestartEngine}
@@ -1069,6 +1163,9 @@ export default function App() {
                   })
                   .catch((e) => pushToast("err", "Cleanup failed", String(e)))
               }
+              onRequestPermission={(kind) => void handleRequestPermission(kind)}
+              onOpenPrivacySettings={(kind) => void handleOpenPrivacySettings(kind)}
+              onRefreshPermissions={() => void refreshMacPermissions()}
             />
           )}
         </main>

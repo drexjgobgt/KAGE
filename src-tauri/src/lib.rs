@@ -122,7 +122,7 @@ pub fn run() {
                     .set_privacy_gate(commands::privacy_should_gate());
             }
 
-            if autostart {
+            if should_autostart_buffer(autostart, can_autostart_buffer()) {
                 let h = handle.clone();
                 tauri::async_runtime::spawn(async move {
                     let state = h.state::<AppState>();
@@ -144,6 +144,10 @@ pub fn run() {
                         }
                     }
                 });
+            } else if autostart {
+                log::info!(
+                    "[kage] deferring autostart_buffer until macOS Screen Recording permission is granted"
+                );
             }
 
             let h = handle.clone();
@@ -240,6 +244,9 @@ pub fn run() {
             commands::set_clip_tags,
             commands::set_privacy_gate,
             commands::get_power_state,
+            commands::get_macos_permissions,
+            commands::request_macos_permission,
+            commands::open_macos_privacy_settings,
             commands::hide_main_window,
             commands::quit_app,
             commands::simulate_device_loss,
@@ -361,7 +368,7 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id("kage-tray")
         .menu(&menu)
         .tooltip(format!("KAGE Studio ({save_k} replay, {rec_k} record)"))
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(tray_shows_menu_on_left_click())
         .on_menu_event(|app, event| match event.id.as_ref() {
             "save" => hotkeys::trigger_save(app.clone()),
             "record" => hotkeys::trigger_record_toggle(app.clone()),
@@ -427,6 +434,9 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
+            if tray_shows_menu_on_left_click() {
+                return;
+            }
             match event {
                 TrayIconEvent::Click {
                     button: MouseButton::Left,
@@ -456,3 +466,40 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 pub use tauri_plugin_global_shortcut::ShortcutState as GlobalShortcutState;
 const _: fn(ShortcutState) -> bool = |s| matches!(s, ShortcutState::Pressed);
+
+fn can_autostart_buffer() -> bool {
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        crate::media::macos_ffi::has_screen_capture_permission()
+    }
+    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+    {
+        true
+    }
+}
+
+fn should_autostart_buffer(autostart_setting: bool, screen_recording_granted: bool) -> bool {
+    autostart_setting && screen_recording_granted
+}
+
+fn tray_shows_menu_on_left_click() -> bool {
+    cfg!(target_os = "macos")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_autostart_buffer, tray_shows_menu_on_left_click};
+
+    #[test]
+    fn deferred_autostart_skips_when_screen_recording_missing() {
+        assert!(!should_autostart_buffer(true, false));
+        assert!(!should_autostart_buffer(false, true));
+        assert!(!should_autostart_buffer(false, false));
+        assert!(should_autostart_buffer(true, true));
+    }
+
+    #[test]
+    fn tray_menu_on_left_click_matches_macos_platform() {
+        assert_eq!(tray_shows_menu_on_left_click(), cfg!(target_os = "macos"));
+    }
+}

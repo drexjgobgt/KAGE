@@ -52,9 +52,13 @@ pub fn read_power_state() -> Result<PowerState, String> {
             total_ram_bytes: mem.ullTotalPhys,
         })
     }
-    #[cfg(any(not(windows), feature = "headless-sim"))]
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
     {
-        // Non-Windows / headless simulation: always on AC with plenty of RAM,
+        crate::media::macos_ffi::read_power_state()
+    }
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
+    {
+        // Non-Windows/non-macOS / headless simulation: always on AC with plenty of RAM,
         // so ECO stays inert unless the browser harness injects a snapshot.
         Ok(PowerState {
             on_battery: false,
@@ -62,5 +66,19 @@ pub fn read_power_state() -> Result<PowerState, String> {
             available_ram_bytes: 8 * 1024 * 1024 * 1024,
             total_ram_bytes: 16 * 1024 * 1024 * 1024,
         })
+    }
+}
+
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_power_state_reports_valid_ram_and_battery() {
+        let st = read_power_state().expect("read_power_state should succeed on macOS");
+        assert!(st.total_ram_bytes > 0);
+        assert!(st.available_ram_bytes > 0);
+        assert!(st.available_ram_bytes <= st.total_ram_bytes);
+        assert!(st.battery_percent <= 100);
     }
 }

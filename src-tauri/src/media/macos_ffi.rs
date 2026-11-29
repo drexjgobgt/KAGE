@@ -7,6 +7,8 @@ use std::sync::Arc;
 use super::audio::{AudioDevice, AudioSessionApp};
 use super::library::{FitExportPlan, ProbeResult};
 use super::recorder::{MonitorInfo, RResult, RecorderError, VideoFormatHeader};
+use crate::foreground::ForegroundGame;
+use crate::power::PowerState;
 
 type KageAudioPacketCb = extern "C" fn(
     ctx: *mut c_void,
@@ -205,6 +207,19 @@ extern "C" {
     fn kage_mac_read_clipboard_file_urls_json() -> *mut c_char;
     #[cfg(test)]
     fn kage_mac_test_slice_multisample_aac(out_err: *mut *mut c_char) -> bool;
+    fn kage_mac_foreground_app_json() -> *mut c_char;
+    fn kage_mac_power_state(
+        out_on_battery: *mut bool,
+        out_battery_percent: *mut u8,
+        out_available_ram_bytes: *mut u64,
+        out_total_ram_bytes: *mut u64,
+        out_err: *mut *mut c_char,
+    ) -> bool;
+    fn kage_mac_has_screen_capture_permission() -> bool;
+    fn kage_mac_permissions_status(out_screen: *mut u8, out_mic: *mut u8);
+    fn kage_mac_request_screen_permission() -> bool;
+    fn kage_mac_request_microphone_permission() -> bool;
+    fn kage_mac_open_privacy_settings(kind: u8, out_err: *mut *mut c_char) -> bool;
 }
 
 unsafe fn take_owned_cstring(ptr: *mut c_char) -> Option<String> {
@@ -1110,6 +1125,92 @@ pub fn test_slice_multisample_aac() -> RResult<()> {
     let ok = unsafe { kage_mac_test_slice_multisample_aac(&mut err_ptr) };
     if !ok {
         return Err(unsafe { take_err(err_ptr, "multi-sample AAC slice test failed") });
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok(())
+}
+
+fn permission_code_to_str(code: u8) -> &'static str {
+    match code {
+        1 => "granted",
+        2 => "denied",
+        _ => "not-determined",
+    }
+}
+
+pub fn foreground_app() -> Option<ForegroundGame> {
+    let json = unsafe { take_owned_cstring(kage_mac_foreground_app_json()) }?;
+    match serde_json::from_str::<ForegroundGame>(&json) {
+        Ok(game) if !game.exe.trim().is_empty() => Some(game),
+        Ok(_) => None,
+        Err(e) => {
+            log::warn!("[kage::macos] failed to decode foreground app: {e}");
+            None
+        }
+    }
+}
+
+pub fn read_power_state() -> Result<PowerState, String> {
+    let mut on_battery = false;
+    let mut battery_percent = 100u8;
+    let mut available_ram_bytes = 0u64;
+    let mut total_ram_bytes = 0u64;
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+
+    let ok = unsafe {
+        kage_mac_power_state(
+            &mut on_battery,
+            &mut battery_percent,
+            &mut available_ram_bytes,
+            &mut total_ram_bytes,
+            &mut err_ptr,
+        )
+    };
+    if !ok {
+        let msg = unsafe { take_owned_cstring(err_ptr) }
+            .unwrap_or_else(|| "failed to read macOS power and RAM telemetry".into());
+        return Err(msg);
+    }
+    if !err_ptr.is_null() {
+        unsafe { kage_mac_free_cstring(err_ptr) };
+    }
+    Ok(PowerState {
+        on_battery,
+        battery_percent: battery_percent.min(100),
+        available_ram_bytes,
+        total_ram_bytes,
+    })
+}
+
+pub fn has_screen_capture_permission() -> bool {
+    unsafe { kage_mac_has_screen_capture_permission() }
+}
+
+pub fn permissions_status() -> (&'static str, &'static str) {
+    let mut screen = 0u8;
+    let mut mic = 0u8;
+    unsafe { kage_mac_permissions_status(&mut screen, &mut mic) };
+    (permission_code_to_str(screen), permission_code_to_str(mic))
+}
+
+pub fn request_screen_permission() -> bool {
+    unsafe { kage_mac_request_screen_permission() }
+}
+
+pub fn request_microphone_permission() -> bool {
+    unsafe { kage_mac_request_microphone_permission() }
+}
+
+pub fn open_privacy_settings(screen: bool) -> Result<(), String> {
+    let kind = if screen { 0u8 } else { 1u8 };
+    let mut err_ptr: *mut c_char = std::ptr::null_mut();
+    let ok = unsafe { kage_mac_open_privacy_settings(kind, &mut err_ptr) };
+    if !ok {
+        let msg = unsafe { take_owned_cstring(err_ptr) }
+            .unwrap_or_else(|| "could not open macOS System Settings".into());
+        return Err(msg);
     }
     if !err_ptr.is_null() {
         unsafe { kage_mac_free_cstring(err_ptr) };
