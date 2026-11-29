@@ -3968,6 +3968,7 @@ mod sim {
         18 * 1024 * 1024
     }
 
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     pub(super) fn boost_thread(_performance_mode: bool) {}
 
     pub(super) fn mux(
@@ -4053,6 +4054,7 @@ mod sim {
         Ok((dur, size_bytes, wrote_audio))
     }
 
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     pub(super) fn capture_loop(
         shared: Arc<SharedState>,
         cfg: RecorderConfig,
@@ -4159,11 +4161,332 @@ mod sim {
     }
 }
 
+// macOS ScreenCaptureKit + VideoToolbox implementation
+
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+pub(crate) mod mac {
+    use super::*;
+    use crate::media::macos_ffi::{MacVideoCallbacks, MacVideoConfig, MacVideoHandle};
+
+    // Temporary Task 4->Task 6 bridge: AVFoundation mux and direct writer land in Task 6.
+    pub(super) use super::sim::{mux, run_direct_writer};
+
+    pub(super) fn boost_thread(performance_mode: bool) {
+        let qos = if performance_mode {
+            libc::qos_class_t::QOS_CLASS_DEFAULT
+        } else {
+            libc::qos_class_t::QOS_CLASS_USER_INITIATED
+        };
+        unsafe {
+            let _ = libc::pthread_set_qos_class_self_np(qos, 0);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_encode_synthetic_nv12(
+        codec: Codec,
+        width: u32,
+        height: u32,
+        bitrate_kbps: u32,
+        fps: u32,
+        force_key: bool,
+    ) -> RResult<(Vec<u8>, Vec<u8>, bool)> {
+        let codec_id = match codec {
+            Codec::H264 => 0,
+            Codec::Hevc => 1,
+        };
+        crate::media::macos_ffi::vt_test_encode_nv12(
+            codec_id,
+            width,
+            height,
+            bitrate_kbps,
+            fps,
+            force_key,
+        )
+        .map_err(RecorderError::Other)
+    }
+
+    fn is_permanent_capture_error(msg: &str) -> bool {
+        let lower = msg.to_ascii_lowercase();
+        lower.contains("does not exist")
+            || lower.contains("permission")
+            || lower.contains("denied")
+            || lower.contains("declined")
+    }
+
+    struct MacVideoSink {
+        shared: Arc<SharedState>,
+        fmt: Arc<Mutex<Option<VideoFormatHeader>>>,
+        clock: Arc<super::QpcClock>,
+        adapter_name: String,
+        codec_name: String,
+        generation: u32,
+        fps_frames: Arc<AtomicU32>,
+        last_pts_hns: Mutex<i64>,
+        runtime_error: Mutex<Option<(String, bool)>>,
+    }
+
+    impl MacVideoSink {
+        fn try_send_direct(&self, tx: &SyncSender<EncodedPacket>, pkt: EncodedPacket) {
+            match tx.try_send(pkt) {
+                Ok(()) => {}
+                Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                    self.shared.dropped_frames.fetch_add(1, Ordering::Relaxed);
+                    self.shared.force_key_record.store(true, Ordering::Release);
+                }
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                    *self.shared.direct_tx.lock() = None;
+                }
+            }
+        }
+    }
+
+    impl MacVideoCallbacks for MacVideoSink {
+        fn on_header(&self, header: VideoFormatHeader, hardware: bool) {
+            let friendly = if hardware {
+                format!("Apple VideoToolbox ({}, hardware)", self.codec_name)
+            } else {
+                format!("Apple VideoToolbox ({}, software)", self.codec_name)
+            };
+            *self.shared.encoder.write() = EncoderInfo {
+                vendor: EncoderVendor::AppleVideoToolbox,
+                friendly_name: friendly,
+                codec: self.codec_name.clone(),
+                hardware,
+                adapter_name: self.adapter_name.clone(),
+                dedicated_vram_mb: 0,
+            };
+            *self.shared.dimensions.write() = (header.width, header.height);
+            *self.fmt.lock() = Some(header);
+            *self.shared.last_error.write() = None;
+            self.shared.set_state(EngineState::Buffering);
+        }
+
+        fn on_packet(
+            &self,
+            data: &[u8],
+            raw_pts_hns: i64,
+            duration_hns: i64,
+            keyframe: bool,
+            encode_ns: u64,
+        ) {
+            if data.is_empty() || self.shared.privacy_gate.load(Ordering::Acquire) {
+                return;
+            }
+            let pts_hns = {
+                let mut last = self.last_pts_hns.lock();
+                let mapped = self.clock.to_hns(raw_pts_hns).max(0);
+                let monotonic = if *last >= 0 && mapped <= *last {
+                    *last + 1
+                } else {
+                    mapped
+                };
+                *last = monotonic;
+                monotonic
+            };
+            let pkt = EncodedPacket {
+                track: TrackKind::Video,
+                data: Arc::from(data),
+                pts_hns,
+                duration_hns: duration_hns.max(1),
+                keyframe,
+                generation: self.generation,
+            };
+
+            let use_ring = self.shared.ring_enabled.load(Ordering::Acquire);
+            let direct_sender = self.shared.direct_tx.lock().clone();
+            if use_ring {
+                if let Some(tx) = direct_sender.as_ref() {
+                    self.try_send_direct(tx, pkt.clone());
+                }
+                self.shared.ring.lock().push(pkt);
+            } else if let Some(tx) = direct_sender.as_ref() {
+                self.try_send_direct(tx, pkt);
+            }
+            self.shared.frames_encoded.fetch_add(1, Ordering::Relaxed);
+            self.shared
+                .encode_ns_total
+                .fetch_add(encode_ns, Ordering::Relaxed);
+            self.fps_frames.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn on_error(&self, message: &str, fatal: bool) {
+            if fatal {
+                *self.runtime_error.lock() = Some((message.to_string(), true));
+            } else {
+                log::warn!("[kage::macos] {message}");
+                self.shared.dropped_frames.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub(super) fn capture_loop(
+        shared: Arc<SharedState>,
+        mut cfg: RecorderConfig,
+        fmt: Arc<Mutex<Option<VideoFormatHeader>>>,
+        clock: Arc<super::QpcClock>,
+    ) {
+        let mut backoff_ms = 40u64;
+        let mut startup_failures = 0u32;
+
+        'outer: while !shared.stop_requested.load(Ordering::Acquire) {
+            let monitors = crate::media::macos_ffi::enumerate_monitors();
+            let Some(mon) = monitors.get(cfg.monitor_index as usize).cloned() else {
+                let err = RecorderError::NoSuchMonitor(cfg.monitor_index).to_string();
+                shared.fail(err);
+                break 'outer;
+            };
+
+            let integrated_gpu = is_integrated_gpu(&mon.adapter, 0);
+            *shared.integrated_gpu.write() = integrated_gpu;
+            if integrated_gpu && cfg.performance_mode {
+                cfg.target_fps = cfg.target_fps.min(30);
+                cfg.max_height = if cfg.max_height == 0 {
+                    720
+                } else {
+                    cfg.max_height.min(720)
+                };
+                cfg.bitrate_kbps = cfg.bitrate_kbps.min(6_000);
+            }
+            *shared.effective_target_fps.write() = cfg.target_fps;
+            *shared.effective_bitrate_kbps.write() = cfg.bitrate_kbps;
+
+            let (dst_w, dst_h) = compute_canvas_dimensions(
+                mon.width,
+                mon.height,
+                cfg.width,
+                cfg.height,
+                cfg.max_height,
+            );
+            *shared.dimensions.write() = (dst_w, dst_h);
+
+            let generation = shared.generation.load(Ordering::Acquire);
+            let fps_frames = Arc::new(AtomicU32::new(0));
+            let sink = Arc::new(MacVideoSink {
+                shared: Arc::clone(&shared),
+                fmt: Arc::clone(&fmt),
+                clock: Arc::clone(&clock),
+                adapter_name: mon.adapter.clone(),
+                codec_name: cfg.codec.as_str().to_string(),
+                generation,
+                fps_frames: Arc::clone(&fps_frames),
+                last_pts_hns: Mutex::new(-1),
+                runtime_error: Mutex::new(None),
+            });
+
+            let video_cfg = MacVideoConfig {
+                monitor_index: cfg.monitor_index,
+                width: dst_w,
+                height: dst_h,
+                max_height: cfg.max_height,
+                target_fps: cfg.target_fps.max(1),
+                bitrate_kbps: cfg.bitrate_kbps.max(100),
+                codec: match cfg.codec {
+                    Codec::H264 => 0,
+                    Codec::Hevc => 1,
+                },
+                performance_mode: cfg.performance_mode,
+                captures_audio: false,
+            };
+
+            let handle = match MacVideoHandle::start(&video_cfg, sink.clone()) {
+                Ok(h) => h,
+                Err(msg) => {
+                    startup_failures += 1;
+                    if is_permanent_capture_error(&msg) || startup_failures >= 5 {
+                        shared.fail(msg);
+                        break 'outer;
+                    }
+                    log::warn!(
+                        "[kage::macos] transient capture init failure ({startup_failures}): {msg}"
+                    );
+                    shared.set_state(EngineState::Recovering);
+                    std::thread::sleep(Duration::from_millis(backoff_ms));
+                    backoff_ms = (backoff_ms * 2).min(2_000);
+                    continue 'outer;
+                }
+            };
+
+            let mut prev_gated = shared.privacy_gate.load(Ordering::Acquire);
+            handle.set_privacy(prev_gated);
+            let mut fps_window = Instant::now();
+
+            while !shared.stop_requested.load(Ordering::Acquire) {
+                if shared.force_device_reset.swap(false, Ordering::AcqRel) {
+                    log::warn!("[kage::macos] simulated device reset requested via IPC");
+                    shared.device_resets.fetch_add(1, Ordering::Relaxed);
+                    shared.generation.fetch_add(1, Ordering::AcqRel);
+                    shared.set_state(EngineState::Recovering);
+                    drop(handle);
+                    std::thread::sleep(Duration::from_millis(40));
+                    continue 'outer;
+                }
+
+                if let Some((err_msg, fatal)) = sink.runtime_error.lock().take() {
+                    if fatal {
+                        startup_failures += 1;
+                        if is_permanent_capture_error(&err_msg) || startup_failures >= 5 {
+                            shared.fail(err_msg);
+                            drop(handle);
+                            break 'outer;
+                        }
+                        log::warn!("[kage::macos] stream error ({startup_failures}): {err_msg}");
+                        shared.device_resets.fetch_add(1, Ordering::Relaxed);
+                        shared.generation.fetch_add(1, Ordering::AcqRel);
+                        shared.set_state(EngineState::Recovering);
+                        drop(handle);
+                        std::thread::sleep(Duration::from_millis(backoff_ms));
+                        backoff_ms = (backoff_ms * 2).min(2_000);
+                        continue 'outer;
+                    }
+                }
+
+                if fmt.lock().is_some() {
+                    startup_failures = 0;
+                    backoff_ms = 40;
+                }
+
+                let gated = shared.privacy_gate.load(Ordering::Acquire);
+                if gated != prev_gated {
+                    handle.set_privacy(gated);
+                    prev_gated = gated;
+                }
+
+                if !gated
+                    && shared.direct_tx.lock().is_some()
+                    && shared.force_key_record.swap(false, Ordering::AcqRel)
+                {
+                    handle.request_keyframe();
+                }
+
+                if fps_window.elapsed() >= Duration::from_millis(500) {
+                    let count = fps_frames.swap(0, Ordering::Relaxed);
+                    *shared.capture_fps.write() =
+                        count as f32 / fps_window.elapsed().as_secs_f32().max(0.001);
+                    fps_window = Instant::now();
+                }
+
+                std::thread::sleep(Duration::from_millis(15));
+            }
+
+            drop(handle);
+            break 'outer;
+        }
+
+        if !matches!(*shared.state.read(), EngineState::Error) {
+            shared.set_state(EngineState::Idle);
+        }
+        shared.running.store(false, Ordering::Release);
+    }
+}
+
 // Platform dispatch
 
 #[cfg(all(windows, not(feature = "headless-sim")))]
 use win as platform;
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+use mac as platform;
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 use sim as platform;
 
 fn capture_thread_main(
@@ -4563,7 +4886,7 @@ mod ring_buffer_tests {
         assert!(ring.bytes() >= expected / 2);
     }
 
-    #[cfg(any(not(windows), feature = "headless-sim"))]
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     #[test]
     fn direct_recording_from_idle_writes_mp4_with_zero_ring_and_returns_to_idle() {
         let dir = std::env::temp_dir().join(format!("kage-rec-idle-{}", std::process::id()));
@@ -4593,7 +4916,7 @@ mod ring_buffer_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(any(not(windows), feature = "headless-sim"))]
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     #[test]
     fn direct_recording_while_armed_keeps_replay_buffer_running() {
         let dir = std::env::temp_dir().join(format!("kage-rec-armed-{}", std::process::id()));
@@ -4777,6 +5100,121 @@ mod macos_foundation_tests {
             mapped >= t1 && mapped - t1 < 5 * HNS_PER_SECOND,
             "QpcClock::to_hns must anchor raw uptime to clock origin (mapped={mapped}, t1={t1})"
         );
+    }
+}
+
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+mod macos_video_tests {
+    use super::*;
+
+    fn split_annex_b_nalus(bytes: &[u8]) -> Vec<&[u8]> {
+        let mut nalus = Vec::new();
+        let mut i = 0usize;
+        let mut start: Option<usize> = None;
+        while i + 4 <= bytes.len() {
+            if bytes[i..i + 4] == [0x00, 0x00, 0x00, 0x01] {
+                if let Some(s) = start {
+                    nalus.push(&bytes[s..i]);
+                }
+                i += 4;
+                start = Some(i);
+            } else {
+                i += 1;
+            }
+        }
+        if let Some(s) = start {
+            if s < bytes.len() {
+                nalus.push(&bytes[s..]);
+            }
+        }
+        nalus
+    }
+
+    fn verify_avcc_length_prefixed_packet(pkt: &[u8]) -> usize {
+        let mut offset = 0usize;
+        let mut nalu_count = 0usize;
+        while offset < pkt.len() {
+            assert!(
+                offset + 4 <= pkt.len(),
+                "truncated 4-byte NALU length header at offset {offset} of {}",
+                pkt.len()
+            );
+            let nalu_len =
+                u32::from_be_bytes([pkt[offset], pkt[offset + 1], pkt[offset + 2], pkt[offset + 3]])
+                    as usize;
+            offset += 4;
+            assert!(nalu_len > 0, "AVCC/HVCC NALU length must be non-zero");
+            assert!(
+                offset + nalu_len <= pkt.len(),
+                "NALU length {nalu_len} overruns packet len {}",
+                pkt.len()
+            );
+            offset += nalu_len;
+            nalu_count += 1;
+        }
+        assert_eq!(offset, pkt.len());
+        nalu_count
+    }
+
+    #[test]
+    fn videotoolbox_encodes_synthetic_nv12_and_emits_sequence_header() {
+        for codec in [Codec::H264, Codec::Hevc] {
+            let (header, pkt, is_key) =
+                super::mac::test_encode_synthetic_nv12(codec, 640, 360, 4_000, 60, true)
+                    .expect("VideoToolbox encode should succeed");
+            assert!(!header.is_empty(), "SPS/PPS/VPS header must be populated");
+            assert!(!pkt.is_empty());
+            assert!(is_key, "force_keyframe must yield an IDR packet");
+
+            assert!(
+                header.starts_with(&[0x00, 0x00, 0x00, 0x01]),
+                "sequence_header must use Annex-B 4-byte start codes"
+            );
+            let param_sets = split_annex_b_nalus(&header);
+            match codec {
+                Codec::H264 => {
+                    assert_eq!(param_sets.len(), 2, "H.264 expects SPS + PPS");
+                    assert_eq!(param_sets[0][0] & 0x1F, 7, "first H.264 param set must be SPS");
+                    assert_eq!(param_sets[1][0] & 0x1F, 8, "second H.264 param set must be PPS");
+                }
+                Codec::Hevc => {
+                    assert_eq!(param_sets.len(), 3, "HEVC expects VPS + SPS + PPS");
+                    assert_eq!((param_sets[0][0] >> 1) & 0x3F, 32, "first HEVC param set must be VPS");
+                    assert_eq!((param_sets[1][0] >> 1) & 0x3F, 33, "second HEVC param set must be SPS");
+                    assert_eq!((param_sets[2][0] >> 1) & 0x3F, 34, "third HEVC param set must be PPS");
+                }
+            }
+
+            let nalu_count = verify_avcc_length_prefixed_packet(&pkt);
+            assert!(nalu_count >= 1, "encoded packet must contain at least one length-prefixed NALU");
+        }
+    }
+
+    #[test]
+    fn macos_invalid_codec_and_missing_monitor_fail_cleanly() {
+        let err = crate::media::macos_ffi::vt_test_encode_nv12(99, 640, 360, 4_000, 60, true)
+            .expect_err("unsupported codec must fail");
+        assert!(err.contains("unsupported codec"), "unexpected error: {err}");
+
+        let dir = std::env::temp_dir().join(format!("kage-mac-bad-mon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = CaptureEngine::new();
+        let cfg = RecorderConfig {
+            output_dir: dir.clone(),
+            monitor_index: 9_999,
+            capture_system_audio: false,
+            capture_microphone: false,
+            ..Default::default()
+        };
+        let err = engine
+            .start(cfg)
+            .expect_err("nonexistent monitor index must return error");
+        assert!(
+            err.to_string().contains("9999"),
+            "expected missing monitor error, got: {err}"
+        );
+        assert!(!engine.is_running());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
