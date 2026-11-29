@@ -2074,6 +2074,7 @@ dependencies = [
  "chrono",
  "env_logger",
  "image",
+ "libc",
  "log",
  "parking_lot",
  "serde",

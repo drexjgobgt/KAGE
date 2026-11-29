@@ -323,12 +323,41 @@ impl QpcClock {
     }
 }
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+pub struct QpcClock {
+    pub origin_hns: i64,
+}
+
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+impl Default for QpcClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+impl QpcClock {
+    pub fn new() -> Self {
+        Self {
+            origin_hns: super::macos_ffi::uptime_hns(),
+        }
+    }
+
+    pub fn to_hns(&self, uptime_hns: i64) -> i64 {
+        uptime_hns - self.origin_hns
+    }
+
+    pub fn now_hns(&self) -> i64 {
+        self.to_hns(super::macos_ffi::uptime_hns())
+    }
+}
+
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 pub struct QpcClock {
     start: std::time::Instant,
 }
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 impl QpcClock {
     pub fn new() -> Self {
         Self {
@@ -345,7 +374,7 @@ impl QpcClock {
     }
 }
 
-#[cfg(any(not(windows), feature = "headless-sim"))]
+#[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
 impl Default for QpcClock {
     fn default() -> Self {
         Self::new()
@@ -780,7 +809,14 @@ pub fn default_output_dir() -> PathBuf {
 
 /// Returns free disk space (bytes) available to the calling user at `path`.
 pub fn free_disk_bytes(path: &Path) -> Option<u64> {
-    platform::free_disk_bytes(path)
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        super::macos_ffi::free_disk_bytes(path)
+    }
+    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
+    {
+        platform::free_disk_bytes(path)
+    }
 }
 
 // Direct streaming MP4 session (Alt + R)
@@ -3922,10 +3958,12 @@ mod win {
 mod sim {
     use super::*;
 
+    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
     pub(super) fn free_disk_bytes(_path: &Path) -> Option<u64> {
         Some(64 * 1024 * 1024 * 1024)
     }
 
+    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
     pub(super) fn rss_bytes() -> u64 {
         18 * 1024 * 1024
     }
@@ -4148,7 +4186,14 @@ fn mux_packets_to_mp4(
 }
 
 pub fn process_rss_bytes() -> u64 {
-    platform::rss_bytes()
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        super::macos_ffi::process_rss_bytes()
+    }
+    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
+    {
+        platform::rss_bytes()
+    }
 }
 
 fn set_thread_priority(performance_mode: bool) {
@@ -4243,7 +4288,12 @@ pub fn enumerate_monitors() -> Vec<MonitorInfo> {
         out
     }
 
-    #[cfg(any(not(windows), feature = "headless-sim"))]
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        super::macos_ffi::enumerate_monitors()
+    }
+
+    #[cfg(any(not(any(windows, target_os = "macos")), feature = "headless-sim"))]
     {
         vec![MonitorInfo {
             index: 0,
@@ -4677,6 +4727,56 @@ mod macos_foundation_tests {
         let home = std::env::var("HOME").expect("HOME set on macOS");
         let expected = PathBuf::from(home).join("Movies").join("KAGE");
         assert_eq!(default_output_dir(), expected);
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    #[test]
+    fn macos_host_metrics_and_qpc_clock_use_swift_bridge() {
+        let monitors = enumerate_monitors();
+        let ffi_monitors = crate::media::macos_ffi::enumerate_monitors();
+        assert!(!monitors.is_empty());
+        assert_eq!(monitors.len(), ffi_monitors.len());
+        assert_eq!(monitors[0].width, ffi_monitors[0].width);
+        assert_eq!(monitors[0].height, ffi_monitors[0].height);
+        assert_eq!(monitors[0].adapter, ffi_monitors[0].adapter);
+        assert!(!monitors[0].name.contains("(virtual)"));
+
+        let nested = std::env::temp_dir()
+            .join("kage-nonexistent-disk-probe")
+            .join("nested");
+        let rec_free = free_disk_bytes(&nested).expect("free disk bytes should resolve");
+        let ffi_free =
+            crate::media::macos_ffi::free_disk_bytes(&nested).expect("ffi free disk bytes");
+        assert!(rec_free > 0);
+        assert!(
+            rec_free.abs_diff(ffi_free) < 64 * 1024 * 1024,
+            "recorder free_disk_bytes ({rec_free}) should match macos_ffi ({ffi_free})"
+        );
+
+        let rec_rss = process_rss_bytes();
+        let ffi_rss = crate::media::macos_ffi::process_rss_bytes();
+        assert!(rec_rss > 0);
+        assert!(
+            rec_rss.abs_diff(ffi_rss) < 8 * 1024 * 1024,
+            "recorder process_rss_bytes ({rec_rss}) should match macos_ffi ({ffi_rss})"
+        );
+
+        let clock = QpcClock::new();
+        let t0 = clock.now_hns();
+        std::thread::sleep(Duration::from_millis(20));
+        let t1 = clock.now_hns();
+        assert!(t1 > t0, "QpcClock should advance monotonically");
+        assert!(
+            t1 - t0 >= 100_000,
+            "20ms sleep should advance at least 10ms in HNS, got {}",
+            t1 - t0
+        );
+        let raw_uptime = crate::media::macos_ffi::uptime_hns();
+        let mapped = clock.to_hns(raw_uptime);
+        assert!(
+            mapped >= t1 && mapped - t1 < 5 * HNS_PER_SECOND,
+            "QpcClock::to_hns must anchor raw uptime to clock origin (mapped={mapped}, t1={t1})"
+        );
     }
 }
 

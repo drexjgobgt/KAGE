@@ -83,6 +83,9 @@ features = [
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.58.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [features]
 # Allows `cargo run --features headless-sim` on non-Windows dev machines: the
 # capture engine falls back to a deterministic synthetic pipeline so the whole

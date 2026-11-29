@@ -2,6 +2,8 @@
 
 pub mod audio;
 pub mod library;
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+pub mod macos_ffi;
 pub mod recorder;
 
 pub use library::{ClipMetadata, TrimResult};
