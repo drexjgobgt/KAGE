@@ -24,7 +24,7 @@ jobs:
           - platform: windows-latest
             args: ""
             upload_plain_binary: true
-          - platform: macos-14
+          - platform: macos-latest
             args: "--bundles app,dmg"
             upload_plain_binary: false
     runs-on: ${{ matrix.platform }}
