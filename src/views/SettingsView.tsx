@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { kage } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
 import type {
@@ -100,8 +100,11 @@ export function SettingsView({
   const [audioSessions, setAudioSessions] = useState<AudioSessionApp[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [customAppExe, setCustomAppExe] = useState("");
+  const sessionsInFlightRef = useRef(false);
 
   const refreshAudioSessions = useCallback(async () => {
+    if (sessionsInFlightRef.current) return;
+    sessionsInFlightRef.current = true;
     setLoadingSessions(true);
     try {
       const list = await kage.getAudioSessions();
@@ -109,17 +112,64 @@ export function SettingsView({
     } catch {
       /* ignore */
     } finally {
+      sessionsInFlightRef.current = false;
       setLoadingSessions(false);
     }
   }, []);
 
   useEffect(() => {
     if (!settings.audioAppIsolation) return;
-    void refreshAudioSessions();
-    const id = window.setInterval(() => {
+    let timer: number | null = null;
+
+    const stopPolling = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (document.hidden) return;
       void refreshAudioSessions();
-    }, 3000);
-    return () => window.clearInterval(id);
+      if (timer === null) {
+        timer = window.setInterval(() => {
+          if (document.hidden) {
+            stopPolling();
+            return;
+          }
+          void refreshAudioSessions();
+        }, 3000);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        startPolling();
+      }
+    };
+
+    startPolling();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", startPolling);
+    let disposed = false;
+    let unlistenHidden: (() => void) | null = null;
+    void kage.onDeckHidden(stopPolling).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenHidden = fn;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      stopPolling();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", startPolling);
+      unlistenHidden?.();
+    };
   }, [settings.audioAppIsolation, refreshAudioSessions]);
 
   const normalizedTargets = settings.audioAppTargets.map((t) => t.toLowerCase());
