@@ -96,16 +96,21 @@ public func kage_mac_free_disk_bytes(_ pathUtf8: UnsafePointer<CChar>?) -> Int64
 
 @_cdecl("kage_mac_process_rss_bytes")
 public func kage_mac_process_rss_bytes() -> UInt64 {
-    var info = rusage_info_v2()
-    let rc = withUnsafeMutablePointer(to: &info) { ptr in
-        ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rusagePtr in
-            proc_pid_rusage(getpid(), RUSAGE_INFO_V2, rusagePtr)
-        }
+    let byteCount = MemoryLayout<rusage_info_v2>.stride
+    let raw = UnsafeMutableRawPointer.allocate(
+        byteCount: byteCount,
+        alignment: MemoryLayout<rusage_info_v2>.alignment
+    )
+    defer { raw.deallocate() }
+    memset(raw, 0, byteCount)
+
+    let rusagePtr = raw.bindMemory(to: rusage_info_t?.self, capacity: 1)
+    guard proc_pid_rusage(getpid(), RUSAGE_INFO_V2, rusagePtr) == 0 else {
+        return 0
     }
-    if rc == 0 {
-        return info.ri_resident_size > 0 ? info.ri_resident_size : info.ri_phys_footprint
-    }
-    return 0
+
+    let info = raw.bindMemory(to: rusage_info_v2.self, capacity: 1).pointee
+    return info.ri_resident_size > 0 ? info.ri_resident_size : info.ri_phys_footprint
 }
 
 @_cdecl("kage_mac_enumerate_monitors_json")
