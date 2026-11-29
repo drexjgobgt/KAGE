@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, kage } from "../lib/bridge";
 import { clamp, formatBytes, formatDuration, formatTimecode, parseTimecode } from "../lib/format";
+import { isMacPlatform } from "../lib/platform";
 import { deleteCachedThumbnail } from "../lib/thumbCache";
 import type { ClipMetadata } from "../lib/types";
 import {
@@ -51,6 +52,7 @@ export function ClipTrimmerModal({
   onUpdateTags,
   onToast,
 }: Props) {
+  const mac = isMacPlatform();
   const native = kage.isTauri();
   const isExternal = Boolean(clip.external);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -911,7 +913,7 @@ export function ClipTrimmerModal({
                       className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#12100E] px-2.5 py-1.5 text-xs text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4]"
                     >
                       <IconFolder className="h-3.5 w-3.5" />
-                      <span>Explorer</span>
+                      <span>{mac ? "Finder" : "Explorer"}</span>
                     </button>
 
                     <button

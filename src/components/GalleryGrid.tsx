@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useState } from "react";
 import { kage } from "../lib/bridge";
 import type { ClipMetadata } from "../lib/types";
 import { formatBytes, formatDuration, formatRelativeTime } from "../lib/format";
+import { formatHotkeyLabel, isMacPlatform } from "../lib/platform";
 import { cacheThumbnail, getCachedThumbnail } from "../lib/thumbCache";
 import { cn } from "../utils/cn";
 import { gapFor, useVirtualGrid } from "../hooks/useVirtualGrid";
@@ -94,6 +95,7 @@ const ClipCard = memo(function ClipCard({
   onDelete: (c: ClipMetadata) => void;
   onToggleFavorite: (c: ClipMetadata) => void;
 }) {
+  const mac = isMacPlatform();
   const [thumb, setThumb] = useState(clip.thumbnail);
 
   useEffect(() => {
@@ -334,7 +336,7 @@ const ClipCard = memo(function ClipCard({
         </CardIconButton>
 
         <CardIconButton
-          title="Reveal in Explorer"
+          title={mac ? "Reveal in Finder" : "Reveal in Explorer"}
           onClick={(e) => {
             e.stopPropagation();
             onReveal(clip);
@@ -376,6 +378,7 @@ const GalleryGrid = memo(function GalleryGrid({
   onDelete,
   onToggleFavorite,
 }: Props) {
+  const mac = isMacPlatform();
   const gap = gapFor(!!compact);
   const { cols, rowPitch, totalHeight, startRow, endRow, containerRef, rowRef } =
     useVirtualGrid({ itemCount: clips.length, compact: !!compact });
@@ -436,11 +439,11 @@ const GalleryGrid = memo(function GalleryGrid({
             <p className="max-w-md text-xs leading-relaxed text-[#B5AA9F]">
               Press{" "}
               <kbd className="rounded border border-[#6E655E] bg-[#1A1715] px-1.5 py-0.5 font-mono text-[11px] text-[#E6C29F]">
-                {hotkeySave}
+                {formatHotkeyLabel(hotkeySave, mac)}
               </kbd>{" "}
               to flush an instant replay, or press{" "}
               <kbd className="rounded border border-[#C92A32]/70 bg-[#1A1212] px-1.5 py-0.5 font-mono text-[11px] text-[#FF6B6F]">
-                {hotkeyRecord}
+                {formatHotkeyLabel(hotkeyRecord, mac)}
               </kbd>{" "}
               to record directly to MP4.
             </p>

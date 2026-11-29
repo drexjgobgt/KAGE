@@ -292,6 +292,12 @@ pub fn trim_working_set() {
     }
 }
 
+fn tray_tooltip_text(save_k: &str, rec_k: &str) -> String {
+    let save_disp = hotkeys::format_hotkey_display(save_k);
+    let rec_disp = hotkeys::format_hotkey_display(rec_k);
+    format!("KAGE Studio ({save_disp} replay, {rec_disp} record)")
+}
+
 pub fn refresh_tray_labels(app: &tauri::AppHandle) {
     if let Some(tray) = app.tray_by_id("kage-tray") {
         let (save_k, rec_k, tog_k) = app
@@ -305,9 +311,7 @@ pub fn refresh_tray_labels(app: &tauri::AppHandle) {
                 )
             })
             .unwrap_or_else(|| ("Alt+C".into(), "Alt+R".into(), "Alt+Shift+C".into()));
-        let _ = tray.set_tooltip(Some(&format!(
-            "KAGE Studio ({save_k} replay, {rec_k} record)"
-        )));
+        let _ = tray.set_tooltip(Some(&tray_tooltip_text(&save_k, &rec_k)));
         if let Ok(menu) = build_tray_menu(app, &save_k, &rec_k, &tog_k) {
             let _ = tray.set_menu(Some(menu));
         }
@@ -320,19 +324,22 @@ fn build_tray_menu(
     rec_k: &str,
     tog_k: &str,
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    let save = MenuItem::with_id(app, "save", format!("Save Replay\t{save_k}"), true, None::<&str>)?;
+    let save_disp = hotkeys::format_hotkey_display(save_k);
+    let rec_disp = hotkeys::format_hotkey_display(rec_k);
+    let tog_disp = hotkeys::format_hotkey_display(tog_k);
+    let save = MenuItem::with_id(app, "save", format!("Save Replay\t{save_disp}"), true, None::<&str>)?;
     let last30 = MenuItem::with_id(app, "save30", "Save Last 30s", true, None::<&str>)?;
     let record = MenuItem::with_id(
         app,
         "record",
-        format!("Start / Stop Recording\t{rec_k}"),
+        format!("Start / Stop Recording\t{rec_disp}"),
         true,
         None::<&str>,
     )?;
     let toggle = MenuItem::with_id(
         app,
         "toggle",
-        format!("Arm / Disarm Buffer\t{tog_k}"),
+        format!("Arm / Disarm Buffer\t{tog_disp}"),
         true,
         None::<&str>,
     )?;
@@ -367,7 +374,7 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id("kage-tray")
         .menu(&menu)
-        .tooltip(format!("KAGE Studio ({save_k} replay, {rec_k} record)"))
+        .tooltip(tray_tooltip_text(&save_k, &rec_k))
         .show_menu_on_left_click(tray_shows_menu_on_left_click())
         .on_menu_event(|app, event| match event.id.as_ref() {
             "save" => hotkeys::trigger_save(app.clone()),

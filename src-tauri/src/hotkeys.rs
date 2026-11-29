@@ -71,6 +71,33 @@ pub fn register_combo(app: &AppHandle, accelerator: &str) -> Result<(), String> 
         .map_err(|e| format!("could not register {accelerator}: {e}"))
 }
 
+/// Formats a stored shortcut accelerator string for display on the current OS
+/// (`Option` / `Cmd` on macOS, passthrough elsewhere).
+pub fn format_hotkey_display(accel: &str) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if accel.is_empty() {
+            return String::new();
+        }
+        accel
+            .split('+')
+            .map(|raw| {
+                let part = raw.trim();
+                match part.to_ascii_lowercase().as_str() {
+                    "alt" | "option" => "Option",
+                    "win" | "super" | "meta" | "cmd" | "command" => "Cmd",
+                    _ => part,
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("+")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        accel.to_string()
+    }
+}
+
 /// Checks if two accelerator strings resolve to the same OS shortcut.
 pub fn combos_equal(a: &str, b: &str) -> bool {
     match (parse(a), parse(b)) {
@@ -244,9 +271,10 @@ pub fn trigger_save(app: AppHandle) {
 
         let engine = Arc::clone(&state.engine);
         if !engine.is_running() || !engine.is_ring_enabled() {
+            let toggle_display = format_hotkey_display(&toggle_key);
             let _ = app.emit(
                 EVT_ERROR,
-                format!("Replay buffer is not armed. Press Arm Buffer (or {toggle_key}) first."),
+                format!("Replay buffer is not armed. Press Arm Buffer (or {toggle_display}) first."),
             );
             return;
         }
@@ -388,11 +416,12 @@ pub fn trigger_record_toggle(app: AppHandle) {
                         .is_some_and(|g| crate::commands::is_privacy_gated_exe(&g.exe));
                     if !safe_to_raise {
                         use tauri_plugin_notification::NotificationExt;
+                        let record_display = format_hotkey_display(&record_key);
                         let _ = app
                             .notification()
                             .builder()
                             .title("KAGE Recording Started")
-                            .body(format!("Press {record_key} again to stop and save MP4."))
+                            .body(format!("Press {record_display} again to stop and save MP4."))
                             .show();
                     }
                 }
@@ -446,7 +475,7 @@ pub fn trigger_toggle(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{combos_equal, validate};
+    use super::{combos_equal, format_hotkey_display, validate};
 
     #[test]
     fn validates_modifiers_and_alt_r() {
@@ -468,5 +497,27 @@ mod tests {
         assert!(combos_equal("Alt+R", "alt+r"));
         assert!(!combos_equal("Alt+R", "Alt+C"));
         assert!(!combos_equal("Alt+C", "Alt+Shift+C"));
+    }
+
+    #[test]
+    fn formats_hotkey_display_for_current_os() {
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(format_hotkey_display("Alt+C"), "Option+C");
+            assert_eq!(format_hotkey_display("Alt+Shift+C"), "Option+Shift+C");
+            assert_eq!(format_hotkey_display("Option+R"), "Option+R");
+            assert_eq!(format_hotkey_display("Win+Shift+S"), "Cmd+Shift+S");
+            assert_eq!(format_hotkey_display("Super+R"), "Cmd+R");
+            assert_eq!(format_hotkey_display("Meta+1"), "Cmd+1");
+            assert_eq!(format_hotkey_display("Command+C"), "Cmd+C");
+            assert_eq!(format_hotkey_display("Cmd+R"), "Cmd+R");
+            assert_eq!(format_hotkey_display(""), "");
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(format_hotkey_display("Alt+C"), "Alt+C");
+            assert_eq!(format_hotkey_display("Alt+Shift+C"), "Alt+Shift+C");
+            assert_eq!(format_hotkey_display("Win+Shift+S"), "Win+Shift+S");
+        }
     }
 }

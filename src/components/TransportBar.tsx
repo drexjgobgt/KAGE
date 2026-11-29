@@ -1,4 +1,5 @@
 import { formatBytes, formatDuration } from "../lib/format";
+import { formatHotkeyLabel, isMacPlatform } from "../lib/platform";
 import type { AppSettings, EngineStats } from "../lib/types";
 import { IconRecordDot, IconSave, IconStopSquare } from "./Icons";
 
@@ -19,6 +20,7 @@ export function TransportBar({
   onToggleRecord,
   onToggleBuffer,
 }: TransportBarProps) {
+  const mac = isMacPlatform();
   const armed =
     (stats.state === "buffering" || stats.state === "flushing") &&
     stats.ring_enabled;
@@ -80,7 +82,7 @@ export function TransportBar({
           <IconSave className="h-3.5 w-3.5" />
           <span>Save Replay</span>
           <kbd className="rounded bg-[#0A0908]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
-            {settings.hotkeySave}
+            {formatHotkeyLabel(settings.hotkeySave, mac)}
           </kbd>
         </button>
 
@@ -101,7 +103,7 @@ export function TransportBar({
               recording ? "bg-black/25 text-white" : "bg-[#12100E] text-[#F3ECE4] border border-[#282320]"
             }`}
           >
-            {settings.hotkeyRecord}
+            {formatHotkeyLabel(settings.hotkeyRecord, mac)}
           </kbd>
         </button>
 
@@ -113,7 +115,7 @@ export function TransportBar({
         >
           {armed ? "Disarm" : "Arm"}
           <kbd className="ml-2 hidden lg:inline rounded border border-[#282320] bg-[#0D0B0A] px-1.5 py-0.5 font-mono text-[10px] text-[#B5AA9F]">
-            {settings.hotkeyToggle}
+            {formatHotkeyLabel(settings.hotkeyToggle, mac)}
           </kbd>
         </button>
       </div>

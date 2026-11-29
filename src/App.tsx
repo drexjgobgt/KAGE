@@ -13,7 +13,7 @@ import {
   type GalleryState,
 } from "./lib/galleryState";
 import { decideEco, EcoHysteresis } from "./lib/powerPolicy";
-import { isMacPlatform } from "./lib/platform";
+import { formatHotkeyLabel, isMacPlatform } from "./lib/platform";
 import { PrivacyGateHysteresis, shouldGateForForeground } from "./lib/privacyGate";
 import { EMPTY_SELECTION, selectionReducer } from "./lib/selection";
 import { playSaveSound } from "./lib/sound";
@@ -376,7 +376,7 @@ export default function App() {
         }
       }),
     );
-    attach(kage.onHotkey((accel) => pushToast("info", `${accel} triggered`)));
+    attach(kage.onHotkey((accel) => pushToast("info", `${formatHotkeyLabel(accel, mac)} triggered`)));
     attach(
       kage.onDeckHidden(() => {
         clearThumbnailCache();
@@ -410,7 +410,7 @@ export default function App() {
       disposed = true;
       offs.forEach((off) => off());
     };
-  }, [handleOpenExternalPath, pushToast, refreshDiskFree, refreshMacPermissions]);
+  }, [handleOpenExternalPath, mac, pushToast, refreshDiskFree, refreshMacPermissions]);
 
   // Track hidden/minimized visibility for WebView idle cost and disk checks
   useEffect(() => {
@@ -488,7 +488,7 @@ export default function App() {
         pushToast(
           "info",
           "Direct recording started",
-          `Press ${settings.hotkeyRecord} or Stop Recording to finish MP4.`,
+          `Press ${formatHotkeyLabel(settings.hotkeyRecord, mac)} or Stop Recording to finish MP4.`,
         );
       }
     } catch (e) {
@@ -497,7 +497,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [stats.recording_active, settings.hotkeyRecord, pushToast, refreshMacPermissions]);
+  }, [mac, stats.recording_active, settings.hotkeyRecord, pushToast, refreshMacPermissions]);
 
   const handleRestartEngine = useCallback(() => {
     setBusy(true);
@@ -1068,8 +1068,8 @@ export default function App() {
               }
               onRefresh={() => void refreshClips()}
               onImportVideo={() => void handlePickVideoToTrim()}
-              hotkeySave={settings.hotkeySave}
-              hotkeyRecord={settings.hotkeyRecord}
+              hotkeySave={formatHotkeyLabel(settings.hotkeySave, mac)}
+              hotkeyRecord={formatHotkeyLabel(settings.hotkeyRecord, mac)}
             />
           )}
 
