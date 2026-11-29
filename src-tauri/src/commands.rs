@@ -247,6 +247,42 @@ pub fn sanitize_file_stem(raw: &str, fallback: &str) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn lexical_normalize_posix(raw: &str) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in Path::new(raw).components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+fn check_system_dir_guard(raw_or_path: &str, verb: &str) -> Result<(), String> {
+    let lower_win = raw_or_path.replace('/', "\\").to_ascii_lowercase();
+    if lower_win.starts_with("c:\\windows")
+        || lower_win.starts_with("c:\\program files")
+        || lower_win.starts_with("c:\\programdata")
+    {
+        return Err(format!("Cannot {verb} inside Windows system directories"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let normalized = lexical_normalize_posix(&raw_or_path.to_ascii_lowercase());
+        for sys in ["/system", "/usr", "/bin", "/sbin", "/library"] {
+            if normalized.starts_with(sys) {
+                return Err(format!("Cannot {verb} inside macOS system directories"));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_output_dir(raw: &str) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains("://") || trimmed.starts_with("\\\\") {
@@ -256,13 +292,7 @@ fn validate_output_dir(raw: &str) -> Result<PathBuf, String> {
     if !p.is_absolute() || p.parent().is_none() {
         return Err("Output folder cannot be a filesystem root".into());
     }
-    let lower = trimmed.replace('/', "\\").to_ascii_lowercase();
-    if lower.starts_with("c:\\windows")
-        || lower.starts_with("c:\\program files")
-        || lower.starts_with("c:\\programdata")
-    {
-        return Err("Cannot store clips inside Windows system directories".into());
-    }
+    check_system_dir_guard(trimmed, "store clips")?;
     Ok(p)
 }
 
@@ -333,23 +363,11 @@ fn validate_external_source_path(raw: &str) -> Result<PathBuf, String> {
     if !is_supported_video_ext(candidate) {
         return Err("Unsupported video format. Please select an MP4, M4V, or MOV file.".into());
     }
-    let clean_raw = trimmed.replace('/', "\\").to_ascii_lowercase();
-    if clean_raw.starts_with("c:\\windows")
-        || clean_raw.starts_with("c:\\program files")
-        || clean_raw.starts_with("c:\\programdata")
-    {
-        return Err("Cannot open videos inside Windows system directories".into());
-    }
+    check_system_dir_guard(trimmed, "open videos")?;
     let canon_target = std::fs::canonicalize(candidate)
         .map_err(|_| "Video file was not found".to_string())?;
     let clean = strip_verbatim_prefix(&canon_target);
-    let lower = clean.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    if lower.starts_with("c:\\windows")
-        || lower.starts_with("c:\\program files")
-        || lower.starts_with("c:\\programdata")
-    {
-        return Err("Cannot open videos inside Windows system directories".into());
-    }
+    check_system_dir_guard(&clean.to_string_lossy(), "open videos")?;
     if !clean.is_file() {
         return Err("Selected path is not a video file".into());
     }
@@ -1687,5 +1705,49 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&lib_dir);
         let _ = std::fs::remove_dir_all(&ext_dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn rejects_macos_system_directories() {
+        for bad in [
+            "/System",
+            "/System/Library",
+            "/usr",
+            "/usr/local/clips",
+            "/bin",
+            "/bin/clips",
+            "/sbin",
+            "/sbin/clips",
+            "/Library",
+            "/Library/Application Support/KAGE",
+            "/system/library",
+            "/library/clips",
+        ] {
+            assert!(
+                super::validate_output_dir(bad).is_err(),
+                "expected validate_output_dir to reject {bad}"
+            );
+        }
+
+        let home = std::env::var("HOME").expect("HOME set on macOS");
+        let user_lib = format!("{home}/Library/Application Support/KAGE/clips");
+        let user_movies = format!("{home}/Movies/KAGE");
+        assert!(super::validate_output_dir(&user_lib).is_ok());
+        assert!(super::validate_output_dir(&user_movies).is_ok());
+
+        for bad_video in [
+            "/System/Library/sample.mp4",
+            "/usr/local/sample.mp4",
+            "/bin/sample.mp4",
+            "/sbin/sample.mp4",
+            "/Library/sample.mp4",
+        ] {
+            let err = super::validate_external_source_path(bad_video).unwrap_err();
+            assert!(
+                err.contains("macOS system directories"),
+                "unexpected error for {bad_video}: {err}"
+            );
+        }
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>KAGE records your screen into a rolling replay buffer and direct MP4 clips locally on your Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>KAGE optionally captures your microphone audio alongside gameplay and screen recordings.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>KAGE captures system and per-application audio to include in your replay clips and recordings.</string>
+</dict>
+</plist>

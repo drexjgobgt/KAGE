@@ -278,6 +278,16 @@ impl Settings {
                 return PathBuf::from(appdata).join("KAGE").join("settings.json");
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(home) = std::env::var("HOME") {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("KAGE")
+                    .join("settings.json");
+            }
+        }
         std::env::temp_dir().join("KAGE").join("settings.json")
     }
 
@@ -358,5 +368,17 @@ mod tests {
     fn default_hotkey_record_is_alt_r() {
         let s = Settings::default();
         assert_eq!(s.hotkey_record, "Alt+R");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_config_path_uses_application_support() {
+        let home = std::env::var("HOME").expect("HOME set on macOS");
+        let expected = PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("KAGE")
+            .join("settings.json");
+        assert_eq!(Settings::config_path(), expected);
     }
 }

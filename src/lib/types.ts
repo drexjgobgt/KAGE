@@ -7,6 +7,7 @@ export type EncoderVendor =
   | "nvenc"
   | "amd-amf"
   | "intel-qsv"
+  | "apple-videotoolbox"
   | "media-foundation-software"
   | "unavailable";
 
@@ -208,6 +209,7 @@ export const VENDOR_LABEL: Record<EncoderVendor, string> = {
   nvenc: "NVIDIA NVENC",
   "amd-amf": "AMD AMF",
   "intel-qsv": "Intel Quick Sync",
+  "apple-videotoolbox": "Apple VideoToolbox",
   "media-foundation-software": "MF Software",
   unavailable: "Unavailable",
 };

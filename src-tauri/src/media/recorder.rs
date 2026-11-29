@@ -36,6 +36,8 @@ pub enum EncoderVendor {
     Nvenc,
     AmdAmf,
     IntelQsv,
+    #[serde(rename = "apple-videotoolbox")]
+    AppleVideoToolbox,
     MediaFoundationSoftware,
     Unavailable,
 }
@@ -46,6 +48,7 @@ impl EncoderVendor {
             EncoderVendor::Nvenc => "NVIDIA NVENC",
             EncoderVendor::AmdAmf => "AMD AMF (VCE)",
             EncoderVendor::IntelQsv => "Intel Quick Sync",
+            EncoderVendor::AppleVideoToolbox => "Apple VideoToolbox",
             EncoderVendor::MediaFoundationSoftware => "Media Foundation (software)",
             EncoderVendor::Unavailable => "Unavailable",
         }
@@ -764,6 +767,12 @@ pub fn default_output_dir() -> PathBuf {
     {
         if let Ok(profile) = std::env::var("USERPROFILE") {
             return PathBuf::from(profile).join("Videos").join("KAGE");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home).join("Movies").join("KAGE");
         }
     }
     std::env::temp_dir().join("KAGE")
@@ -4646,6 +4655,28 @@ mod aspect_ratio_tests {
         assert_eq!(compute_canvas_dimensions(1367, 769, 0, 0, 0), (1366, 768));
         assert_eq!(compute_canvas_dimensions(0, 0, 0, 0, 0), (1920, 1080));
         assert_eq!(compute_canvas_dimensions(1600, 900, 1280, 720, 480), (1280, 720));
+    }
+}
+
+#[cfg(test)]
+mod macos_foundation_tests {
+    use super::*;
+
+    #[test]
+    fn apple_videotoolbox_vendor_serializes() {
+        let json = serde_json::to_string(&EncoderVendor::AppleVideoToolbox).unwrap();
+        assert_eq!(json, "\"apple-videotoolbox\"");
+        let parsed: EncoderVendor = serde_json::from_str("\"apple-videotoolbox\"").unwrap();
+        assert_eq!(parsed, EncoderVendor::AppleVideoToolbox);
+        assert_eq!(EncoderVendor::AppleVideoToolbox.label(), "Apple VideoToolbox");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_default_output_dir_uses_movies() {
+        let home = std::env::var("HOME").expect("HOME set on macOS");
+        let expected = PathBuf::from(home).join("Movies").join("KAGE");
+        assert_eq!(default_output_dir(), expected);
     }
 }
 

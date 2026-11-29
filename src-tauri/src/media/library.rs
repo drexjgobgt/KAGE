@@ -343,6 +343,16 @@ impl ProbeCache {
                 return PathBuf::from(appdata).join("KAGE").join("probe_cache.json");
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(home) = std::env::var("HOME") {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Caches")
+                    .join("KAGE")
+                    .join("probe_cache.json");
+            }
+        }
         std::env::temp_dir().join("KAGE").join("probe_cache.json")
     }
 
@@ -374,6 +384,16 @@ fn thumb_cache_dir() -> PathBuf {
             return PathBuf::from(appdata).join("KAGE").join("thumbs");
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Caches")
+                .join("KAGE")
+                .join("thumbs");
+        }
+    }
     std::env::temp_dir().join("KAGE").join("thumbs")
 }
 
@@ -382,6 +402,16 @@ pub fn exports_cache_dir() -> PathBuf {
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
             return PathBuf::from(appdata).join("KAGE").join("exports");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Caches")
+                .join("KAGE")
+                .join("exports");
         }
     }
     std::env::temp_dir().join("KAGE").join("exports")
@@ -2551,6 +2581,16 @@ mod tests {
             .count();
         assert_eq!(remaining, 4);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_cache_paths_use_library_caches() {
+        let home = std::env::var("HOME").expect("HOME set on macOS");
+        let caches = PathBuf::from(home).join("Library").join("Caches").join("KAGE");
+        assert_eq!(super::ProbeCache::path(), caches.join("probe_cache.json"));
+        assert_eq!(super::thumb_cache_dir(), caches.join("thumbs"));
+        assert_eq!(super::exports_cache_dir(), caches.join("exports"));
     }
 
     #[cfg(all(windows, not(feature = "headless-sim")))]

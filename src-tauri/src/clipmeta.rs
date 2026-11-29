@@ -173,19 +173,34 @@ impl ClipMetaStore {
         let dir_online = root_dir.is_dir();
         let before = self.entries.len();
         if dir_online {
-            let norm_root = root_dir.to_string_lossy().to_ascii_lowercase();
-            let norm_prefix = if norm_root.ends_with('\\') || norm_root.ends_with('/') {
-                norm_root
-            } else {
-                format!("{norm_root}\\")
-            };
-            self.entries.retain(|path, _| {
-                if live.contains(path) {
-                    return true;
-                }
-                let lower = path.replace('/', "\\").to_ascii_lowercase();
-                !lower.starts_with(&norm_prefix)
-            });
+            #[cfg(windows)]
+            {
+                let norm_root = root_dir
+                    .to_string_lossy()
+                    .replace('/', "\\")
+                    .to_ascii_lowercase();
+                let norm_prefix = if norm_root.ends_with('\\') {
+                    norm_root
+                } else {
+                    format!("{norm_root}\\")
+                };
+                self.entries.retain(|path, _| {
+                    if live.contains(path) {
+                        return true;
+                    }
+                    let lower = path.replace('/', "\\").to_ascii_lowercase();
+                    !lower.starts_with(&norm_prefix)
+                });
+            }
+            #[cfg(not(windows))]
+            {
+                self.entries.retain(|path, _| {
+                    if live.contains(path) {
+                        return true;
+                    }
+                    !Path::new(path).starts_with(root_dir)
+                });
+            }
         }
         let dirty = self.entries.len() != before;
         for clip in clips.iter_mut() {
@@ -205,6 +220,16 @@ fn store_path() -> PathBuf {
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
             return PathBuf::from(appdata).join("KAGE").join("clip_meta.json");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("KAGE")
+                .join("clip_meta.json");
         }
     }
     std::env::temp_dir().join("KAGE").join("clip_meta.json")
@@ -316,5 +341,66 @@ mod tests {
         let raw = std::fs::read_to_string(&s.path).unwrap();
         assert!(raw.contains("\"favorite\": true"), "raw: {raw}");
         assert!(raw.contains("clutch"), "raw: {raw}");
+    }
+
+    #[test]
+    fn merge_into_preserves_posix_subfolder_and_external_entries() {
+        let root = std::env::temp_dir().join(format!("kage-posix-{}", std::process::id()));
+        let sub = root.join("valorant");
+        std::fs::create_dir_all(&sub).unwrap();
+        let clip_path = sub.join("KAGE_Replay_1.mp4").to_string_lossy().to_string();
+        let external_path = "/tmp/other-folder/clip.mp4".to_string();
+        let stale_in_root = root.join("deleted.mp4").to_string_lossy().to_string();
+
+        let mut s = store("posix-merge");
+        s.set_favorite_many(
+            &[clip_path.clone(), external_path.clone(), stale_in_root.clone()],
+            true,
+        );
+        s.add_tag_many(std::slice::from_ref(&clip_path), "clutch");
+
+        let mut clips = vec![ClipMetadata {
+            id: "1".into(),
+            path: clip_path.clone(),
+            file_name: "KAGE_Replay_1.mp4".into(),
+            title: "KAGE_Replay_1".into(),
+            duration_seconds: 15.0,
+            size_bytes: 1024,
+            created_unix_ms: 0,
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            has_audio: true,
+            game: Some("valorant".into()),
+            thumbnail: None,
+            favorite: false,
+            tags: Vec::new(),
+            external: false,
+        }];
+
+        s.merge_into(&root, &mut clips);
+
+        assert!(clips[0].favorite, "live clip should receive favorite flag");
+        assert_eq!(clips[0].tags, vec!["clutch"]);
+        assert!(s.get(&clip_path).favorite, "live clip entry should survive");
+        assert!(s.get(&external_path).favorite, "external clip entry should survive");
+        assert!(!s.get(&stale_in_root).favorite, "stale clip inside root_dir should be pruned");
+
+        let _ = std::fs::remove_dir_all(&root);
+        if let Some(store_dir) = s.path.parent() {
+            let _ = std::fs::remove_dir_all(store_dir);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_store_path_uses_application_support() {
+        let home = std::env::var("HOME").expect("HOME set on macOS");
+        let expected = PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("KAGE")
+            .join("clip_meta.json");
+        assert_eq!(super::store_path(), expected);
     }
 }
