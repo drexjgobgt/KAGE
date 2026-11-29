@@ -1516,11 +1516,17 @@ public func kage_mac_export_fit_to_size(
         }
 
         func recordFailure(_ message: String) {
+            var shouldCancel = false
             stateLock.lock()
             if writeError == nil {
                 writeError = message
+                shouldCancel = true
             }
             stateLock.unlock()
+            if shouldCancel {
+                reader.cancelReading()
+                writer.cancelWriting()
+            }
         }
 
         let videoQueue = DispatchQueue(label: "kage.export.video")
@@ -1529,7 +1535,7 @@ public func kage_mac_export_fit_to_size(
         func finishVideo() {
             if !videoFinished {
                 videoFinished = true
-                if writer.status == .writing {
+                if !isAborted() && writer.status == .writing {
                     vIn.markAsFinished()
                 }
                 group.leave()
@@ -1580,7 +1586,7 @@ public func kage_mac_export_fit_to_size(
             func finishAudio() {
                 if !audioFinished {
                     audioFinished = true
-                    if writer.status == .writing {
+                    if !isAborted() && writer.status == .writing {
                         audioInput.markAsFinished()
                     }
                     group.leave()
