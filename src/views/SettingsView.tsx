@@ -114,9 +114,12 @@ export function SettingsView({
   }, []);
 
   useEffect(() => {
-    if (settings.audioAppIsolation) {
+    if (!settings.audioAppIsolation) return;
+    void refreshAudioSessions();
+    const id = window.setInterval(() => {
       void refreshAudioSessions();
-    }
+    }, 3000);
+    return () => window.clearInterval(id);
   }, [settings.audioAppIsolation, refreshAudioSessions]);
 
   const normalizedTargets = settings.audioAppTargets.map((t) => t.toLowerCase());
@@ -518,10 +521,16 @@ export function SettingsView({
                               className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] ${
                                 app.active
                                   ? "border border-[#4ADE80]/40 bg-[#101A14] text-[#4ADE80]"
-                                  : "border border-[#282320] bg-[#141110] text-[#94897E]"
+                                  : app.hasAudioSession
+                                    ? "border border-[#E6C29F]/40 bg-[#241D15] text-[#E6C29F]"
+                                    : "border border-[#282320] bg-[#141110] text-[#94897E]"
                               }`}
                             >
-                              {app.active ? "Active" : "Idle"}
+                              {app.active
+                                ? "Active"
+                                : app.hasAudioSession
+                                  ? "Audio"
+                                  : "Open"}
                             </span>
                           </label>
                         );
@@ -800,7 +809,7 @@ export function SettingsView({
           </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#282320] pt-3 text-xs text-[#94897E]">
-            <span>KAGE Studio v2.0.4</span>
+            <span>KAGE Studio v2.0.5</span>
             <span>Local capture engine without cloud uploads or telemetry.</span>
           </div>
         </div>

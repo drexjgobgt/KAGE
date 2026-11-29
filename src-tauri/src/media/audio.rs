@@ -33,6 +33,8 @@ pub struct AudioSessionApp {
     pub exe: String,
     pub display_name: String,
     pub active: bool,
+    #[serde(default)]
+    pub has_audio_session: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -164,7 +166,7 @@ mod imp {
     use super::*;
     use std::collections::{HashMap, HashSet};
     use windows::core::Interface;
-    use windows::Win32::Foundation::{CloseHandle, E_FAIL, E_POINTER};
+    use windows::Win32::Foundation::{CloseHandle, BOOL, E_FAIL, E_POINTER, HWND, LPARAM, S_OK};
     use windows::Win32::Media::Audio::*;
     use windows::Win32::Media::MediaFoundation::*;
     use windows::Win32::System::Com::{
@@ -180,6 +182,9 @@ mod imp {
     };
     use windows::Win32::System::Variant::VT_BLOB;
     use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
 
     const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
         fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
@@ -304,7 +309,12 @@ mod imp {
         }
     }
 
-    unsafe fn snapshot_pid_exe_map() -> HashMap<u32, String> {
+    struct ProcInfo {
+        exe: String,
+        parent_pid: u32,
+    }
+
+    unsafe fn snapshot_process_map() -> HashMap<u32, ProcInfo> {
         let mut map = HashMap::new();
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return map;
@@ -321,7 +331,13 @@ mod imp {
                     .trim()
                     .to_ascii_lowercase();
                 if !exe.is_empty() {
-                    map.insert(entry.th32ProcessID, exe);
+                    map.insert(
+                        entry.th32ProcessID,
+                        ProcInfo {
+                            exe,
+                            parent_pid: entry.th32ParentProcessID,
+                        },
+                    );
                 }
                 if Process32NextW(snapshot, &mut entry).is_err() {
                     break;
@@ -332,95 +348,271 @@ mod imp {
         map
     }
 
+    /// Walks up the process tree while parent shares the same executable name,
+    /// returning the root PID of multi-process apps (Chrome, Discord, Spotify, etc.).
+    fn same_exe_root_pid(pid: u32, proc_map: &HashMap<u32, ProcInfo>) -> u32 {
+        let Some(start) = proc_map.get(&pid) else {
+            return pid;
+        };
+        let target_exe = &start.exe;
+        let mut cur = pid;
+        for _ in 0..16 {
+            let Some(info) = proc_map.get(&cur) else {
+                break;
+            };
+            let parent = info.parent_pid;
+            if parent == 0 || parent == cur {
+                break;
+            }
+            match proc_map.get(&parent) {
+                Some(pinfo) if pinfo.exe == *target_exe => cur = parent,
+                _ => break,
+            }
+        }
+        cur
+    }
+
+    fn is_shell_noise_exe(exe: &str) -> bool {
+        matches!(
+            exe,
+            "explorer.exe"
+                | "textinputhost.exe"
+                | "applicationframehost.exe"
+                | "searchhost.exe"
+                | "searchapp.exe"
+                | "shellexperiencehost.exe"
+                | "startmenuexperiencehost.exe"
+                | "systemsettings.exe"
+                | "lockapp.exe"
+                | "widgets.exe"
+                | "widgetservice.exe"
+                | "dwm.exe"
+                | "taskmgr.exe"
+                | "nvidia overlay.exe"
+                | "nvcontainer.exe"
+                | "rtkauduservice64.exe"
+                | "audiodg.exe"
+                | "svchost.exe"
+                | "wavessyssvc64.exe"
+                | "nahimicsvc64.exe"
+                | "kage.exe"
+        )
+    }
+
+    fn is_known_tray_audio_app(exe: &str) -> bool {
+        matches!(
+            exe,
+            "discord.exe"
+                | "discordptb.exe"
+                | "discordcanary.exe"
+                | "spotify.exe"
+                | "chrome.exe"
+                | "msedge.exe"
+                | "firefox.exe"
+                | "brave.exe"
+                | "opera.exe"
+                | "opera_gx.exe"
+                | "vivaldi.exe"
+                | "vlc.exe"
+                | "applemusic.exe"
+                | "tidal.exe"
+                | "ts3client_win64.exe"
+                | "teams.exe"
+                | "ms-teams.exe"
+                | "zoom.exe"
+                | "obs64.exe"
+        )
+    }
+
+    unsafe fn collect_visible_window_apps(
+        proc_map: &HashMap<u32, ProcInfo>,
+        own_pid: u32,
+    ) -> Vec<(u32, String, String)> {
+        struct Ctx<'a> {
+            proc_map: &'a HashMap<u32, ProcInfo>,
+            own_pid: u32,
+            out: Vec<(u32, String, String)>,
+        }
+        unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut Ctx<'_>);
+            if !IsWindowVisible(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let mut title_buf = [0u16; 128];
+            let len = GetWindowTextW(hwnd, &mut title_buf);
+            if len <= 0 {
+                return BOOL(1);
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == ctx.own_pid {
+                return BOOL(1);
+            }
+            if let Some(info) = ctx.proc_map.get(&pid) {
+                if !is_shell_noise_exe(&info.exe) {
+                    let root = same_exe_root_pid(pid, ctx.proc_map);
+                    ctx.out.push((root, info.exe.clone(), pretty_app_name(&info.exe)));
+                }
+            }
+            BOOL(1)
+        }
+        let mut ctx = Ctx {
+            proc_map,
+            own_pid,
+            out: Vec::new(),
+        };
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx<'_> as isize));
+        ctx.out
+    }
+
+    /// Scans all active Windows audio output devices for WASAPI audio sessions
+    /// (Active and Inactive), plus visible desktop applications so apps like
+    /// Spotify, Discord, Chrome, and games can always be selected even before
+    /// audio playback begins.
     pub(super) fn enumerate_audio_sessions() -> Vec<AudioSessionApp> {
         let mut by_exe: HashMap<String, AudioSessionApp> = HashMap::new();
         let own_pid = std::process::id();
         unsafe {
             let _com = ComGuard::init();
-            let enumerator: IMMDeviceEnumerator =
-                match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
-                    Ok(e) => e,
-                    Err(_) => return Vec::new(),
-                };
-            let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) else {
-                return Vec::new();
-            };
-            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-                return Vec::new();
-            };
-            let Ok(sessions) = manager.GetSessionEnumerator() else {
-                return Vec::new();
-            };
-            let count = sessions.GetCount().unwrap_or(0);
-            if count <= 0 {
-                return Vec::new();
-            }
-            let pid_map = snapshot_pid_exe_map();
-            for i in 0..count {
-                let Ok(ctrl) = sessions.GetSession(i) else {
-                    continue;
-                };
-                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
-                    continue;
-                };
-                if ctrl2.IsSystemSoundsSession().is_ok() {
-                    continue;
-                }
-                let Ok(pid) = ctrl2.GetProcessId() else {
-                    continue;
-                };
-                if pid == 0 || pid == own_pid {
-                    continue;
-                }
-                let Some(exe) = pid_map.get(&pid).cloned() else {
-                    continue;
-                };
-                let active = ctrl
-                    .GetState()
-                    .map(|s| s == AudioSessionStateActive)
-                    .unwrap_or(false);
-                let raw_name = ctrl
-                    .GetDisplayName()
-                    .ok()
-                    .map(|pw| {
-                        let _g = CoTaskPtr(pw.0);
-                        pw.to_string().unwrap_or_default()
-                    })
-                    .unwrap_or_default();
-                let display_name = {
-                    let trimmed = raw_name.trim();
-                    if trimmed.is_empty() || trimmed.starts_with('@') {
-                        pretty_app_name(&exe)
-                    } else {
-                        trimmed.to_string()
+            let proc_map = snapshot_process_map();
+
+            if let Ok(enumerator) =
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            {
+                let mut devices: Vec<IMMDevice> = Vec::new();
+                if let Ok(collection) =
+                    enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+                {
+                    let dev_count = collection.GetCount().unwrap_or(0);
+                    for d in 0..dev_count {
+                        if let Ok(dev) = collection.Item(d) {
+                            devices.push(dev);
+                        }
                     }
-                };
-                by_exe
-                    .entry(exe.clone())
-                    .and_modify(|existing| {
-                        if active && !existing.active {
-                            existing.active = true;
-                            existing.pid = pid;
+                }
+                if devices.is_empty() {
+                    if let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
+                        devices.push(dev);
+                    }
+                }
+
+                for device in devices {
+                    let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                    else {
+                        continue;
+                    };
+                    let Ok(sessions) = manager.GetSessionEnumerator() else {
+                        continue;
+                    };
+                    let count = sessions.GetCount().unwrap_or(0);
+                    for i in 0..count {
+                        let Ok(ctrl) = sessions.GetSession(i) else {
+                            continue;
+                        };
+                        let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                            continue;
+                        };
+                        // `IsSystemSoundsSession()` returns `S_OK` for system sounds and
+                        // `S_FALSE` (which is still `.is_ok()`) for normal apps!
+                        if ctrl2.IsSystemSoundsSession() == S_OK {
+                            continue;
                         }
-                        if existing.display_name == pretty_app_name(&exe)
-                            && display_name != existing.display_name
-                        {
-                            existing.display_name = display_name.clone();
+                        let Ok(pid) = ctrl2.GetProcessId() else {
+                            continue;
+                        };
+                        if pid == 0 || pid == own_pid {
+                            continue;
                         }
-                    })
-                    .or_insert(AudioSessionApp {
-                        pid,
-                        exe,
-                        display_name,
-                        active,
+                        let Some(pinfo) = proc_map.get(&pid) else {
+                            continue;
+                        };
+                        let exe = pinfo.exe.clone();
+                        if is_shell_noise_exe(&exe) {
+                            continue;
+                        }
+                        let root_pid = same_exe_root_pid(pid, &proc_map);
+                        let state = ctrl.GetState().unwrap_or(AudioSessionStateInactive);
+                        if state == AudioSessionStateExpired {
+                            continue;
+                        }
+                        let active = state == AudioSessionStateActive;
+                        let raw_name = ctrl
+                            .GetDisplayName()
+                            .ok()
+                            .map(|pw| {
+                                let _g = CoTaskPtr(pw.0);
+                                pw.to_string().unwrap_or_default()
+                            })
+                            .unwrap_or_default();
+                        let display_name = {
+                            let trimmed = raw_name.trim();
+                            if trimmed.is_empty() || trimmed.starts_with('@') {
+                                pretty_app_name(&exe)
+                            } else {
+                                trimmed.to_string()
+                            }
+                        };
+                        by_exe
+                            .entry(exe.clone())
+                            .and_modify(|existing| {
+                                existing.has_audio_session = true;
+                                if active && !existing.active {
+                                    existing.active = true;
+                                    existing.pid = root_pid;
+                                }
+                                if existing.display_name == pretty_app_name(&exe)
+                                    && display_name != existing.display_name
+                                {
+                                    existing.display_name = display_name.clone();
+                                }
+                            })
+                            .or_insert(AudioSessionApp {
+                                pid: root_pid,
+                                exe,
+                                display_name,
+                                active,
+                                has_audio_session: true,
+                            });
+                    }
+                }
+            }
+
+            // Also include visible running desktop apps (e.g. games/browsers before audio starts).
+            for (root_pid, exe, display_name) in collect_visible_window_apps(&proc_map, own_pid) {
+                by_exe.entry(exe.clone()).or_insert(AudioSessionApp {
+                    pid: root_pid,
+                    exe,
+                    display_name,
+                    active: false,
+                    has_audio_session: false,
+                });
+            }
+
+            // Include running tray/background media & voice apps (Discord, Spotify, Chrome, etc.)
+            // even while minimized to the system tray before playback starts.
+            for (&pid, info) in &proc_map {
+                if pid != own_pid && is_known_tray_audio_app(&info.exe) {
+                    let root_pid = same_exe_root_pid(pid, &proc_map);
+                    by_exe.entry(info.exe.clone()).or_insert_with(|| AudioSessionApp {
+                        pid: root_pid,
+                        exe: info.exe.clone(),
+                        display_name: pretty_app_name(&info.exe),
+                        active: false,
+                        has_audio_session: false,
                     });
+                }
             }
         }
         let mut out: Vec<AudioSessionApp> = by_exe.into_values().collect();
         out.sort_by(|a, b| {
             b.active
                 .cmp(&a.active)
-                .then_with(|| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()))
+                .then_with(|| b.has_audio_session.cmp(&a.has_audio_session))
+                .then_with(|| {
+                    a.display_name
+                        .to_lowercase()
+                        .cmp(&b.display_name.to_lowercase())
+                })
         });
         out
     }
@@ -1011,16 +1203,29 @@ mod imp {
     }
 
     /// Resolves which `(pid, include_tree)` process-loopback targets should be open
-    /// right now for `cfg`. Returns `Ok(None)` when Exclude mode has 0 running
-    /// excluded apps (meaning normal desktop loopback can be used with zero overhead).
+    /// right now for `cfg`. Targets each app's root process PID so Windows
+    /// `*_TARGET_PROCESS_TREE` covers multi-process apps (Chrome, Discord, Spotify).
+    /// Returns `None` when Exclude mode has 0 running excluded apps (meaning normal
+    /// desktop loopback can be used with zero overhead).
     unsafe fn resolve_isolation_targets(cfg: &AudioIsolationConfig) -> Option<Vec<(u32, bool)>> {
         const MAX_HANDLES: usize = 8;
         let targets: HashSet<String> = AudioIsolationConfig::normalized_targets(&cfg.targets)
             .into_iter()
             .collect();
         let sessions = enumerate_audio_sessions();
-        let pid_map = snapshot_pid_exe_map();
+        let proc_map = snapshot_process_map();
         let own_pid = std::process::id();
+
+        let root_pids_for_exe = |exe_name: &str| -> Vec<u32> {
+            let mut roots: Vec<u32> = proc_map
+                .iter()
+                .filter(|(&pid, info)| pid != own_pid && info.exe == exe_name)
+                .map(|(&pid, _)| same_exe_root_pid(pid, &proc_map))
+                .collect();
+            roots.sort_unstable();
+            roots.dedup();
+            roots
+        };
 
         match cfg.mode {
             AudioIsolationMode::Include => {
@@ -1028,32 +1233,30 @@ mod imp {
                     return Some(Vec::new());
                 }
                 let mut picked: Vec<(u32, bool)> = Vec::new();
-                let mut seen_exes: HashSet<String> = HashSet::new();
-                // Prefer active/existing audio-session PIDs for each selected exe.
+                let mut seen_pids: HashSet<u32> = HashSet::new();
+
+                // First attach root PIDs for targets that already have audio sessions.
                 for s in &sessions {
-                    if targets.contains(&s.exe) && seen_exes.insert(s.exe.clone()) {
-                        picked.push((s.pid, true));
-                        if picked.len() >= MAX_HANDLES {
-                            break;
+                    if s.has_audio_session && targets.contains(&s.exe) {
+                        for rpid in root_pids_for_exe(&s.exe) {
+                            if seen_pids.insert(rpid) {
+                                picked.push((rpid, true));
+                                if picked.len() >= MAX_HANDLES {
+                                    return Some(picked);
+                                }
+                            }
                         }
                     }
                 }
-                // Also attach to running processes matching target exe even before audio starts.
-                if picked.len() < MAX_HANDLES {
-                    let mut by_exe: Vec<(u32, String)> = pid_map
-                        .into_iter()
-                        .filter(|(pid, exe)| {
-                            *pid != own_pid
-                                && targets.contains(exe)
-                                && !seen_exes.contains(exe)
-                        })
-                        .collect();
-                    by_exe.sort_by_key(|(pid, _)| *pid);
-                    for (pid, exe) in by_exe {
-                        if seen_exes.insert(exe) {
-                            picked.push((pid, true));
+                // Also attach root PIDs for any running target process even before sound starts.
+                let mut sorted_targets: Vec<&String> = targets.iter().collect();
+                sorted_targets.sort();
+                for exe in sorted_targets {
+                    for rpid in root_pids_for_exe(exe) {
+                        if seen_pids.insert(rpid) {
+                            picked.push((rpid, true));
                             if picked.len() >= MAX_HANDLES {
-                                break;
+                                return Some(picked);
                             }
                         }
                     }
@@ -1064,29 +1267,28 @@ mod imp {
                 if targets.is_empty() {
                     return None;
                 }
-                let mut excluded_pids: Vec<(u32, String)> = Vec::new();
-                let mut seen_exes: HashSet<String> = HashSet::new();
-                for s in &sessions {
-                    if targets.contains(&s.exe) && seen_exes.insert(s.exe.clone()) {
-                        excluded_pids.push((s.pid, s.exe.clone()));
+                let mut excluded_roots: Vec<u32> = Vec::new();
+                let mut sorted_targets: Vec<&String> = targets.iter().collect();
+                sorted_targets.sort();
+                for exe in sorted_targets {
+                    for rpid in root_pids_for_exe(exe) {
+                        if !excluded_roots.contains(&rpid) {
+                            excluded_roots.push(rpid);
+                        }
                     }
                 }
-                for (pid, exe) in &pid_map {
-                    if *pid != own_pid && targets.contains(exe) && seen_exes.insert(exe.clone()) {
-                        excluded_pids.push((*pid, exe.clone()));
-                    }
-                }
-                if excluded_pids.is_empty() {
+                if excluded_roots.is_empty() {
                     // None of the excluded apps are running -> standard desktop loopback.
                     return None;
                 }
-                if excluded_pids.len() == 1 {
-                    return Some(vec![(excluded_pids[0].0, false)]);
+                if excluded_roots.len() == 1 {
+                    return Some(vec![(excluded_roots[0], false)]);
                 }
-                // Multiple distinct apps excluded: capture all OTHER active audio sessions.
+                // Multiple distinct apps/trees excluded: capture all OTHER active audio sessions.
                 let mut included: Vec<(u32, bool)> = Vec::new();
+                let mut seen_pids: HashSet<u32> = HashSet::new();
                 for s in &sessions {
-                    if !targets.contains(&s.exe) {
+                    if s.has_audio_session && !targets.contains(&s.exe) && seen_pids.insert(s.pid) {
                         included.push((s.pid, true));
                         if included.len() >= MAX_HANDLES {
                             break;
@@ -1094,8 +1296,7 @@ mod imp {
                     }
                 }
                 if included.is_empty() {
-                    // Fallback: exclude the primary matched process until another session appears.
-                    Some(vec![(excluded_pids[0].0, false)])
+                    Some(vec![(excluded_roots[0], false)])
                 } else {
                     Some(included)
                 }
@@ -1188,6 +1389,7 @@ mod imp {
             let mut loopback: Option<Endpoint> = None;
             let mut iso_endpoints: Vec<IsolatedEndpoint> = Vec::new();
             let mut iso_unsupported = false;
+            let mut iso_use_default_fallback = false;
             let mut last_iso_rev: u64 = u64::MAX;
             let mut last_iso_poll =
                 std::time::Instant::now() - std::time::Duration::from_secs(5);
@@ -1229,6 +1431,7 @@ mod imp {
                     last_iso_poll = std::time::Instant::now();
 
                     if !iso_active {
+                        iso_use_default_fallback = false;
                         for ep in iso_endpoints.drain(..) {
                             let _ = ep.endpoint.client.Stop();
                         }
@@ -1236,11 +1439,13 @@ mod imp {
                         match resolve_isolation_targets(&iso_snapshot) {
                             None => {
                                 // Exclude mode with 0 excluded apps currently running: use normal desktop loopback.
+                                iso_use_default_fallback = true;
                                 for ep in iso_endpoints.drain(..) {
                                     let _ = ep.endpoint.client.Stop();
                                 }
                             }
                             Some(desired) => {
+                                iso_use_default_fallback = false;
                                 if let Some(ep) = loopback.take() {
                                     let _ = ep.client.Stop();
                                 }
@@ -1295,11 +1500,7 @@ mod imp {
                     }
                 }
 
-                let need_default_loopback = system
-                    && (!iso_active
-                        || (iso_snapshot.mode == AudioIsolationMode::Exclude
-                            && iso_endpoints.is_empty()
-                            && resolve_isolation_targets(&iso_snapshot).is_none()));
+                let need_default_loopback = system && (!iso_active || iso_use_default_fallback);
 
                 if last_attempt.elapsed() >= std::time::Duration::from_secs(1) {
                     last_attempt = std::time::Instant::now();
@@ -1672,24 +1873,28 @@ mod imp {
                 exe: "valorant-win64-shipping.exe".into(),
                 display_name: "VALORANT".into(),
                 active: true,
+                has_audio_session: true,
             },
             AudioSessionApp {
                 pid: 5832,
                 exe: "discord.exe".into(),
                 display_name: "Discord".into(),
                 active: true,
+                has_audio_session: true,
             },
             AudioSessionApp {
                 pid: 7410,
                 exe: "spotify.exe".into(),
                 display_name: "Spotify".into(),
                 active: true,
+                has_audio_session: true,
             },
             AudioSessionApp {
                 pid: 9012,
                 exe: "chrome.exe".into(),
                 display_name: "Google Chrome".into(),
                 active: false,
+                has_audio_session: true,
             },
         ]
     }
@@ -1779,7 +1984,12 @@ mod tests {
     fn enumerate_sessions_and_process_loopback_smoke() {
         // Must never panic or fail memory hygiene even when no audio apps are playing.
         let sessions = enumerate_audio_sessions();
+        println!("Detected {} selectable apps:", sessions.len());
         for s in &sessions {
+            println!(
+                "  - {} ({}) pid={} active={} audio_session={}",
+                s.display_name, s.exe, s.pid, s.active, s.has_audio_session
+            );
             assert!(!s.exe.is_empty());
             assert!(!s.display_name.is_empty());
             assert!(s.pid > 0);

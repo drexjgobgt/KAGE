@@ -2,6 +2,16 @@
 
 All notable changes to **KAGE Studio** (formerly ClipFlow) are documented here. The project follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.5] - 2026-11-29
+
+### Fixed
+
+- **Per-App Audio Capture session list showing empty**:
+  - Fixed `IAudioSessionControl2::IsSystemSoundsSession()` check in `audio.rs` from `.is_ok()` to `== S_OK` (in Win32 COM, `S_FALSE` for normal apps also satisfies `.is_ok()`, which caused all non-system apps like Spotify, Discord, and Chrome to be skipped).
+  - Upgraded `enumerate_audio_sessions()` to scan ALL active Windows render endpoints (`EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)`) instead of only the single console default device, and to include open desktop windowed applications so apps appear immediately even before audio playback starts.
+  - Upgraded `resolve_isolation_targets()` to walk up to the same-executable root PID (`same_exe_root_pid`) so Windows `*_TARGET_PROCESS_TREE` reliably captures/excludes multi-process apps (Chrome, Discord, Spotify, Electron/Chromium).
+  - Added 3-second live auto-refresh in **Settings -> Audio Routing** while Per-App Audio Capture is enabled so newly opened or closed apps sync automatically.
+
 ## [2.0.4] - 2026-11-29
 
 ### Added

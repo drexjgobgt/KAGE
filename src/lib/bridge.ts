@@ -762,10 +762,11 @@ export const kage = {
         exe: "valorant-win64-shipping.exe",
         displayName: "VALORANT",
         active: true,
+        hasAudioSession: true,
       },
-      { pid: 5832, exe: "discord.exe", displayName: "Discord", active: true },
-      { pid: 7410, exe: "spotify.exe", displayName: "Spotify", active: true },
-      { pid: 9012, exe: "chrome.exe", displayName: "Google Chrome", active: false },
+      { pid: 5832, exe: "discord.exe", displayName: "Discord", active: true, hasAudioSession: true },
+      { pid: 7410, exe: "spotify.exe", displayName: "Spotify", active: true, hasAudioSession: true },
+      { pid: 9012, exe: "chrome.exe", displayName: "Google Chrome", active: false, hasAudioSession: true },
     ];
   },
 

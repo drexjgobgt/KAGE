@@ -137,6 +137,7 @@ export interface AudioSessionApp {
   exe: string;
   displayName: string;
   active: boolean;
+  hasAudioSession?: boolean;
 }
 
 export interface AppSettings {
