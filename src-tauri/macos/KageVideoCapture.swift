@@ -455,9 +455,11 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
 
     private var stopped = false
     private var privacyPaused = false
+    private var encodeSawPrivacyPause = false
     private var forceNextKeyframe = true
     private var lastPixelBuffer: CVPixelBuffer?
     private var lastSubmittedFrameNs: UInt64 = 0
+    private var lastSubmittedPtsHns: Int64 = -1
     private var consecutiveEncodeErrors: UInt32 = 0
     private var lastSequenceHeader: Data?
     private var audioOutputAdded = false
@@ -584,6 +586,18 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             }
         } catch {
             KageVideoAudioBridge.shared.detachSession(self)
+            try? realStream.removeStreamOutput(self, type: .screen)
+            if self.audioOutputAdded {
+                try? realStream.removeStreamOutput(self, type: .audio)
+                self.audioOutputAdded = false
+            }
+            callbackLock.lock()
+            self.stopped = true
+            self.ctx = nil
+            self.onHeader = nil
+            self.onPacket = nil
+            self.onError = nil
+            callbackLock.unlock()
             VTCompressionSessionInvalidate(vtSession)
             outErr?.pointee = makeCString("failed to attach SCStream output: \(error.localizedDescription)")
             return nil
@@ -605,16 +619,12 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             startSem.signal()
         }
         if startSem.wait(timeout: .now() + 5.0) == .timedOut {
-            KageVideoAudioBridge.shared.detachSession(self)
-            activeStream = nil
-            VTCompressionSessionInvalidate(compressionSession)
+            stopInternal(attemptStopCapture: true)
             outErr?.pointee = makeCString("timed out starting ScreenCaptureKit capture")
             return false
         }
         if let err = startErr {
-            KageVideoAudioBridge.shared.detachSession(self)
-            activeStream = nil
-            VTCompressionSessionInvalidate(compressionSession)
+            stopInternal(attemptStopCapture: false)
             let prefix = isTccOrPermanentError(err)
                 ? "Screen Recording permission denied"
                 : "SCStream startCapture failed"
@@ -651,7 +661,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
         encodeQueue.async { [weak self] in
             guard let self = self else { return }
             self.forceNextKeyframe = true
-            guard !self.privacyPaused, !self.isStopped(), let pb = self.lastPixelBuffer else {
+            guard !self.isPrivacyPaused(), !self.isStopped(), let pb = self.lastPixelBuffer else {
                 return
             }
             let nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
@@ -663,7 +673,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
                 self.encodeQueue.asyncAfter(deadline: .now() + .milliseconds(35)) { [weak self] in
                     guard let self = self,
                           self.forceNextKeyframe,
-                          !self.privacyPaused,
+                          !self.isPrivacyPaused(),
                           !self.isStopped(),
                           let pendingPb = self.lastPixelBuffer else {
                         return
@@ -676,13 +686,17 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
     }
 
     func setPrivacy(_ paused: Bool) {
+        callbackLock.lock()
+        privacyPaused = paused
+        callbackLock.unlock()
+
         encodeQueue.async { [weak self] in
             guard let self = self else { return }
             if paused {
-                self.privacyPaused = true
                 self.lastPixelBuffer = nil
-            } else if self.privacyPaused {
-                self.privacyPaused = false
+                self.encodeSawPrivacyPause = true
+            } else if self.encodeSawPrivacyPause {
+                self.encodeSawPrivacyPause = false
                 self.forceNextKeyframe = true
             }
         }
@@ -715,6 +729,10 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
     }
 
     func stop() {
+        stopInternal(attemptStopCapture: true)
+    }
+
+    private func stopInternal(attemptStopCapture: Bool) {
         KageVideoAudioBridge.shared.detachSession(self)
 
         callbackLock.lock()
@@ -725,21 +743,27 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             return
         }
 
-        if let scStream = activeStream {
+        if attemptStopCapture, let scStream = activeStream {
             let stopSem = DispatchSemaphore(value: 0)
             scStream.stopCapture { _ in
                 stopSem.signal()
             }
             _ = stopSem.wait(timeout: .now() + 2.0)
+        }
+
+        var shouldRemoveAudioOutput = false
+        encodeQueue.sync {
+            self.lastPixelBuffer = nil
+            shouldRemoveAudioOutput = self.audioOutputAdded
+            self.audioOutputAdded = false
+        }
+
+        if let scStream = activeStream {
             try? scStream.removeStreamOutput(self, type: .screen)
-            if audioOutputAdded {
+            if shouldRemoveAudioOutput {
                 try? scStream.removeStreamOutput(self, type: .audio)
             }
             activeStream = nil
-        }
-
-        encodeQueue.sync {
-            self.lastPixelBuffer = nil
         }
 
         _ = VTCompressionSessionCompleteFrames(compressionSession, untilPresentationTimeStamp: .invalid)
@@ -758,6 +782,13 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
         let s = stopped
         callbackLock.unlock()
         return s
+    }
+
+    private func isPrivacyPaused() -> Bool {
+        callbackLock.lock()
+        let p = privacyPaused
+        callbackLock.unlock()
+        return p
     }
 
     private func emitHeaderIfNeeded(seqData: Data) {
@@ -799,12 +830,10 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
 
     private func emitError(_ message: String, fatal: Bool) {
         callbackLock.lock()
-        let cb = stopped ? nil : onError
-        let callbackCtx = ctx
-        callbackLock.unlock()
-        guard let cb = cb else { return }
+        defer { callbackLock.unlock() }
+        guard !stopped, let cb = onError else { return }
         message.withCString { cStr in
-            cb(callbackCtx, cStr, fatal)
+            cb(ctx, cStr, fatal)
         }
     }
 
@@ -814,7 +843,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
         }
 
         if type == .audio {
-            if !privacyPaused {
+            if !isPrivacyPaused() {
                 KageVideoAudioBridge.shared.deliverAudioSample(sampleBuffer)
             }
             return
@@ -823,7 +852,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             return
         }
 
-        if privacyPaused {
+        if isPrivacyPaused() {
             lastPixelBuffer = nil
             return
         }
@@ -864,8 +893,15 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
     }
 
     private func submitPixelBuffer(_ pixelBuffer: CVPixelBuffer, ptsHns: Int64) {
-        if isStopped() || privacyPaused {
+        if isStopped() || isPrivacyPaused() {
             return
+        }
+
+        let monotonicPtsHns: Int64
+        if lastSubmittedPtsHns >= 0 && ptsHns <= lastSubmittedPtsHns {
+            monotonicPtsHns = lastSubmittedPtsHns + 1
+        } else {
+            monotonicPtsHns = max(0, ptsHns)
         }
 
         let wantKey = forceNextKeyframe
@@ -874,7 +910,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             : nil
 
         let frameDurationHns = Int64(10_000_000 / max(1, targetFps))
-        let ptsTime = CMTime(value: ptsHns, timescale: 10_000_000)
+        let ptsTime = CMTime(value: monotonicPtsHns, timescale: 10_000_000)
         let durTime = CMTime(value: frameDurationHns, timescale: 10_000_000)
         let encodeStartNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         lastSubmittedFrameNs = encodeStartNs
@@ -916,7 +952,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
             let outPts = CMSampleBufferGetPresentationTimeStamp(sb)
             let outPtsHns = (outPts.isValid && outPts.isNumeric)
                 ? CMTimeConvertScale(outPts, timescale: 10_000_000, method: .default).value
-                : ptsHns
+                : monotonicPtsHns
 
             let outDur = CMSampleBufferGetDuration(sb)
             let outDurHns = (outDur.isValid && outDur.isNumeric && outDur.value > 0)
@@ -936,6 +972,7 @@ internal final class KageVideoSession: NSObject, SCStreamOutput, SCStreamDelegat
         }
 
         if status == noErr {
+            lastSubmittedPtsHns = monotonicPtsHns
             if wantKey {
                 forceNextKeyframe = false
             }

@@ -4214,16 +4214,51 @@ pub(crate) mod mac {
             || lower.contains("declined")
     }
 
-    struct MacVideoSink {
-        shared: Arc<SharedState>,
-        fmt: Arc<Mutex<Option<VideoFormatHeader>>>,
-        clock: Arc<super::QpcClock>,
-        adapter_name: String,
-        codec_name: String,
-        generation: u32,
-        fps_frames: Arc<AtomicU32>,
-        last_pts_hns: Mutex<i64>,
-        runtime_error: Mutex<Option<(String, bool)>>,
+    pub(super) struct RecoveryState {
+        pub(super) startup_failures: u32,
+        pub(super) backoff_ms: u64,
+    }
+
+    impl RecoveryState {
+        pub(super) fn new() -> Self {
+            Self {
+                startup_failures: 0,
+                backoff_ms: 40,
+            }
+        }
+
+        pub(super) fn reset_if_header_received(&mut self, got_header: &AtomicBool) {
+            if got_header.swap(false, Ordering::AcqRel) {
+                self.startup_failures = 0;
+                self.backoff_ms = 40;
+            }
+        }
+
+        /// Records a startup or fatal stream failure, returning `Some(delay_ms)` to
+        /// retry with backoff or `None` when retries are exhausted / error is permanent.
+        pub(super) fn record_failure(&mut self, msg: &str) -> Option<u64> {
+            self.startup_failures += 1;
+            if is_permanent_capture_error(msg) || self.startup_failures >= 5 {
+                None
+            } else {
+                let delay = self.backoff_ms;
+                self.backoff_ms = (self.backoff_ms * 2).min(2_000);
+                Some(delay)
+            }
+        }
+    }
+
+    pub(super) struct MacVideoSink {
+        pub(super) shared: Arc<SharedState>,
+        pub(super) fmt: Arc<Mutex<Option<VideoFormatHeader>>>,
+        pub(super) clock: Arc<super::QpcClock>,
+        pub(super) adapter_name: String,
+        pub(super) codec_name: String,
+        pub(super) generation: u32,
+        pub(super) fps_frames: Arc<AtomicU32>,
+        pub(super) last_pts_hns: Mutex<i64>,
+        pub(super) got_header: AtomicBool,
+        pub(super) runtime_error: Mutex<Option<(String, bool)>>,
     }
 
     impl MacVideoSink {
@@ -4259,6 +4294,7 @@ pub(crate) mod mac {
             *self.shared.dimensions.write() = (header.width, header.height);
             *self.fmt.lock() = Some(header);
             *self.shared.last_error.write() = None;
+            self.got_header.store(true, Ordering::Release);
             self.shared.set_state(EngineState::Buffering);
         }
 
@@ -4326,8 +4362,7 @@ pub(crate) mod mac {
         fmt: Arc<Mutex<Option<VideoFormatHeader>>>,
         clock: Arc<super::QpcClock>,
     ) {
-        let mut backoff_ms = 40u64;
-        let mut startup_failures = 0u32;
+        let mut recovery = RecoveryState::new();
 
         'outer: while !shared.stop_requested.load(Ordering::Acquire) {
             let monitors = crate::media::macos_ffi::enumerate_monitors();
@@ -4371,6 +4406,7 @@ pub(crate) mod mac {
                 generation,
                 fps_frames: Arc::clone(&fps_frames),
                 last_pts_hns: Mutex::new(-1),
+                got_header: AtomicBool::new(false),
                 runtime_error: Mutex::new(None),
             });
 
@@ -4392,17 +4428,16 @@ pub(crate) mod mac {
             let handle = match MacVideoHandle::start(&video_cfg, sink.clone()) {
                 Ok(h) => h,
                 Err(msg) => {
-                    startup_failures += 1;
-                    if is_permanent_capture_error(&msg) || startup_failures >= 5 {
+                    let Some(delay_ms) = recovery.record_failure(&msg) else {
                         shared.fail(msg);
                         break 'outer;
-                    }
+                    };
                     log::warn!(
-                        "[kage::macos] transient capture init failure ({startup_failures}): {msg}"
+                        "[kage::macos] transient capture init failure ({}): {msg}",
+                        recovery.startup_failures
                     );
                     shared.set_state(EngineState::Recovering);
-                    std::thread::sleep(Duration::from_millis(backoff_ms));
-                    backoff_ms = (backoff_ms * 2).min(2_000);
+                    std::thread::sleep(Duration::from_millis(delay_ms));
                     continue 'outer;
                 }
             };
@@ -4424,27 +4459,25 @@ pub(crate) mod mac {
 
                 if let Some((err_msg, fatal)) = sink.runtime_error.lock().take() {
                     if fatal {
-                        startup_failures += 1;
-                        if is_permanent_capture_error(&err_msg) || startup_failures >= 5 {
+                        let Some(delay_ms) = recovery.record_failure(&err_msg) else {
                             shared.fail(err_msg);
                             drop(handle);
                             break 'outer;
-                        }
-                        log::warn!("[kage::macos] stream error ({startup_failures}): {err_msg}");
+                        };
+                        log::warn!(
+                            "[kage::macos] stream error ({}): {err_msg}",
+                            recovery.startup_failures
+                        );
                         shared.device_resets.fetch_add(1, Ordering::Relaxed);
                         shared.generation.fetch_add(1, Ordering::AcqRel);
                         shared.set_state(EngineState::Recovering);
                         drop(handle);
-                        std::thread::sleep(Duration::from_millis(backoff_ms));
-                        backoff_ms = (backoff_ms * 2).min(2_000);
+                        std::thread::sleep(Duration::from_millis(delay_ms));
                         continue 'outer;
                     }
                 }
 
-                if fmt.lock().is_some() {
-                    startup_failures = 0;
-                    backoff_ms = 40;
-                }
+                recovery.reset_if_header_received(&sink.got_header);
 
                 let gated = shared.privacy_gate.load(Ordering::Acquire);
                 if gated != prev_gated {
@@ -5215,6 +5248,70 @@ mod macos_video_tests {
         );
         assert!(!engine.is_running());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn macos_recovery_exhausts_when_subsequent_sessions_never_emit_header() {
+        use crate::media::macos_ffi::MacVideoCallbacks;
+
+        let cfg = RecorderConfig::default();
+        let shared = Arc::new(SharedState::new(&cfg));
+        let fmt = Arc::new(Mutex::new(None));
+        let clock = Arc::new(QpcClock::new());
+        let fps_frames = Arc::new(AtomicU32::new(0));
+
+        let make_sink = || super::mac::MacVideoSink {
+            shared: Arc::clone(&shared),
+            fmt: Arc::clone(&fmt),
+            clock: Arc::clone(&clock),
+            adapter_name: "Apple GPU".into(),
+            codec_name: "H.264".into(),
+            generation: 1,
+            fps_frames: Arc::clone(&fps_frames),
+            last_pts_hns: Mutex::new(-1),
+            got_header: AtomicBool::new(false),
+            runtime_error: Mutex::new(None),
+        };
+
+        let mut recovery = super::mac::RecoveryState::new();
+        let sink1 = make_sink();
+        assert_eq!(recovery.record_failure("transient glitch"), Some(40));
+        assert_eq!(recovery.startup_failures, 1);
+
+        // Session 1 emits a header -> sets shared `fmt` AND per-session `got_header`.
+        sink1.on_header(
+            VideoFormatHeader {
+                width: 640,
+                height: 360,
+                fps_num: 60,
+                fps_den: 1,
+                bitrate: 4_000_000,
+                profile: 100,
+                codec: 0,
+                sequence_header: vec![0, 0, 0, 1, 0x67],
+            },
+            true,
+        );
+        assert!(fmt.lock().is_some());
+        recovery.reset_if_header_received(&sink1.got_header);
+        assert_eq!(recovery.startup_failures, 0);
+        assert_eq!(recovery.backoff_ms, 40);
+
+        // Subsequent sessions fail before emitting a header even though `fmt` remains populated.
+        let sink2 = make_sink();
+        for expected_delay in [40, 80, 160, 320] {
+            recovery.reset_if_header_received(&sink2.got_header);
+            assert_eq!(
+                recovery.record_failure("ScreenCaptureKit stream stopped: display sleep"),
+                Some(expected_delay)
+            );
+        }
+        recovery.reset_if_header_received(&sink2.got_header);
+        assert_eq!(
+            recovery.record_failure("ScreenCaptureKit stream stopped: display sleep"),
+            None
+        );
+        assert_eq!(recovery.startup_failures, 5);
     }
 }
 
