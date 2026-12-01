@@ -1,3 +1,4 @@
+import type { ActiveConfigSource } from "../lib/configState";
 import { formatBytes } from "../lib/format";
 import { isMacPlatform } from "../lib/platform";
 import { VENDOR_LABEL, type EngineStats } from "../lib/types";
@@ -18,7 +19,8 @@ interface SidebarProps {
   clipCount: number;
   stats: EngineStats;
   diskFreeBytes: number | null;
-  activeProfileName: string | null;
+  configSource: ActiveConfigSource;
+  needsRestart: boolean;
   ecoActive: boolean;
 }
 
@@ -40,14 +42,23 @@ export function Sidebar({
   clipCount,
   stats,
   diskFreeBytes,
-  activeProfileName,
+  configSource,
+  needsRestart,
   ecoActive,
 }: SidebarProps) {
   const mac = isMacPlatform();
+  const running = stats.state !== "idle";
   const vendor =
-    stats.state === "idle" && stats.encoder.vendor === "unavailable"
-      ? "Standby"
+    !running && stats.encoder.vendor === "unavailable"
+      ? "Off"
       : (VENDOR_LABEL[stats.encoder.vendor] ?? stats.encoder.codec);
+
+  const liveSpec =
+    running && stats.height > 0
+      ? `${stats.height}p · ${stats.target_fps}fps · ${(stats.bitrate_kbps / 1000).toFixed(0)} Mbps`
+      : running
+        ? `${stats.target_fps}fps · ${(stats.bitrate_kbps / 1000).toFixed(0)} Mbps`
+        : "Replay Buffer Off";
 
   return (
     <aside
@@ -63,8 +74,8 @@ export function Sidebar({
             <div className="font-display text-[22px] leading-none tracking-[0.04em] text-[#F3ECE4]">
               KAGE
             </div>
-            <div className="mt-0.5 text-[10px] font-semibold tracking-[0.2em] text-[#94897E] uppercase">
-              Studio Engine
+            <div className="mt-0.5 text-[10px] font-semibold tracking-[0.18em] text-[#94897E] uppercase">
+              Instant Replay
             </div>
           </div>
         </div>
@@ -117,43 +128,61 @@ export function Sidebar({
           })}
         </nav>
 
-        {(activeProfileName || ecoActive) && (
-          <div className="flex flex-col gap-1.5 px-1">
-            {activeProfileName && (
-              <div className="rounded-[8px] border border-[#282320] bg-[#12100E] px-2.5 py-1.5 text-[11px]">
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[#94897E]">
-                  Active Profile
-                </div>
-                <div className="truncate font-medium text-[#E6C29F]">
-                  {activeProfileName}
-                </div>
-              </div>
-            )}
-            {ecoActive && (
-              <div className="rounded-[8px] border border-[#F5B971]/40 bg-[#1B1610] px-2.5 py-1 text-[11px] font-medium text-[#F5B971]">
-                ECO Capture Active
+        {/* Active Config Source & Mode Status */}
+        <div className="flex flex-col gap-1.5 px-1">
+          <div
+            className={`rounded-[8px] border bg-[#12100E] px-2.5 py-2 text-[11px] ${
+              needsRestart ? "border-[#F5B971]/60" : "border-[#282320]"
+            }`}
+          >
+            <div className="text-[10px] uppercase tracking-[0.14em] text-[#94897E]">
+              Active Config
+            </div>
+            <div
+              className="mt-0.5 truncate font-medium text-[#E6C29F]"
+              title={configSource.label}
+            >
+              {configSource.label}
+            </div>
+            <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-[#B5AA9F]">
+              {liveSpec}
+            </div>
+            {needsRestart && (
+              <div className="mt-1 font-mono text-[10px] font-medium text-[#F5B971]">
+                Restart needed to apply
               </div>
             )}
           </div>
-        )}
+          {ecoActive && (
+            <div
+              title="Adaptive ECO shortened the Replay Buffer to save battery or RAM"
+              className="rounded-[8px] border border-[#F5B971]/40 bg-[#1B1610] px-2.5 py-1 text-[11px] font-medium text-[#F5B971]"
+            >
+              Adaptive ECO Active
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Bottom Hardware & Storage Footprint */}
       <div className="rounded-[12px] border border-[#282320] bg-[#12100E] p-3 text-[11px]">
         <div className="flex items-center justify-between text-[#94897E]">
           <span>Encoder</span>
-          <span className="font-medium text-[#F3ECE4] truncate max-w-[104px]" title={stats.encoder.friendly_name}>
+          <span
+            className="font-medium text-[#F3ECE4] truncate max-w-[104px]"
+            title={stats.encoder.friendly_name}
+          >
             {vendor}
           </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[#94897E]">
-          <span>Ring RAM</span>
+          <span>Buffer RAM</span>
           <span className="tabular-nums font-medium text-[#B5AA9F]">
             {formatBytes(stats.ring_bytes)}
           </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[#94897E]">
-          <span>App RSS</span>
+          <span>App RAM</span>
           <span className="tabular-nums font-medium text-[#B5AA9F]">
             {formatBytes(stats.process_rss_bytes)}
           </span>

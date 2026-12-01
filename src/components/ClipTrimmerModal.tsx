@@ -381,7 +381,7 @@ export function ClipTrimmerModal({
     try {
       const pngB64 = await kage.extractFramePng(clip.path, playhead, 0);
       if (!pngB64) {
-        onToast("info", "Frame snapshot unavailable", "Preview stream has no local frame decoder.");
+        onToast("info", "Frame snapshot unavailable", "Wait for the video preview to load before saving a snapshot.");
         return;
       }
       const savedPath = await kage.snapshotToOutput(pngB64, clip.title);
@@ -429,11 +429,13 @@ export function ClipTrimmerModal({
 
   const saveButtonLabel = isExternal
     ? replaceExternal
-      ? "Replace Video"
-      : "Save to Library"
+      ? "Replace Original File"
+      : "Save Copy to Library"
     : keepOriginal
       ? "Save Trimmed Copy"
-      : "Save Trim";
+      : "Save Trim (Replaces Original)";
+
+  const canSplit = duration >= 0.7;
 
   return (
     <div
@@ -491,6 +493,7 @@ export function ClipTrimmerModal({
                 <button
                   type="button"
                   onClick={() => onToggleFavorite(clip)}
+                  title={clip.favorite ? "Remove from favorites" : "Add to favorites"}
                   aria-label={clip.favorite ? "Remove from favorites" : "Add to favorites"}
                   className={`grid h-8 w-8 place-items-center rounded-[8px] border transition-colors ${
                     clip.favorite
@@ -504,6 +507,7 @@ export function ClipTrimmerModal({
               <button
                 type="button"
                 onClick={onClose}
+                title="Close trimmer (Esc)"
                 aria-label="Close trimmer"
                 className="grid h-8 w-8 place-items-center rounded-[8px] border border-[#6E655E] bg-[#1A1715] text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4]"
               >
@@ -802,6 +806,7 @@ export function ClipTrimmerModal({
                   />
                   <button
                     type="submit"
+                    title="Add tag to clip"
                     aria-label="Add tag"
                     className="grid h-7 w-7 place-items-center rounded-[6px] border border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F]"
                   >
@@ -866,6 +871,7 @@ export function ClipTrimmerModal({
                 <button
                   type="button"
                   disabled={busy}
+                  title="Save the current video frame as a PNG image in your clips folder"
                   onClick={() => void handleSnapshot()}
                   className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#1A1715] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-50"
                 >
@@ -877,16 +883,22 @@ export function ClipTrimmerModal({
                   <>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !canSplit}
+                      title={
+                        canSplit
+                          ? `Split into Part A and Part B at playhead (${formatTimecode(playhead)})`
+                          : "Clip must be at least 0.7 seconds long to split"
+                      }
                       onClick={() => void handleSplit()}
                       className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#12100E] px-2.5 py-1.5 text-xs text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4] disabled:opacity-50"
                     >
                       <IconScissors className="h-3.5 w-3.5" />
-                      <span>Split (2 files)</span>
+                      <span>Split at Playhead</span>
                     </button>
 
                     <button
                       type="button"
+                      title="Copy video file to clipboard"
                       onClick={() =>
                         void kage
                           .copyClip(clip.path)
@@ -905,6 +917,7 @@ export function ClipTrimmerModal({
                   <>
                     <button
                       type="button"
+                      title={mac ? "Reveal video in Finder" : "Reveal video in File Explorer"}
                       onClick={() =>
                         void kage
                           .revealClip(clip.path)
@@ -918,6 +931,7 @@ export function ClipTrimmerModal({
 
                     <button
                       type="button"
+                      title="Open video in your default media player"
                       onClick={() =>
                         void kage
                           .openClip(clip.path)
@@ -938,6 +952,7 @@ export function ClipTrimmerModal({
                     <button
                       type="button"
                       disabled={busy}
+                      title="Delete this clip (asks for confirmation)"
                       onClick={() => setConfirmDelete(true)}
                       className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#C92A32]/60 bg-[#1A1011] px-3 py-1.5 text-xs font-medium text-[#FF6B6F] hover:border-[#FF6B6F]"
                     >
@@ -945,17 +960,34 @@ export function ClipTrimmerModal({
                       <span>Delete</span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleDelete()}
-                      className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#C92A32] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D9363E]"
-                    >
-                      Confirm Delete
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDelete()}
+                        className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#C92A32] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D9363E]"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmDelete(false)}
+                        className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-2.5 py-1.5 text-xs text-[#B5AA9F] hover:text-[#F3ECE4]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   ))}
 
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#B5AA9F] select-none">
+                <label
+                  title={
+                    isExternal
+                      ? "Check to overwrite the original video file on disk instead of saving a copy in KAGE Library"
+                      : "Check to keep the original clip untouched and save a separate trimmed copy"
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#B5AA9F] select-none"
+                >
                   <input
                     type="checkbox"
                     checked={isExternal ? replaceExternal : keepOriginal}
@@ -966,12 +998,21 @@ export function ClipTrimmerModal({
                     }
                     className="h-3.5 w-3.5 accent-[#E6C29F]"
                   />
-                  <span>{isExternal ? "Replace original file" : "Keep original"}</span>
+                  <span>{isExternal ? "Replace original file" : "Keep original clip"}</span>
                 </label>
 
                 <button
                   type="button"
                   disabled={busy}
+                  title={
+                    isExternal
+                      ? replaceExternal
+                        ? "Overwrites the selected external file with the trimmed range"
+                        : "Saves the trimmed range as a new file in your KAGE Library"
+                      : keepOriginal
+                        ? "Keeps the original file and saves a new trimmed copy"
+                        : "Replaces the original file with the trimmed range"
+                  }
                   onClick={() =>
                     void handleTrim(
                       isExternal ? replaceExternal : !keepOriginal,

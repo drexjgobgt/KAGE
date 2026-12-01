@@ -379,16 +379,25 @@ export function LibraryView({
                   <span>Delete</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmBatchDelete(false);
-                    onBatchDelete();
-                  }}
-                  className="rounded-[6px] bg-[#C92A32] px-3 py-1 font-semibold text-white hover:bg-[#D9363E]"
-                >
-                  Confirm Delete ({selectedPaths.size})
-                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmBatchDelete(false);
+                      onBatchDelete();
+                    }}
+                    className="rounded-[6px] bg-[#C92A32] px-3 py-1 font-semibold text-white hover:bg-[#D9363E]"
+                  >
+                    Confirm Delete ({selectedPaths.size})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBatchDelete(false)}
+                    className="rounded-[6px] border border-[#6E655E] bg-[#12100E] px-2.5 py-1 text-[#B5AA9F] hover:text-[#F3ECE4]"
+                  >
+                    Cancel
+                  </button>
+                </div>
               )}
             </div>
           )}

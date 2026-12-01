@@ -791,6 +791,21 @@ pub fn is_integrated_gpu(adapter_name: &str, vram_mb: u64) -> bool {
         || (n.contains("radeon") && n.contains("graphics"))
 }
 
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) const FS_STALL_BACKOFF_INITIAL_MS: u64 = 2_500;
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) const FS_STALL_BACKOFF_MAX_MS: u64 = 30_000;
+
+/// Computes the next `fs_stalled` proactive duplication refresh interval (ms):
+/// starts at 2.5 s and doubles on each consecutive fullscreen stall up to 30 s.
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) fn next_fs_stall_backoff_ms(current_ms: u64) -> u64 {
+    current_ms
+        .max(FS_STALL_BACKOFF_INITIAL_MS)
+        .saturating_mul(2)
+        .min(FS_STALL_BACKOFF_MAX_MS)
+}
+
 pub fn default_output_dir() -> PathBuf {
     #[cfg(windows)]
     {
@@ -1568,7 +1583,7 @@ mod win {
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
-        THREAD_PRIORITY_NORMAL,
+        THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
 
@@ -2038,7 +2053,7 @@ mod win {
         dst_w: u32,
         dst_h: u32,
         fps: u32,
-        performance_mode: bool,
+        optimal_speed: bool,
     }
 
     impl ColorConverter {
@@ -2052,7 +2067,7 @@ mod win {
             dst_w: u32,
             dst_h: u32,
             fps: u32,
-            performance_mode: bool,
+            optimal_speed: bool,
         ) -> RResult<Self> {
             let src_w = src_w.max(2);
             let src_h = src_h.max(2);
@@ -2076,7 +2091,7 @@ mod win {
                     },
                     OutputWidth: dst_w,
                     OutputHeight: dst_h,
-                    Usage: if performance_mode {
+                    Usage: if optimal_speed {
                         D3D11_VIDEO_USAGE_OPTIMAL_SPEED
                     } else {
                         D3D11_VIDEO_USAGE_PLAYBACK_NORMAL
@@ -2263,7 +2278,7 @@ mod win {
                     dst_w,
                     dst_h,
                     fps,
-                    performance_mode,
+                    optimal_speed,
                 })
             }
         }
@@ -2306,7 +2321,7 @@ mod win {
                 self.dst_w,
                 self.dst_h,
                 self.fps,
-                self.performance_mode,
+                self.optimal_speed,
             )?;
             Ok(true)
         }
@@ -2552,9 +2567,13 @@ mod win {
                     let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncCommonLowLatency, 1);
                     let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncMPVGOPSize, fps);
                     let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncVideoMaxNumRefFrame, 1);
-                    if performance_mode {
-                        let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncCommonQuality, 55);
-                        let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncCommonQualityVsSpeed, 80);
+                    let low_impact = performance_mode || is_integrated_gpu(adapter_name, vram_mb);
+                    if low_impact {
+                        if performance_mode {
+                            let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncCommonQuality, 55);
+                        }
+                        // AVEncCommonQualityVsSpeed: 0 = fastest / lowest quality, 100 = slowest / highest quality.
+                        let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncCommonQualityVsSpeed, 20);
                         let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0);
                     }
                 }
@@ -3282,15 +3301,19 @@ mod win {
         }
     }
 
-    pub(super) fn boost_thread(performance_mode: bool) {
-        let priority = if performance_mode {
-            THREAD_PRIORITY_NORMAL
-        } else {
-            THREAD_PRIORITY_ABOVE_NORMAL
+    pub(super) fn apply_capture_thread_priority(performance_mode: bool, integrated_gpu: bool) {
+        let priority = match (performance_mode, integrated_gpu) {
+            (true, true) => THREAD_PRIORITY_BELOW_NORMAL,
+            (true, false) | (false, true) => THREAD_PRIORITY_NORMAL,
+            (false, false) => THREAD_PRIORITY_ABOVE_NORMAL,
         };
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), priority);
         }
+    }
+
+    pub(super) fn boost_thread(performance_mode: bool) {
+        apply_capture_thread_priority(performance_mode, false);
     }
 
     pub(super) fn capture_loop(
@@ -3312,6 +3335,7 @@ mod win {
         let mut backoff_ms = 40u64;
         let mut locked_canvas: Option<(u32, u32)> = None;
         let mut startup_failures = 0u32;
+        let mut warned_igpu_game_mode = false;
 
         'outer: while !shared.stop_requested.load(Ordering::Acquire) {
             let mut gfx = match GraphicsStack::create(cfg.monitor_index) {
@@ -3332,6 +3356,13 @@ mod win {
 
             let integrated_gpu = is_integrated_gpu(&gfx.adapter_name, gfx.vram_mb);
             *shared.integrated_gpu.write() = integrated_gpu;
+            apply_capture_thread_priority(cfg.performance_mode, integrated_gpu);
+            let low_impact = cfg.performance_mode || integrated_gpu;
+            if low_impact {
+                if let Ok(dxgi_dev) = gfx.device.cast::<IDXGIDevice>() {
+                    let _ = unsafe { dxgi_dev.SetGPUThreadPriority(-4) };
+                }
+            }
             if integrated_gpu && cfg.performance_mode {
                 cfg.target_fps = cfg.target_fps.min(30);
                 cfg.max_height = if cfg.max_height == 0 {
@@ -3340,6 +3371,13 @@ mod win {
                     cfg.max_height.min(720)
                 };
                 cfg.bitrate_kbps = cfg.bitrate_kbps.min(6_000);
+            } else if integrated_gpu && !warned_igpu_game_mode {
+                warned_igpu_game_mode = true;
+                log::warn!(
+                    "[kage] integrated GPU detected ({}, {} MB VRAM) with Game Mode off; applying low-impact capture profile — enabling Game Mode is recommended for best gaming FPS",
+                    gfx.adapter_name,
+                    gfx.vram_mb
+                );
             }
             *shared.effective_target_fps.write() = cfg.target_fps;
             *shared.effective_bitrate_kbps.write() = cfg.bitrate_kbps;
@@ -3366,7 +3404,7 @@ mod win {
                 dst_w,
                 dst_h,
                 cfg.target_fps,
-                cfg.performance_mode,
+                low_impact,
             ) {
                 Ok(c) => c,
                 Err(e) => {
@@ -3416,7 +3454,7 @@ mod win {
                             dst_w,
                             dst_h,
                             cfg.target_fps,
-                            cfg.performance_mode,
+                            low_impact,
                         )
                         .and_then(|c| {
                             converter = c;
@@ -3491,6 +3529,7 @@ mod win {
             let mut last_fg_hwnd = current_fg_hwnd();
             let mut fg_changed_at: Option<Instant> = None;
             let mut last_proactive_reacquire = Instant::now();
+            let mut fs_stall_backoff_ms = FS_STALL_BACKOFF_INITIAL_MS;
             let mut consecutive_acquire_errors = 0u32;
             let mut consecutive_convert_errors = 0u32;
             let mut consecutive_encode_failures = 0u32;
@@ -3621,7 +3660,7 @@ mod win {
                 }
 
                 if gfx.duplication.is_some()
-                    && (fg_just_changed || last_mode_check.elapsed() >= Duration::from_millis(200))
+                    && (fg_just_changed || last_mode_check.elapsed() >= Duration::from_millis(1000))
                 {
                     last_mode_check = Instant::now();
                     if let Err(e) = unsafe { gfx.device.GetDeviceRemovedReason() } {
@@ -3646,8 +3685,9 @@ mod win {
                     let fg_stalled = fg_changed_at.is_some_and(|t| {
                         t.elapsed() >= Duration::from_millis(450) && last_present_at < t
                     });
-                    let fs_stalled = last_present_at.elapsed() >= Duration::from_millis(2500)
-                        && last_proactive_reacquire.elapsed() >= Duration::from_millis(2500)
+                    let fs_stall_interval = Duration::from_millis(fs_stall_backoff_ms);
+                    let fs_stalled = last_present_at.elapsed() >= fs_stall_interval
+                        && last_proactive_reacquire.elapsed() >= fs_stall_interval
                         && is_foreground_fullscreen(&gfx.monitor_rect);
 
                     if factory_stale
@@ -3664,6 +3704,9 @@ mod win {
                         dupl_next_retry = Instant::now();
                         dupl_backoff_ms = 40;
                         last_proactive_reacquire = Instant::now();
+                        if fs_stalled {
+                            fs_stall_backoff_ms = next_fs_stall_backoff_ms(fs_stall_backoff_ms);
+                        }
                         fg_changed_at = None;
                         shared.set_state(EngineState::Recovering);
                         continue;
@@ -3696,6 +3739,7 @@ mod win {
                                                 has_converted_frame = true;
                                                 dupl_saw_real_frame = true;
                                                 last_present_at = Instant::now();
+                                                fs_stall_backoff_ms = FS_STALL_BACKOFF_INITIAL_MS;
                                                 fg_changed_at = None;
                                                 consecutive_convert_errors = 0;
                                                 frame_ready = true;
@@ -5000,6 +5044,40 @@ mod integrated_gpu_tests {
     #[test]
     fn amd_discrete_is_not_integrated() {
         assert!(!is_integrated_gpu("AMD Radeon RX 6800 XT", 16384));
+    }
+}
+
+#[cfg(test)]
+mod fs_stall_backoff_tests {
+    use super::{
+        next_fs_stall_backoff_ms, FS_STALL_BACKOFF_INITIAL_MS, FS_STALL_BACKOFF_MAX_MS,
+    };
+
+    #[test]
+    fn doubles_from_initial_up_to_cap() {
+        let mut backoff = FS_STALL_BACKOFF_INITIAL_MS;
+        assert_eq!(backoff, 2_500);
+        backoff = next_fs_stall_backoff_ms(backoff);
+        assert_eq!(backoff, 5_000);
+        backoff = next_fs_stall_backoff_ms(backoff);
+        assert_eq!(backoff, 10_000);
+        backoff = next_fs_stall_backoff_ms(backoff);
+        assert_eq!(backoff, 20_000);
+        backoff = next_fs_stall_backoff_ms(backoff);
+        assert_eq!(backoff, FS_STALL_BACKOFF_MAX_MS);
+        backoff = next_fs_stall_backoff_ms(backoff);
+        assert_eq!(backoff, FS_STALL_BACKOFF_MAX_MS);
+    }
+
+    #[test]
+    fn clamps_sub_initial_and_overflow_inputs() {
+        assert_eq!(next_fs_stall_backoff_ms(0), 5_000);
+        assert_eq!(next_fs_stall_backoff_ms(1_000), 5_000);
+        assert_eq!(
+            next_fs_stall_backoff_ms(FS_STALL_BACKOFF_MAX_MS),
+            FS_STALL_BACKOFF_MAX_MS
+        );
+        assert_eq!(next_fs_stall_backoff_ms(u64::MAX), FS_STALL_BACKOFF_MAX_MS);
     }
 }
 

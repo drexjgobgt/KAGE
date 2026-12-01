@@ -610,6 +610,9 @@ export const kage = {
     if (patch.targetFps !== undefined) sim.targetFps = patch.targetFps;
     if (patch.bitrateKbps !== undefined) sim.bitrateKbps = patch.bitrateKbps;
     if (patch.codec !== undefined) sim.codec = patch.codec;
+    if (patch.performanceMode !== undefined) sim.performanceMode = patch.performanceMode;
+    if (patch.captureSystemAudio !== undefined) sim.audioSystem = patch.captureSystemAudio;
+    if (patch.captureMicrophone !== undefined) sim.audioMic = patch.captureMicrophone;
     if (patch.organizeByGame !== undefined) sim.organizeByGame = patch.organizeByGame;
     if (patch.privacyPauseWhenUnfocused === false) sim.setPrivacyGate(false);
     return browserSettings;

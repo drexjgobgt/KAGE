@@ -208,7 +208,7 @@ mod imp {
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_NORMAL,
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL,
     };
     use windows::Win32::System::Variant::VT_BLOB;
     use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
@@ -1397,12 +1397,7 @@ mod imp {
         privacy_gate: Arc<AtomicBool>,
     ) {
         unsafe {
-            let priority = if performance_mode {
-                THREAD_PRIORITY_NORMAL
-            } else {
-                THREAD_PRIORITY_ABOVE_NORMAL
-            };
-            let _ = SetThreadPriority(GetCurrentThread(), priority);
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
 
             let poll_ms: u64 = if performance_mode { 10 } else { 8 };
             let split_tracks = separate_tracks && system && mic;

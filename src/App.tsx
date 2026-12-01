@@ -5,6 +5,12 @@ import { Sidebar, type AppTab } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { TransportBar } from "./components/TransportBar";
 import { DEFAULT_SETTINGS, kage } from "./lib/bridge";
+import {
+  getIgpuRecommendation,
+  getPendingRestartInfo,
+  normalizeCodec,
+  resolveActiveConfigSource,
+} from "./lib/configState";
 import { formatBytes, formatDuration } from "./lib/format";
 import {
   DEFAULT_GALLERY_STATE,
@@ -355,8 +361,8 @@ export default function App() {
         pushToast(
           "ok",
           isDirectRec
-            ? "Recording saved to MP4"
-            : `Replay saved in ${payload.flushMs.toFixed(1)} ms`,
+            ? "Recording saved"
+            : `Instant Replay saved in ${payload.flushMs.toFixed(1)} ms`,
           `${payload.clip.file_name} (${formatDuration(payload.clip.duration_seconds)}, ${formatBytes(
             payload.clip.size_bytes,
           )})`,
@@ -456,22 +462,22 @@ export default function App() {
   const handleToggleBuffer = useCallback(async () => {
     setBusy(true);
     try {
-      const armed =
+      const bufferOn =
         (stats.state === "buffering" || stats.state === "flushing") &&
         stats.ring_enabled;
-      const next = armed
+      const next = bufferOn
         ? await kage.stopBuffer()
         : await kage.startBuffer(settings.bufferSeconds, settings.targetFps);
       setStats(next);
       pushToast(
-        armed ? "warn" : "ok",
-        armed ? "Buffer disarmed" : "Buffer armed",
-        armed
-          ? "Rolling ring history released from RAM."
-          : `${settings.bufferSeconds}s rolling window active.`,
+        bufferOn ? "warn" : "ok",
+        bufferOn ? "Replay Buffer Off" : "Replay Buffer On",
+        bufferOn
+          ? "Buffered footage cleared from RAM."
+          : `Recording the last ${settings.bufferSeconds}s in RAM.`,
       );
     } catch (e) {
-      pushToast("err", "Buffer toggle failed", String(e));
+      pushToast("err", "Replay Buffer toggle failed", String(e));
       void refreshMacPermissions();
     } finally {
       setBusy(false);
@@ -487,8 +493,8 @@ export default function App() {
       if (!wasRec) {
         pushToast(
           "info",
-          "Direct recording started",
-          `Press ${formatHotkeyLabel(settings.hotkeyRecord, mac)} or Stop Recording to finish MP4.`,
+          "Recording started",
+          `Press ${formatHotkeyLabel(settings.hotkeyRecord, mac)} or Stop Recording to save MP4.`,
         );
       }
     } catch (e) {
@@ -573,19 +579,19 @@ export default function App() {
         const profile = next.profiles.find((p) => p.id === profileId);
         const needsRestart =
           !!profile &&
-          (profile.codec !== prev.codec ||
+          (normalizeCodec(profile.codec) !== normalizeCodec(prev.codec) ||
             profile.bitrateKbps !== prev.bitrateKbps ||
             profile.targetFps !== prev.targetFps);
         pushToast(
           "ok",
-          profile ? `${profile.name} profile active` : "Profile applied",
+          profile ? `${profile.name} profile applied` : "Profile applied",
           needsRestart
-            ? `Buffer ${next.bufferSeconds}s live. Restart engine in Settings or Telemetry for codec or FPS changes.`
-            : `Buffer ${next.bufferSeconds}s at ${next.targetFps}fps live now.`,
+            ? `Replay Buffer (${next.bufferSeconds}s) is live. Click Restart Engine to apply FPS, bitrate, or codec.`
+            : `Replay Buffer (${next.bufferSeconds}s at ${next.targetFps} fps) is live now.`,
         );
         const exe = gameExe ?? foreground?.exe;
         if (source === "auto" && profile && exe) {
-          void kage.notify(`${profile.name} profile active`, `${exe}: buffer ${next.bufferSeconds}s`);
+          void kage.notify(`${profile.name} profile active`, `${exe}: ${next.bufferSeconds}s Replay Buffer`);
         }
       } catch (e) {
         pushToast("err", "Could not apply profile", String(e));
@@ -666,10 +672,10 @@ export default function App() {
             privacyHysteresis.current!.commit(gate);
             pushToast(
               "info",
-              gate ? "Privacy mode paused" : "Privacy mode resumed",
+              gate ? "Privacy Pause active" : "Privacy Pause ended",
               gate
-                ? "Desktop or KAGE focused. Rolling history cleared."
-                : "Game capture resumed.",
+                ? "Desktop or KAGE is focused. Replay Buffer paused and cleared."
+                : "Replay Buffer resumed.",
             );
           } catch {
             /* retry next poll */
@@ -743,10 +749,10 @@ export default function App() {
         setEcoActive(flip);
         pushToast(
           "info",
-          flip ? "ECO mode active" : "ECO mode off",
+          flip ? "Adaptive ECO active" : "Adaptive ECO off",
           flip
-            ? `${decision.reason === "battery" ? "Battery low" : "Low free RAM"}: buffer set to ${target}s.`
-            : `Full ${s.bufferSeconds}s buffer restored.`,
+            ? `${decision.reason === "battery" ? "Battery low" : "Low free RAM"}: Replay Buffer shortened to ${target}s.`
+            : `Full ${s.bufferSeconds}s Replay Buffer restored.`,
         );
       } catch {
         /* retry next poll */
@@ -827,7 +833,7 @@ export default function App() {
         setMacPermissions(perms);
         if (kind === "screen") {
           if (granted || perms.screenRecording === "granted") {
-            pushToast("ok", "Screen Recording granted", "You can now arm the replay buffer.");
+            pushToast("ok", "Screen Recording granted", "You can now turn on the Replay Buffer.");
           } else {
             pushToast(
               "info",
@@ -903,8 +909,29 @@ export default function App() {
     [pushToast],
   );
 
-  const activeProfileName =
-    settings.profiles.find((p) => p.id === activeProfileId)?.name ?? null;
+  const configSource = useMemo(
+    () => resolveActiveConfigSource(settings, activeProfileId),
+    [settings, activeProfileId],
+  );
+  const pendingRestart = useMemo(
+    () => getPendingRestartInfo(settings, stats),
+    [settings, stats],
+  );
+  const igpuRecommendation = useMemo(
+    () => getIgpuRecommendation(stats, settings, monitors),
+    [stats, settings, monitors],
+  );
+
+  const handleEnableGameMode = useCallback(async () => {
+    await patchSettings({ performanceMode: true });
+    pushToast(
+      "ok",
+      "Game Mode turned on",
+      stats.state !== "idle"
+        ? "Click Restart Engine to apply the lower FPS impact cap now."
+        : "Game Mode will apply next time Replay Buffer or Recording starts.",
+    );
+  }, [patchSettings, pushToast, stats.state]);
 
   return (
     <div
@@ -956,7 +983,8 @@ export default function App() {
           clipCount={clips.length}
           stats={stats}
           diskFreeBytes={diskFreeBytes}
-          activeProfileName={activeProfileName}
+          configSource={configSource}
+          needsRestart={pendingRestart.needsRestart}
           ecoActive={ecoActive}
         />
 
@@ -974,9 +1002,15 @@ export default function App() {
               busy={busy}
               sessionSaves={sessionSaves}
               sessionBytes={sessionBytes}
+              configSource={configSource}
+              pendingRestart={pendingRestart}
+              igpuRecommendation={igpuRecommendation}
               onSaveReplay={(sec) => void handleSaveReplay(sec)}
               onToggleRecord={() => void handleToggleRecord()}
               onToggleBuffer={() => void handleToggleBuffer()}
+              onRestartEngine={handleRestartEngine}
+              onEnableGameMode={() => void handleEnableGameMode()}
+              onOpenTelemetry={() => setTab("telemetry")}
               onPatchSettings={(p) => void patchSettings(p)}
               onOpenClip={handleOpenClip}
               onCopyClip={handleCopyClip}
@@ -1076,11 +1110,14 @@ export default function App() {
           {tab === "profiles" && (
             <ProfilesView
               settings={settings}
-              activeProfileId={activeProfileId}
+              stats={stats}
+              configSource={configSource}
+              pendingRestart={pendingRestart}
               foreground={foreground}
               busy={busy}
               onPatchSettings={(p) => void patchSettings(p)}
               onApplyProfile={(id) => void applyProfile(id, "manual")}
+              onRestartEngine={handleRestartEngine}
               onSaveProfile={async (profile: CaptureProfile) => {
                 try {
                   const next = await kage.saveProfile(profile);
@@ -1120,6 +1157,8 @@ export default function App() {
             <TelemetryView
               stats={stats}
               diskFreeBytes={diskFreeBytes}
+              configSource={configSource}
+              pendingRestart={pendingRestart}
               busy={busy}
               onRestartEngine={handleRestartEngine}
               onSimulateDeviceLoss={() =>
@@ -1146,8 +1185,13 @@ export default function App() {
               macPermissions={macPermissions}
               permissionBusy={permissionBusy}
               busy={busy}
+              ecoActive={ecoActive}
+              configSource={configSource}
+              pendingRestart={pendingRestart}
+              igpuRecommendation={igpuRecommendation}
               onPatchSettings={(p) => void patchSettings(p)}
               onRestartEngine={handleRestartEngine}
+              onEnableGameMode={() => void handleEnableGameMode()}
               onChooseOutputFolder={() => void chooseOutputFolder()}
               onOpenOutputFolder={() =>
                 void kage
@@ -1243,7 +1287,7 @@ export default function App() {
             >
               <div className="font-semibold text-[#F3ECE4]">{t.title}</div>
               {t.detail && (
-                <div className="mt-0.5 text-[11px] text-[#B5AA9F] break-all">
+                <div className="mt-0.5 text-[11px] text-[#B5AA9F] break-words">
                   {t.detail}
                 </div>
               )}

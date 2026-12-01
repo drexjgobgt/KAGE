@@ -75,7 +75,17 @@ export class SimEngine {
   targetFps = FPS;
   bitrateKbps = 12_000;
   codec: "h264" | "hevc" = "h264";
+  performanceMode = true;
+  audioSystem = true;
+  audioMic = false;
   organizeByGame = true;
+
+  private liveTargetFps = FPS;
+  private liveBitrateKbps = 12_000;
+  private liveCodec: "h264" | "hevc" = "h264";
+  private livePerformanceMode = true;
+  private liveAudioSystem = true;
+  private liveAudioMic = false;
 
   private profiles: CaptureProfile[] = [
     {
@@ -249,6 +259,12 @@ export class SimEngine {
     this.ringEnabled = enableRing;
     this.state = "starting";
     this.lastError = null;
+    this.livePerformanceMode = this.performanceMode;
+    this.liveTargetFps = this.performanceMode ? Math.min(this.targetFps, 60) : this.targetFps;
+    this.liveBitrateKbps = this.bitrateKbps;
+    this.liveCodec = this.codec;
+    this.liveAudioSystem = this.audioSystem;
+    this.liveAudioMic = this.audioMic;
 
     if (typeof document !== "undefined") {
       const canvas = document.createElement("canvas");
@@ -446,31 +462,31 @@ export class SimEngine {
       state: this.state,
       encoder: {
         vendor: "nvenc",
-        friendly_name: "NVIDIA H.264 Encoder MFT (simulated)",
-        codec: "H.264",
+        friendly_name: `NVIDIA ${this.liveCodec === "hevc" ? "HEVC" : "H.264"} Encoder MFT (simulated)`,
+        codec: this.liveCodec === "hevc" ? "HEVC" : "H.264",
         hardware: true,
         adapter_name: "Simulated RTX Adapter",
         dedicated_vram_mb: 8192,
       },
       width: 1920,
       height: 1080,
-      target_fps: this.targetFps,
-      bitrate_kbps: this.bitrateKbps,
-      performance_mode: true,
+      target_fps: this.liveTargetFps,
+      bitrate_kbps: this.liveBitrateKbps,
+      performance_mode: this.livePerformanceMode,
       integrated_gpu: false,
-      capture_fps: this.running ? this.measuredFps || this.targetFps : 0,
+      capture_fps: this.running ? this.measuredFps || this.liveTargetFps : 0,
       buffer_seconds: this.bufferSeconds,
       buffered_seconds: buffered,
       ring_bytes: this.ringBytes(),
-      ring_frames: Math.round(buffered * this.targetFps),
+      ring_frames: Math.round(buffered * this.liveTargetFps),
       process_rss_bytes:
         (this.running ? 34 : 17) * 1024 * 1024 + this.ringBytes() * 0.04,
       encode_ms_avg: this.running ? 1.1 + jitter * 0.4 : 0,
       gpu_submit_ms_avg: this.running ? 0.24 + jitter * 0.12 : 0,
       dropped_frames: this.droppedFrames,
       device_resets: this.deviceResets,
-      audio_system: true,
-      audio_mic: false,
+      audio_system: this.liveAudioSystem,
+      audio_mic: this.liveAudioMic,
       audio_drift_ms: this.running ? Math.sin(performance.now() / 4200) * 1.4 : 0,
       audio_error: null,
       privacy_active: this.privacyGated,
@@ -527,11 +543,11 @@ export class SimEngine {
     gameOverride?: string,
   ): Promise<{ clip: ClipMetadata; flushMs: number }> {
     if (!this.running || !this.ringEnabled) {
-      throw new Error("Replay buffer is not armed. Press Arm Buffer first.");
+      throw new Error("Replay Buffer is off. Turn on Replay Buffer first.");
     }
     if (this.privacyGated) {
       throw new Error(
-        "Privacy mode: nothing recorded because no game is focused. Focus a game to arm the buffer again.",
+        "Privacy Pause is active while no game is focused. Switch to a game to resume Replay Buffer.",
       );
     }
     const t0 = performance.now();

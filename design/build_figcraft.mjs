@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const cmds = [];
 let nextId = 2; // Page 1 already exists with id = 1
@@ -663,6 +666,655 @@ text({ name: "StorPath", characters: "Output Folder: %USERPROFILE%\\Videos\\KAGE
 text({ name: "StorGameMode", characters: "Game Mode: ON (1080p60 cap, speed-first MFT)", x: 24, y: 120, parent: storPanel, props: { fontFamily: "Inter", fontSize: 13, fill: C.textSecondary } });
 text({ name: "StorPrivacy", characters: "Privacy Gate: Auto-pause when no game is focused", x: 24, y: 164, parent: storPanel, props: { fontFamily: "Inter", fontSize: 13, fill: C.textSecondary } });
 
-const outPath = path.join("d:", "awtmin", "kage", "design", "kage_commands.json");
+// =========================================================================
+// PAGE 3: UI Clarity v2.2 (Before / After for every changed screen)
+// =========================================================================
+const clarityPage = addPage("UI Clarity v2.2", "#050504");
+
+const C2 = {
+  ...C,
+  okBg: "#101A14",
+  warnBg: "#1B1610",
+  recBg: "#241112",
+  accentBg: "#241D15",
+};
+
+function buildClarityShell(frameName, xOffset, yOffset, activeNav, opts = {}) {
+  const isAfter = Boolean(opts.after);
+  const root = createFrame({
+    name: frameName,
+    x: xOffset,
+    y: yOffset,
+    width: 1280,
+    height: 820,
+    parent: clarityPage,
+    props: { fill: C2.bg, clip: true },
+  });
+
+  // 38px TitleBar
+  const titlebar = createFrame({
+    name: `${frameName}-TitleBar`,
+    x: 0,
+    y: 0,
+    width: 1280,
+    height: 38,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: "TbDiv", x: 0, y: 37, width: 1280, height: 1, parent: titlebar, props: { fill: C2.divider } });
+  text({ name: "TbBrand", characters: "KAGE STUDIO", x: 16, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary, letterSpacing: 2 } });
+
+  // Status pill in TitleBar
+  const pillText = isAfter
+    ? (opts.titlePill ?? "Replay On · 58s")
+    : (opts.titlePill ?? "Armed 58s");
+  rect({
+    name: "TbPill",
+    x: 124,
+    y: 7,
+    width: isAfter ? 128 : 104,
+    height: 24,
+    parent: titlebar,
+    props: { fill: C2.okBg, cornerRadius: 6, stroke: C2.ok, strokeWeight: 1 },
+  });
+  circle({ name: "TbDot", x: 134, y: 16, size: 6, parent: titlebar, props: { fill: C2.ok } });
+  text({ name: "TbPillTxt", characters: pillText, x: 146, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.ok } });
+
+  text({
+    name: "TbSpec",
+    characters: isAfter ? "1920x1080 · 60 fps · 12 Mbps" : "1920x1080 60fps",
+    x: isAfter ? 266 : 242,
+    y: 12,
+    parent: titlebar,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted },
+  });
+
+  // Version tag (BEFORE vs AFTER) in center-right of titlebar for design review clarity
+  rect({
+    name: "TagBadge",
+    x: 820,
+    y: 7,
+    width: 170,
+    height: 24,
+    parent: titlebar,
+    props: {
+      fill: isAfter ? C2.accentBg : C2.warnBg,
+      cornerRadius: 6,
+      stroke: isAfter ? C2.accent : C2.warn,
+      strokeWeight: 1,
+    },
+  });
+  text({
+    name: "TagTxt",
+    characters: isAfter ? "AFTER · UI CLARITY v2.2" : "BEFORE · v2.1 AUDIT",
+    x: 834,
+    y: 12,
+    parent: titlebar,
+    props: { fontFamily: "Inter", fontSize: 10, fill: isAfter ? C2.accent : C2.warn, letterSpacing: 1 },
+  });
+
+  rect({ name: "TbFolder", x: 1030, y: 6, width: 100, height: 26, parent: titlebar, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "TbFolderTxt", characters: "Clips Folder", x: 1048, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  text({ name: "TbWin", characters: "_    []    x", x: 1188, y: 11, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // 204px Sidebar
+  const sidebar = createFrame({
+    name: `${frameName}-Sidebar`,
+    x: 0,
+    y: 38,
+    width: 204,
+    height: 714,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: "SbDiv", x: 203, y: 0, width: 1, height: 714, parent: sidebar, props: { fill: C2.divider } });
+  rect({ name: "SbLogo", x: 14, y: 16, width: 32, height: 32, parent: sidebar, props: { fill: C2.surface, cornerRadius: 7, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "SbLogoK", characters: "K", x: 25, y: 22, parent: sidebar, props: { fontFamily: "Playfair Display", fontSize: 18, fill: C2.accent } });
+  text({ name: "SbName", characters: "KAGE", x: 56, y: 14, parent: sidebar, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({
+    name: "SbSub",
+    characters: isAfter ? "INSTANT REPLAY" : "STUDIO ENGINE",
+    x: 56,
+    y: 38,
+    parent: sidebar,
+    props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.4 },
+  });
+
+  const navs = ["Studio", "Library", "Profiles", "Telemetry", "Settings"];
+  navs.forEach((label, idx) => {
+    const ny = 72 + idx * 40;
+    const active = label === activeNav;
+    if (active) {
+      rect({
+        name: `NavAct-${label}`,
+        x: 12,
+        y: ny,
+        width: 180,
+        height: 34,
+        parent: sidebar,
+        props: { fill: C2.elevated, cornerRadius: 10, stroke: C2.borderControl, strokeWeight: 1 },
+      });
+    }
+    text({
+      name: `NavLbl-${label}`,
+      characters: label,
+      x: 28,
+      y: ny + 9,
+      parent: sidebar,
+      props: { fontFamily: "Inter", fontSize: 13, fill: active ? C2.text : C2.textSecondary },
+    });
+    if (label === "Library") {
+      rect({ name: "NavBadge", x: 158, y: ny + 7, width: 24, height: 20, parent: sidebar, props: { fill: C2.surface, cornerRadius: 5, stroke: C2.divider, strokeWeight: 1 } });
+      text({ name: "NavBadgeTxt", characters: "4", x: 167, y: ny + 10, parent: sidebar, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+    }
+  });
+
+  // Active Config Card in Sidebar
+  const cfgCard = createFrame({
+    name: "SbConfigCard",
+    x: 12,
+    y: 292,
+    width: 180,
+    height: isAfter ? 86 : 48,
+    parent: sidebar,
+    props: { fill: C2.surface, cornerRadius: 10, stroke: isAfter && opts.needsRestart ? C2.warn : C2.divider, strokeWeight: 1 },
+  });
+  text({
+    name: "SbCfgK",
+    characters: isAfter ? "ACTIVE CONFIG" : "ACTIVE PROFILE",
+    x: 12,
+    y: 10,
+    parent: cfgCard,
+    props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.2 },
+  });
+  text({
+    name: "SbCfgV",
+    characters: isAfter ? (opts.configSource ?? "Custom Settings") : "Default",
+    x: 12,
+    y: 25,
+    parent: cfgCard,
+    props: { fontFamily: "Inter", fontSize: 12, fill: C2.accent },
+  });
+  if (isAfter) {
+    text({
+      name: "SbCfgLive",
+      characters: opts.liveSpec ?? "Live: 1080p · 60 fps · 12 Mbps",
+      x: 12,
+      y: 44,
+      parent: cfgCard,
+      props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary },
+    });
+    if (opts.needsRestart) {
+      text({
+        name: "SbCfgWarn",
+        characters: "Restart needed to apply",
+        x: 12,
+        y: 62,
+        parent: cfgCard,
+        props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn },
+      });
+    } else {
+      text({
+        name: "SbCfgOk",
+        characters: "All settings live",
+        x: 12,
+        y: 62,
+        parent: cfgCard,
+        props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok },
+      });
+    }
+  }
+
+  // Bottom Hardware Card
+  const hw = createFrame({
+    name: "SbHwCard",
+    x: 12,
+    y: 590,
+    width: 180,
+    height: 112,
+    parent: sidebar,
+    props: { fill: C2.surface, cornerRadius: 12, stroke: C2.divider, strokeWeight: 1 },
+  });
+  const hwRows = isAfter
+    ? [
+        ["Encoder", "NVIDIA NVENC", C2.text],
+        ["Buffer RAM", "88.2 MB", C2.textSecondary],
+        ["App RAM", "36.4 MB", C2.textSecondary],
+        ["Disk Free", "184.0 GB", C2.text],
+      ]
+    : [
+        ["Encoder", "NVIDIA NVENC", C2.text],
+        ["Ring RAM", "88.2 MB", C2.textSecondary],
+        ["App RSS", "36.4 MB", C2.textSecondary],
+        ["Disk Free", "184.0 GB", C2.text],
+      ];
+  hwRows.forEach(([k, v, col], idx) => {
+    const ry = 12 + idx * 23;
+    text({ name: `HwK-${idx}`, characters: k, x: 12, y: ry, parent: hw, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+    text({ name: `HwV-${idx}`, characters: v, x: 96, y: ry, parent: hw, props: { fontFamily: "Inter", fontSize: 11, fill: col } });
+  });
+
+  // 68px Bottom TransportBar
+  const tb = createFrame({
+    name: `${frameName}-TransportBar`,
+    x: 0,
+    y: 752,
+    width: 1280,
+    height: 68,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: "TrDiv", x: 0, y: 0, width: 1280, height: 1, parent: tb, props: { fill: C2.divider } });
+  circle({ name: "TrDot", x: 18, y: 21, size: 8, parent: tb, props: { fill: C2.ok } });
+  text({
+    name: "TrMain",
+    characters: isAfter ? "Replay Buffer On · 58s / 60s (97%)" : "Buffer 58s / 60s (97%)",
+    x: 34,
+    y: 17,
+    parent: tb,
+    props: { fontFamily: "Inter", fontSize: 12, fill: C2.text },
+  });
+  text({
+    name: "TrSub",
+    characters: isAfter ? "60 fps · 12 Mbps · Buffer RAM 88.2 MB" : "60 fps / 12 Mbps / Ring 88.2 MB",
+    x: 34,
+    y: 38,
+    parent: tb,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted },
+  });
+
+  rect({ name: "TrSave", x: 800, y: 16, width: 162, height: 36, parent: tb, props: { fill: C2.accent, cornerRadius: 18 } });
+  text({ name: "TrSaveTxt", characters: "Save Replay  Alt+C", x: 820, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.bg } });
+
+  rect({ name: "TrRec", x: 974, y: 16, width: 116, height: 36, parent: tb, props: { fill: "#1A1212", cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: "TrRecTxt", characters: "REC  Alt+R", x: 996, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.recText } });
+
+  rect({ name: "TrTog", x: 1102, y: 16, width: 162, height: 36, parent: tb, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({
+    name: "TrTogTxt",
+    characters: isAfter ? "Buffer Off  Alt+Shift+C" : "Disarm  Alt+Shift+C",
+    x: 1116,
+    y: 26,
+    parent: tb,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.text },
+  });
+
+  const main = createFrame({
+    name: `${frameName}-Main`,
+    x: 204,
+    y: 38,
+    width: 1076,
+    height: 714,
+    parent: root,
+    props: { fill: C2.bg, clip: true },
+  });
+
+  return { root, main };
+}
+
+// Helper for a double-bezel card inside clarity frames
+function bezelCard(parent, name, x, y, width, height, opts = {}) {
+  const outer = createFrame({
+    name: `${name}-Outer`,
+    x,
+    y,
+    width,
+    height,
+    parent,
+    props: { fill: C2.elevated, cornerRadius: 16, stroke: opts.outerStroke ?? C2.divider, strokeWeight: 1 },
+  });
+  const inner = createFrame({
+    name: `${name}-Inner`,
+    x: 6,
+    y: 6,
+    width: width - 12,
+    height: height - 12,
+    parent: outer,
+    props: { fill: C2.surface, cornerRadius: 12, stroke: opts.innerStroke ?? C2.divider, strokeWeight: 1, clip: true },
+  });
+  return inner;
+}
+
+// =========================================================================
+// PAIR 1: STUDIO (Before vs After)
+// =========================================================================
+{
+  // BEFORE
+  const { main } = buildClarityShell("01-Studio-Before", 0, 0, "Studio", { after: false });
+  const hero = bezelCard(main, "S1B-Hero", 24, 20, 1028, 354);
+  text({ name: "S1B-Meta", characters: "NVIDIA NVENC H.264 / 1920x1080 60fps / 12 Mbps", x: 24, y: 20, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent, letterSpacing: 1.5 } });
+  text({ name: "S1B-Title", characters: "Shadow Buffer Armed", x: 24, y: 46, parent: hero, props: { fontFamily: "Playfair Display", fontSize: 40, fill: C2.text } });
+  text({ name: "S1B-Sub", characters: "0:58 cached across 3480 packets (88.2 MB RAM, 60.0 fps).  [Jargon: packets, Shadow Buffer]", x: 24, y: 100, parent: hero, props: { fontFamily: "Inter", fontSize: 13, fill: C2.textSecondary } });
+
+  rect({ name: "S1B-C1", x: 24, y: 146, width: 478, height: 168, parent: hero, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "S1B-C1T", characters: "Rolling Replay Window", x: 40, y: 162, parent: hero, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+  text({ name: "S1B-C1V", characters: "0:58 / 1:00 (97%)", x: 376, y: 162, parent: hero, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "S1B-Pbg", x: 40, y: 190, width: 446, height: 8, parent: hero, props: { fill: C2.elevated, cornerRadius: 4 } });
+  rect({ name: "S1B-Pf", x: 40, y: 190, width: 428, height: 8, parent: hero, props: { fill: C2.accent, cornerRadius: 4 } });
+  text({ name: "S1B-C1M", characters: "Ring RAM: 88.2 MB                                         Capture: 60.0 fps", x: 40, y: 210, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  rect({ name: "S1B-Btn1", x: 40, y: 262, width: 130, height: 34, parent: hero, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "S1B-Btn1T", characters: "Save Full  Alt+C", x: 56, y: 271, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  rect({ name: "S1B-Btn2", x: 416, y: 262, width: 70, height: 34, parent: hero, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "S1B-Btn2T", characters: "Disarm", x: 432, y: 271, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  rect({ name: "S1B-C2", x: 514, y: 146, width: 478, height: 168, parent: hero, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "S1B-C2T", characters: "Direct MP4 Recording", x: 530, y: 162, parent: hero, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+  text({ name: "S1B-C2M", characters: "Writes directly to disk with 0 ring RAM", x: 530, y: 210, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  text({ name: "S1B-C2N", characters: "Works from Idle or while Armed", x: 530, y: 271, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // Issue Callout box at bottom of Before
+  rect({ name: "S1B-Notes", x: 24, y: 402, width: 1028, height: 140, parent: main, props: { fill: C2.warnBg, cornerRadius: 12, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "S1B-NH", characters: "AUDIT FINDINGS ON STUDIO VIEW", x: 44, y: 420, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.warn, letterSpacing: 1.4 } });
+  text({ name: "S1B-N1", characters: "1. Four names for one feature: Shadow Buffer, Rolling Replay Window, Ring RAM, Arm/Disarm.", x: 44, y: 446, parent: main, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "S1B-N2", characters: "2. Jargon in hero subtitle (3480 packets, 0 ring RAM) and no active config source or restart banner.", x: 44, y: 470, parent: main, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "S1B-N3", characters: "3. No integrated-GPU Game Mode recommendation; Save Replay buttons silently disabled with no reason.", x: 44, y: 494, parent: main, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+
+  // AFTER
+  const { main: mAfter } = buildClarityShell("01-Studio-After", 0, 880, "Studio", {
+    after: true,
+    configSource: "Profile: Competitive",
+    liveSpec: "Live: 1080p · 60 fps · 12 Mbps",
+    needsRestart: true,
+  });
+
+  // iGPU Recommendation Banner
+  rect({ name: "S1A-Igpu", x: 24, y: 18, width: 1028, height: 50, parent: mAfter, props: { fill: C2.warnBg, cornerRadius: 12, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "S1A-IgpuT", characters: "Integrated GPU detected: turn on Game Mode to reduce FPS impact in games (Intel Iris Xe Graphics).", x: 42, y: 36, parent: mAfter, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "S1A-IgpuBtn", x: 874, y: 27, width: 162, height: 32, parent: mAfter, props: { fill: C2.accent, cornerRadius: 16 } });
+  text({ name: "S1A-IgpuBtnT", characters: "Turn On Game Mode", x: 894, y: 36, parent: mAfter, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+
+  // Pending Restart Banner
+  rect({ name: "S1A-Rst", x: 24, y: 78, width: 1028, height: 48, parent: mAfter, props: { fill: C2.accentBg, cornerRadius: 12, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "S1A-RstT", characters: "Restart Engine to apply changes: Bitrate (12 -> 25 Mbps), Codec (H.264 -> HEVC). Live now: 1080p 60 fps 12 Mbps.", x: 42, y: 95, parent: mAfter, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "S1A-RstBtn", x: 904, y: 86, width: 132, height: 32, parent: mAfter, props: { fill: C2.accent, cornerRadius: 16 } });
+  text({ name: "S1A-RstBtnT", characters: "Restart Engine", x: 928, y: 95, parent: mAfter, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+
+  // Hero Deck
+  const heroA = bezelCard(mAfter, "S1A-Hero", 24, 138, 1028, 360);
+  text({ name: "S1A-Meta", characters: "NVIDIA NVENC H.264 · LIVE: 1920x1080 · 60 FPS · 12 MBPS", x: 24, y: 20, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent, letterSpacing: 1.4 } });
+  rect({ name: "S1A-SrcPill", x: 486, y: 14, width: 160, height: 24, parent: heroA, props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "S1A-SrcTxt", characters: "Profile: Competitive", x: 500, y: 19, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  text({ name: "S1A-Title", characters: "Replay Buffer On", x: 24, y: 48, parent: heroA, props: { fontFamily: "Playfair Display", fontSize: 40, fill: C2.text } });
+  text({ name: "S1A-Sub", characters: "Last 0:58 ready in memory (88.2 MB Buffer RAM at 60 fps). Press Alt+C to save an Instant Replay.", x: 24, y: 102, parent: heroA, props: { fontFamily: "Inter", fontSize: 13, fill: C2.textSecondary } });
+
+  // Card 1: Replay Buffer
+  rect({ name: "S1A-C1", x: 24, y: 146, width: 478, height: 176, parent: heroA, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "S1A-C1T", characters: "Replay Buffer", x: 40, y: 162, parent: heroA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "S1A-C1On", x: 132, y: 159, width: 34, height: 20, parent: heroA, props: { fill: C2.okBg, cornerRadius: 4, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "S1A-C1OnT", characters: "ON", x: 141, y: 162, parent: heroA, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+  text({ name: "S1A-C1V", characters: "0:58 / 1:00 (97%)", x: 376, y: 162, parent: heroA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "S1A-Pbg", x: 40, y: 192, width: 446, height: 8, parent: heroA, props: { fill: C2.elevated, cornerRadius: 4 } });
+  rect({ name: "S1A-Pf", x: 40, y: 192, width: 428, height: 8, parent: heroA, props: { fill: C2.accent, cornerRadius: 4 } });
+  text({ name: "S1A-C1M", characters: "Buffer RAM: 88.2 MB                                       Live: 60.0 fps", x: 40, y: 212, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  rect({ name: "S1A-Btn1", x: 40, y: 266, width: 142, height: 34, parent: heroA, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "S1A-Btn1T", characters: "Save Replay  Alt+C", x: 54, y: 275, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  rect({ name: "S1A-Btn15", x: 190, y: 266, width: 64, height: 34, parent: heroA, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "S1A-Btn15T", characters: "Last 15s", x: 200, y: 275, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  rect({ name: "S1A-Btn30", x: 262, y: 266, width: 64, height: 34, parent: heroA, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "S1A-Btn30T", characters: "Last 30s", x: 272, y: 275, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  rect({ name: "S1A-BtnOff", x: 404, y: 266, width: 82, height: 34, parent: heroA, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "S1A-BtnOffT", characters: "Turn Off", x: 422, y: 275, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  // Card 2: Continuous Recording
+  rect({ name: "S1A-C2", x: 514, y: 146, width: 478, height: 176, parent: heroA, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "S1A-C2T", characters: "Continuous Recording", x: 530, y: 162, parent: heroA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "S1A-C2M", characters: "Records straight to an MP4 file on disk without using Buffer RAM", x: 530, y: 212, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  text({ name: "S1A-C2N", characters: "Works whether Replay Buffer is On or Off", x: 530, y: 275, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "S1A-Rec", x: 806, y: 266, width: 170, height: 34, parent: heroA, props: { fill: "#1A1212", cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: "S1A-RecT", characters: "Start Recording  Alt+R", x: 824, y: 275, parent: heroA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+
+  // Audio Mixer Strip with clear On/Muted labels
+  const mixA = bezelCard(mAfter, "S1A-Mix", 24, 514, 1028, 86);
+  text({ name: "S1A-M1", characters: "Game Audio   [On · 100%]", x: 24, y: 16, parent: mixA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "S1A-M1B", x: 24, y: 46, width: 440, height: 6, parent: mixA, props: { fill: C2.accent, cornerRadius: 3 } });
+  text({ name: "S1A-M2", characters: "Microphone   [Off · Click icon to enable]", x: 520, y: 16, parent: mixA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textMuted } });
+  rect({ name: "S1A-M2B", x: 520, y: 46, width: 440, height: 6, parent: mixA, props: { fill: C2.divider, cornerRadius: 3 } });
+}
+
+// =========================================================================
+// PAIR 2: PROFILES (Before vs After)
+// =========================================================================
+{
+  const { main: mB } = buildClarityShell("02-Profiles-Before", 1360, 0, "Profiles", { after: false });
+  text({ name: "P2B-Title", characters: "Capture Profiles", x: 24, y: 22, parent: mB, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  text({ name: "P2B-Sub", characters: "Bind rolling buffer window, FPS, bitrate, and codec per game executable.", x: 24, y: 66, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+
+  const fgB = bezelCard(mB, "P2B-Fg", 24, 98, 1028, 76);
+  text({ name: "P2B-FgT", characters: "ACTIVE FOREGROUND WINDOW:  cs2.exe  Counter-Strike 2", x: 20, y: 24, parent: fgB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "P2B-Map", x: 740, y: 14, width: 170, height: 34, parent: fgB, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "P2B-MapT", characters: "Map to Selected Profile", x: 758, y: 23, parent: fgB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  rect({ name: "P2B-Prb", x: 920, y: 14, width: 80, height: 34, parent: fgB, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "P2B-PrbT", characters: "Probe", x: 944, y: 23, parent: fgB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  // Ambiguous Default card
+  const cB = bezelCard(mB, "P2B-Card", 24, 198, 330, 140);
+  text({ name: "P2B-CT", characters: "Default   [ACTIVE]", x: 18, y: 16, parent: cB, props: { fontFamily: "Inter", fontSize: 13, fill: C2.accent } });
+  text({ name: "P2B-CS", characters: "60s / 60fps / 12 Mbps / H264", x: 18, y: 44, parent: cB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+  text({ name: "P2B-CN", characters: "(Even when Settings are 30fps / 10 Mbps!)", x: 18, y: 74, parent: cB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.warn } });
+
+  rect({ name: "P2B-Audit", x: 24, y: 372, width: 1028, height: 140, parent: mB, props: { fill: C2.warnBg, cornerRadius: 12, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "P2B-AH", characters: "AUDIT FINDINGS ON PROFILES VIEW", x: 44, y: 390, parent: mB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.warn, letterSpacing: 1.4 } });
+  text({ name: "P2B-A1", characters: "1. Shows Default as ACTIVE even if Global Settings differ; never shows what FPS/bitrate is live now.", x: 44, y: 416, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "P2B-A2", characters: "2. Applying a profile that needs an engine restart shows no restart action here.", x: 44, y: 440, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "P2B-A3", characters: "3. 'Probe' is jargon; 'Map to Selected Profile' hides which profile; Delete has no confirmation.", x: 44, y: 464, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+
+  // AFTER
+  const { main: mA } = buildClarityShell("02-Profiles-After", 1360, 880, "Profiles", {
+    after: true,
+    configSource: "Profile: Cinema",
+    liveSpec: "Live: 1080p · 60 fps · 12 Mbps",
+    needsRestart: true,
+  });
+  text({ name: "P2A-Title", characters: "Capture Profiles", x: 24, y: 20, parent: mA, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  text({ name: "P2A-Sub", characters: "Save Replay Buffer length, FPS, bitrate, and codec presets for each game.", x: 24, y: 64, parent: mA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+
+  // Tactile switch for Auto-switch
+  rect({ name: "P2A-SwBox", x: 762, y: 24, width: 290, height: 42, parent: mA, props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "P2A-SwLbl", characters: "Auto-switch on game focus", x: 778, y: 37, parent: mA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "P2A-SwPill", x: 992, y: 33, width: 48, height: 24, parent: mA, props: { fill: C2.okBg, cornerRadius: 12, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "P2A-SwOn", characters: "ON", x: 1007, y: 38, parent: mA, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+
+  // Live vs Configured Source Banner
+  const liveA = bezelCard(mA, "P2A-Live", 24, 96, 1028, 92, { outerStroke: C2.warn });
+  text({ name: "P2A-LK", characters: "ACTIVE SOURCE: PROFILE (CINEMA)   ·   RESTART REQUIRED FOR BITRATE & CODEC", x: 20, y: 14, parent: liveA, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn, letterSpacing: 1.2 } });
+  text({ name: "P2A-LV1", characters: "Live Engine Now: 120s Replay Buffer · 60 fps · 12 Mbps · H.264", x: 20, y: 36, parent: liveA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "P2A-LV2", characters: "Configured Target: 120s Replay Buffer · 60 fps · 25 Mbps · HEVC", x: 20, y: 56, parent: liveA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "P2A-RstBtn", x: 856, y: 22, width: 140, height: 34, parent: liveA, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "P2A-RstTxt", characters: "Restart Engine", x: 882, y: 31, parent: liveA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+
+  // Foreground detector with explicit target name & Detect Window
+  const fgA = bezelCard(mA, "P2A-Fg", 24, 202, 1028, 72);
+  text({ name: "P2A-FgT", characters: "FOCUSED WINDOW:  cs2.exe  Counter-Strike 2", x: 20, y: 22, parent: fgA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "P2A-Map", x: 690, y: 12, width: 184, height: 34, parent: fgA, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "P2A-MapT", characters: "Map to Competitive", x: 726, y: 21, parent: fgA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  rect({ name: "P2A-Det", x: 884, y: 12, width: 116, height: 34, parent: fgA, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "P2A-DetT", characters: "Detect Window", x: 902, y: 21, parent: fgA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  // 3 Profile Cards showing Active vs Pending Restart + Inline Delete Confirmation
+  const pCards = [
+    { name: "Default", badge: null, spec: "60s · 60 fps · 12 Mbps · H.264", btn: "Apply", confirmDel: false },
+    { name: "Competitive", badge: null, spec: "30s · 60 fps · 12 Mbps · H.264", btn: "Apply", confirmDel: true },
+    { name: "Cinema", badge: "PENDING RESTART", spec: "120s · 60 fps · 25 Mbps · HEVC", btn: "Applied", confirmDel: false },
+  ];
+  pCards.forEach((pc, idx) => {
+    const card = bezelCard(mA, `P2A-Card-${idx}`, 24 + idx * 348, 294, 332, 152, {
+      innerStroke: pc.badge ? C2.warn : C2.divider,
+    });
+    text({ name: `P2A-CN-${idx}`, characters: pc.name, x: 18, y: 16, parent: card, props: { fontFamily: "Inter", fontSize: 14, fill: C2.text } });
+    if (pc.badge) {
+      rect({ name: `P2A-CB-${idx}`, x: 186, y: 13, width: 116, height: 22, parent: card, props: { fill: C2.warnBg, cornerRadius: 5, stroke: C2.warn, strokeWeight: 1 } });
+      text({ name: `P2A-CBT-${idx}`, characters: pc.badge, x: 194, y: 17, parent: card, props: { fontFamily: "Inter", fontSize: 9, fill: C2.warn } });
+    }
+    text({ name: `P2A-CS-${idx}`, characters: pc.spec, x: 18, y: 48, parent: card, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+    rect({ name: `P2A-B1-${idx}`, x: 18, y: 96, width: 82, height: 28, parent: card, props: { fill: pc.badge ? C2.elevated : C2.accent, cornerRadius: 14 } });
+    text({ name: `P2A-B1T-${idx}`, characters: pc.btn, x: 40, y: 103, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: pc.badge ? C2.textMuted : C2.bg } });
+    if (pc.confirmDel) {
+      rect({ name: `P2A-DelC-${idx}`, x: 164, y: 96, width: 78, height: 28, parent: card, props: { fill: C2.rec, cornerRadius: 6 } });
+      text({ name: `P2A-DelCT-${idx}`, characters: "Confirm", x: 180, y: 103, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: C2.white } });
+      rect({ name: `P2A-DelX-${idx}`, x: 248, y: 96, width: 54, height: 28, parent: card, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+      text({ name: `P2A-DelXT-${idx}`, characters: "Cancel", x: 258, y: 103, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+    }
+  });
+}
+
+// =========================================================================
+// PAIR 3: SETTINGS (Before vs After)
+// =========================================================================
+{
+  const { main: mB } = buildClarityShell("03-Settings-Before", 2720, 0, "Settings", { after: false });
+  text({ name: "S3B-Title", characters: "Settings", x: 24, y: 20, parent: mB, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  text({ name: "S3B-Sub", characters: "Hotkeys, GPU video pipeline, audio routing, storage safety, and power policy.", x: 24, y: 64, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+
+  // False Restart Banner bug
+  rect({ name: "S3B-Bug", x: 24, y: 94, width: 1028, height: 44, parent: mB, props: { fill: C2.warnBg, cornerRadius: 10, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "S3B-BugT", characters: "Restart Engine Required (BUG: 'H.264' !== 'h264' triggered this even when nothing changed!)", x: 40, y: 109, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.warn } });
+
+  // Old vague controls
+  const pB = bezelCard(mB, "S3B-Modes", 24, 152, 1028, 250);
+  const oldRows = [
+    ["Arm / Disarm Buffer", "Release or allocate rolling ring"],
+    ["Game Performance Mode", "Caps capture at 1080p 60fps so ultrawide displays do not contend with games."],
+    ["Open Trimmer After Save", "Opens modal trimmer after UI or desktop save (never steals game focus)."],
+    ["Privacy Gate When Desktop Focused", "Clears ring buffer and pauses replay capture while KAGE or Windows desktop owns focus."],
+    ["Adaptive ECO Capture", "Shrinks replay buffer automatically when laptop battery or free system RAM drops."],
+  ];
+  oldRows.forEach(([l, h], idx) => {
+    const ry = 18 + idx * 44;
+    text({ name: `S3B-RL-${idx}`, characters: l, x: 20, y: ry, parent: pB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+    text({ name: `S3B-RH-${idx}`, characters: h, x: 20, y: ry + 16, parent: pB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+    rect({ name: `S3B-Chk-${idx}`, x: 970, y: ry + 6, width: 16, height: 16, parent: pB, props: { fill: C2.accent, cornerRadius: 3 } });
+  });
+
+  rect({ name: "S3B-Audit", x: 24, y: 420, width: 1028, height: 160, parent: mB, props: { fill: C2.warnBg, cornerRadius: 12, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "S3B-AH", characters: "AUDIT FINDINGS ON SETTINGS VIEW", x: 44, y: 438, parent: mB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.warn, letterSpacing: 1.4 } });
+  text({ name: "S3B-A1", characters: "1. Tiny bare checkboxes make On/Off state hard to scan; Game Mode / ECO / Privacy overlap.", x: 44, y: 464, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "S3B-A2", characters: "2. 'Open Trimmer After Save' label hides desktop-only behavior; 'Run Cleanup Now' silently disabled.", x: 44, y: 488, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "S3B-A3", characters: "3. Hotkey conflicts don't name which action collided; bare key presses fail silently.", x: 44, y: 512, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "S3B-A4", characters: "4. Codec string comparison bug ('H.264' vs 'h264') caused false Restart Engine banners.", x: 44, y: 536, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+
+  // AFTER
+  const { main: mA } = buildClarityShell("03-Settings-After", 2720, 880, "Settings", {
+    after: true,
+    configSource: "Custom Settings",
+    liveSpec: "Live: 1080p · 60 fps · 12 Mbps",
+    needsRestart: false,
+  });
+  text({ name: "S3A-Title", characters: "Settings", x: 24, y: 20, parent: mA, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  rect({ name: "S3A-Src", x: 174, y: 26, width: 224, height: 24, parent: mA, props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "S3A-SrcT", characters: "Active Config: Custom Settings", x: 188, y: 31, parent: mA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  text({ name: "S3A-Sub", characters: "Live now: 60s Replay Buffer · 60 fps · 12 Mbps · H.264. Editing capture sliders switches from a profile to Custom Settings.", x: 24, y: 64, parent: mA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+
+  // Hotkeys card with clear labels + conflict note
+  const hkA = bezelCard(mA, "S3A-HK", 24, 94, 1028, 152);
+  text({ name: "S3A-HKH", characters: "Global Shortcuts", x: 20, y: 14, parent: hkA, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  rect({ name: "S3A-HKR", x: 874, y: 14, width: 122, height: 26, parent: hkA, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "S3A-HKRT", characters: "Reset Defaults", x: 894, y: 20, parent: hkA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  const hkItems = [
+    ["Save Instant Replay", "Save the last 60s as an MP4 clip", "Alt+C"],
+    ["Start / Stop Recording", "Record continuously straight to MP4", "Alt+R"],
+    ["Turn Replay Buffer On / Off", "Start or stop background replay memory", "Alt+Shift+C"],
+  ];
+  hkItems.forEach(([t, d, k], idx) => {
+    const hx = 20 + idx * 332;
+    rect({ name: `S3A-H-${idx}`, x: hx, y: 52, width: 316, height: 74, parent: hkA, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+    text({ name: `S3A-HT-${idx}`, characters: t, x: hx + 12, y: 62, parent: hkA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+    text({ name: `S3A-HD-${idx}`, characters: d, x: hx + 12, y: 80, parent: hkA, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+    rect({ name: `S3A-HB-${idx}`, x: hx + 12, y: 98, width: 292, height: 22, parent: hkA, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+    text({ name: `S3A-HK-${idx}`, characters: k, x: hx + 132, y: 102, parent: hkA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  });
+
+  // Modes & Behavior card with explicit On/Off pill switches and 1-sentence descriptions
+  const modesA = bezelCard(mA, "S3A-Modes", 24, 260, 1028, 326);
+  text({ name: "S3A-MH", characters: "Performance, Privacy & Trimmer Behavior", x: 20, y: 14, parent: modesA, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  const newRows = [
+    ["Game Mode", "Caps capture to 1080p 60 fps (or 720p 30 fps / 6 Mbps on integrated GPUs) while running, reducing FPS impact in games.", true],
+    ["Open Trimmer After Save (Desktop / KAGE Focus Only)", "Opens the trimmer when you save from KAGE or on the desktop. Never steals focus while a game is active.", true],
+    ["Privacy Pause", "Pauses and clears the Replay Buffer after 10s whenever Windows Desktop or KAGE is focused; resumes in-game.", false],
+    ["Adaptive ECO", "Shortens the Replay Buffer to 30s (and 30 fps on next start) automatically when battery or free RAM drops below limit.", false],
+  ];
+  newRows.forEach(([l, h, on], idx) => {
+    const ry = 56 + idx * 62;
+    text({ name: `S3A-RL-${idx}`, characters: l, x: 20, y: ry, parent: modesA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+    text({ name: `S3A-RH-${idx}`, characters: h, x: 20, y: ry + 18, width: 880, parent: modesA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+    rect({
+      name: `S3A-Sw-${idx}`,
+      x: 924,
+      y: ry + 6,
+      width: 68,
+      height: 26,
+      parent: modesA,
+      props: { fill: on ? C2.okBg : C2.sidebar, cornerRadius: 13, stroke: on ? C2.ok : C2.borderControl, strokeWeight: 1 },
+    });
+    text({
+      name: `S3A-SwT-${idx}`,
+      characters: on ? "ON" : "OFF",
+      x: on ? 948 : 945,
+      y: ry + 12,
+      parent: modesA,
+      props: { fontFamily: "Inter", fontSize: 10, fill: on ? C2.ok : C2.textMuted },
+    });
+  });
+}
+
+// =========================================================================
+// PAIR 4: LIBRARY & TRIMMER (Before vs After)
+// =========================================================================
+{
+  const { main: mB } = buildClarityShell("04-Library-Trimmer-Before", 4080, 0, "Library", { after: false });
+  text({ name: "L4B-Title", characters: "Clip Library & Trimmer", x: 24, y: 20, parent: mB, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  const cB = bezelCard(mB, "L4B-Card", 24, 80, 480, 260);
+  rect({ name: "L4B-Th", x: 16, y: 16, width: 436, height: 156, parent: cB, props: { fill: C2.bg, cornerRadius: 8 } });
+  rect({ name: "L4B-Del", x: 416, y: 24, width: 28, height: 28, parent: cB, props: { fill: C2.recBg, cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: "L4B-DelT", characters: "X", x: 426, y: 31, parent: cB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+  text({ name: "L4B-Warn", characters: "Single-click Trash immediately deletes MP4 with zero confirmation!", x: 16, y: 192, parent: cB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.warn } });
+  text({ name: "L4B-Warn2", characters: "Trimmer 'Keep original' unchecked silently overwrites original file.", x: 16, y: 214, parent: cB, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  const { main: mA } = buildClarityShell("04-Library-Trimmer-After", 4080, 880, "Library", { after: true });
+  text({ name: "L4A-Title", characters: "Clip Library & Trimmer", x: 24, y: 20, parent: mA, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  const cA = bezelCard(mA, "L4A-Card", 24, 80, 480, 260);
+  rect({ name: "L4A-Th", x: 16, y: 16, width: 436, height: 156, parent: cA, props: { fill: C2.bg, cornerRadius: 8 } });
+  rect({ name: "L4A-Conf", x: 300, y: 24, width: 82, height: 28, parent: cA, props: { fill: C2.rec, cornerRadius: 6 } });
+  text({ name: "L4A-ConfT", characters: "Confirm Del", x: 309, y: 31, parent: cA, props: { fontFamily: "Inter", fontSize: 10, fill: C2.white } });
+  rect({ name: "L4A-Canc", x: 388, y: 24, width: 56, height: 28, parent: cA, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "L4A-CancT", characters: "Cancel", x: 398, y: 31, parent: cA, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: "L4A-Ok", characters: "Two-step inline delete confirmation on clip cards + batch delete.", x: 16, y: 192, parent: cA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.ok } });
+  text({ name: "L4A-Ok2", characters: "Trimmer clearly labels 'Save Trim (Replaces Original)' vs 'Save Trimmed Copy'.", x: 16, y: 214, parent: cA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  const tA = bezelCard(mA, "L4A-TrimBar", 24, 360, 1028, 130);
+  text({ name: "L4A-TH", characters: "Trimmer Action Bar Clarity", x: 20, y: 16, parent: tA, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "L4A-TD", characters: "Tooltips on Star, Close, Add Tag, Split at Playhead. Cancel button beside Confirm Delete. Explicit overwrite warning.", x: 20, y: 50, parent: tA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+  rect({ name: "L4A-BtnS", x: 746, y: 74, width: 246, height: 34, parent: tA, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "L4A-BtnST", characters: "Save Trim (Replaces Original)", x: 778, y: 83, parent: tA, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+}
+
+// =========================================================================
+// PAIR 5: TELEMETRY (Before vs After)
+// =========================================================================
+{
+  const { main: mB } = buildClarityShell("05-Telemetry-Before", 5440, 0, "Telemetry", { after: false });
+  text({ name: "T5B-Title", characters: "Signal Flow Telemetry", x: 24, y: 20, parent: mB, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  text({ name: "T5B-Sub", characters: "Three-stage hardware capture inspection from DXGI duplication to AAC/MP4 output.", x: 24, y: 64, parent: mB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+  const cB = bezelCard(mB, "T5B-Note", 24, 104, 1028, 120);
+  text({ name: "T5B-NT", characters: "Technical metrics stay here, but Stage 03 said 'Game Performance' instead of 'Game Mode', and active config source was missing.", x: 20, y: 42, parent: cB, props: { fontFamily: "Inter", fontSize: 12, fill: C2.warn } });
+
+  const { main: mA } = buildClarityShell("05-Telemetry-After", 5440, 880, "Telemetry", { after: true });
+  text({ name: "T5A-Title", characters: "Signal Flow Telemetry", x: 24, y: 20, parent: mA, props: { fontFamily: "Playfair Display", fontSize: 36, fill: C2.text } });
+  text({ name: "T5A-Sub", characters: "Technical pipeline diagnostics: DXGI Desktop Duplication, GPU encoder timings, ring buffer packets, and QPC audio sync.", x: 24, y: 64, parent: mA, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+  const s1 = bezelCard(mA, "T5A-S1", 24, 104, 330, 260);
+  text({ name: "T5A-S1H", characters: "STAGE 01 / CAPTURE", x: 18, y: 16, parent: s1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent, letterSpacing: 1.5 } });
+  text({ name: "T5A-S1T", characters: "DXGI Desktop Duplication", x: 18, y: 40, parent: s1, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "T5A-S1V", characters: "60.0 fps · 1920x1080", x: 18, y: 80, parent: s1, props: { fontFamily: "Inter", fontSize: 14, fill: C2.text } });
+  const s2 = bezelCard(mA, "T5A-S2", 372, 104, 330, 260);
+  text({ name: "T5A-S2H", characters: "STAGE 02 / ENCODER", x: 18, y: 16, parent: s2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent, letterSpacing: 1.5 } });
+  text({ name: "T5A-S2T", characters: "NV12 Transform & MP4 Sink", x: 18, y: 40, parent: s2, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "T5A-S2V", characters: "1.24 ms avg · NVENC H.264", x: 18, y: 80, parent: s2, props: { fontFamily: "Inter", fontSize: 14, fill: C2.text } });
+  const s3 = bezelCard(mA, "T5A-S3", 720, 104, 332, 260);
+  text({ name: "T5A-S3H", characters: "STAGE 03 / AUDIO & SYNC", x: 18, y: 16, parent: s3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent, letterSpacing: 1.5 } });
+  text({ name: "T5A-S3T", characters: "QPC Clock Alignment", x: 18, y: 40, parent: s3, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "T5A-S3V", characters: "+0.8 ms · Game Mode ON", x: 18, y: 80, parent: s3, props: { fontFamily: "Inter", fontSize: 14, fill: C2.ok } });
+}
+
+const outPath = path.join(__dirname, "kage_commands.json");
 fs.writeFileSync(outPath, JSON.stringify(cmds, null, 2));
 console.log(`Wrote ${cmds.length} FigCraft commands (lastId=${nextId - 1}) to ${outPath}`);

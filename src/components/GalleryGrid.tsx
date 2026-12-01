@@ -97,6 +97,11 @@ const ClipCard = memo(function ClipCard({
 }) {
   const mac = isMacPlatform();
   const [thumb, setThumb] = useState(clip.thumbnail);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [clip.path]);
 
   useEffect(() => {
     if (clip.thumbnail) {
@@ -282,79 +287,109 @@ const ClipCard = memo(function ClipCard({
       <div
         className={cn(
           "absolute right-2 top-2 z-10 flex items-center gap-1 transition-opacity duration-150",
-          selectMode
+          selectMode || confirmDelete
             ? "opacity-100"
             : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
         )}
       >
-        {(selectMode || selected) && (
-          <CardIconButton
-            title={selected ? "Deselect clip" : "Select clip"}
-            highlight={selected}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelect(clip, { ctrl: true, shift: false });
-            }}
-          >
-            {selected ? (
-              <IconCheck className="h-3.5 w-3.5" />
-            ) : (
-              <span className="h-2.5 w-2.5 rounded-xs border border-[#94897E]" />
+        {confirmDelete ? (
+          <div className="flex items-center gap-1 rounded-[7px] border border-[#C92A32]/70 bg-[#1A1011]/95 p-1 shadow-lg">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDelete(false);
+                onDelete(clip);
+              }}
+              aria-label={`Confirm delete ${clip.title}`}
+              className="rounded-[5px] bg-[#C92A32] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#D9363E]"
+            >
+              Delete
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDelete(false);
+              }}
+              aria-label="Cancel delete"
+              className="rounded-[5px] border border-[#6E655E] bg-[#12100E] px-2 py-1 text-[11px] text-[#B5AA9F] hover:text-[#F3ECE4]"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            {(selectMode || selected) && (
+              <CardIconButton
+                title={selected ? "Deselect clip" : "Select clip"}
+                highlight={selected}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect(clip, { ctrl: true, shift: false });
+                }}
+              >
+                {selected ? (
+                  <IconCheck className="h-3.5 w-3.5" />
+                ) : (
+                  <span className="h-2.5 w-2.5 rounded-xs border border-[#94897E]" />
+                )}
+              </CardIconButton>
             )}
-          </CardIconButton>
+
+            <CardIconButton
+              title={clip.favorite ? "Remove from favorites" : "Add to favorites"}
+              highlight={clip.favorite}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFavorite(clip);
+              }}
+            >
+              <IconStar filled={clip.favorite} className="h-3.5 w-3.5" />
+            </CardIconButton>
+
+            <CardIconButton
+              title="Open in external player"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenExternal(clip);
+              }}
+            >
+              <IconExternal className="h-3.5 w-3.5" />
+            </CardIconButton>
+
+            <CardIconButton
+              title="Copy video file to clipboard"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCopy(clip);
+              }}
+            >
+              <IconCopy className="h-3.5 w-3.5" />
+            </CardIconButton>
+
+            <CardIconButton
+              title={mac ? "Reveal in Finder" : "Reveal in Explorer"}
+              onClick={(e) => {
+                e.stopPropagation();
+                onReveal(clip);
+              }}
+            >
+              <IconFolder className="h-3.5 w-3.5" />
+            </CardIconButton>
+
+            <CardIconButton
+              title="Delete clip (asks for confirmation)"
+              danger
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDelete(true);
+              }}
+            >
+              <IconTrash className="h-3.5 w-3.5" />
+            </CardIconButton>
+          </>
         )}
-
-        <CardIconButton
-          title={clip.favorite ? "Remove from favorites" : "Add to favorites"}
-          highlight={clip.favorite}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(clip);
-          }}
-        >
-          <IconStar filled={clip.favorite} className="h-3.5 w-3.5" />
-        </CardIconButton>
-
-        <CardIconButton
-          title="Open in external player"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenExternal(clip);
-          }}
-        >
-          <IconExternal className="h-3.5 w-3.5" />
-        </CardIconButton>
-
-        <CardIconButton
-          title="Copy video file to clipboard"
-          onClick={(e) => {
-            e.stopPropagation();
-            onCopy(clip);
-          }}
-        >
-          <IconCopy className="h-3.5 w-3.5" />
-        </CardIconButton>
-
-        <CardIconButton
-          title={mac ? "Reveal in Finder" : "Reveal in Explorer"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onReveal(clip);
-          }}
-        >
-          <IconFolder className="h-3.5 w-3.5" />
-        </CardIconButton>
-
-        <CardIconButton
-          title="Delete clip"
-          danger
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(clip);
-          }}
-        >
-          <IconTrash className="h-3.5 w-3.5" />
-        </CardIconButton>
       </div>
     </article>
   );
@@ -441,11 +476,11 @@ const GalleryGrid = memo(function GalleryGrid({
               <kbd className="rounded border border-[#6E655E] bg-[#1A1715] px-1.5 py-0.5 font-mono text-[11px] text-[#E6C29F]">
                 {formatHotkeyLabel(hotkeySave, mac)}
               </kbd>{" "}
-              to flush an instant replay, or press{" "}
+              to save an Instant Replay, or press{" "}
               <kbd className="rounded border border-[#C92A32]/70 bg-[#1A1212] px-1.5 py-0.5 font-mono text-[11px] text-[#FF6B6F]">
                 {formatHotkeyLabel(hotkeyRecord, mac)}
               </kbd>{" "}
-              to record directly to MP4.
+              to start recording an MP4.
             </p>
           </div>
         </div>

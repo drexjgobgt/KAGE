@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { kage } from "../lib/bridge";
+import {
+  detectIntegratedGpu,
+  findHotkeyConflicts,
+  formatCodecLabel,
+  getEffectiveCaptureTargets,
+  HOTKEY_ACTION_LABELS,
+  type ActiveConfigSource,
+  type HotkeyField,
+  type IgpuRecommendation,
+  type PendingRestartInfo,
+} from "../lib/configState";
 import { formatBytes } from "../lib/format";
 import {
   formatHotkeyLabel,
@@ -19,6 +30,8 @@ import type {
 } from "../lib/types";
 import { MacPermissionsBanner } from "./StudioView";
 import { IconFolder, IconMonitor, IconPlus, IconRefresh } from "../components/Icons";
+import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -30,8 +43,13 @@ interface SettingsViewProps {
   macPermissions: MacPermissionsStatus | null;
   permissionBusy: boolean;
   busy: boolean;
+  ecoActive: boolean;
+  configSource: ActiveConfigSource;
+  pendingRestart: PendingRestartInfo;
+  igpuRecommendation: IgpuRecommendation;
   onPatchSettings: (patch: Partial<AppSettings>) => void;
   onRestartEngine: () => void;
+  onEnableGameMode: () => void;
   onChooseOutputFolder: () => void;
   onOpenOutputFolder: () => void;
   onCleanupNow: () => void;
@@ -40,16 +58,22 @@ interface SettingsViewProps {
   onRefreshPermissions: () => void;
 }
 
-type HotkeyField = "hotkeySave" | "hotkeyRecord" | "hotkeyToggle";
+type KeyCaptureResult =
+  | { kind: "combo"; value: string }
+  | { kind: "missing-modifier" }
+  | { kind: "modifier-only" };
 
-function formatKeyEvent(e: React.KeyboardEvent): string | null {
+function parseKeyEvent(e: React.KeyboardEvent): KeyCaptureResult {
+  if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) {
+    return { kind: "modifier-only" };
+  }
   const mods: string[] = [];
   if (e.ctrlKey) mods.push("Ctrl");
   if (e.altKey) mods.push("Alt");
   if (e.shiftKey) mods.push("Shift");
   if (e.metaKey) mods.push("Win");
-  if (["Control", "Alt", "Shift", "Meta"].includes(e.key) || mods.length === 0) {
-    return null;
+  if (mods.length === 0) {
+    return { kind: "missing-modifier" };
   }
 
   let main: string;
@@ -64,33 +88,37 @@ function formatKeyEvent(e: React.KeyboardEvent): string | null {
   } else {
     main = e.key.length === 1 ? e.key.toUpperCase() : e.key;
   }
-  return [...mods, main].join("+");
+  return { kind: "combo", value: [...mods, main].join("+") };
 }
 
 function ToggleRow({
   label,
   hint,
+  badge,
   checked,
   onChange,
 }: {
   label: string;
   hint: string;
+  badge?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-4 py-2.5">
-      <div>
-        <div className="text-xs font-medium text-[#F3ECE4]">{label}</div>
-        <div className="text-[11px] text-[#94897E]">{hint}</div>
+    <div className="flex items-center justify-between gap-4 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-[#F3ECE4]">{label}</span>
+          {badge && (
+            <span className="rounded-[5px] border border-[#F5B971]/45 bg-[#1B1610] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#F5B971]">
+              {badge}
+            </span>
+          )}
+        </div>
+        <div className="mt-0.5 text-[11px] leading-relaxed text-[#94897E]">{hint}</div>
       </div>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 shrink-0 accent-[#E6C29F]"
-      />
-    </label>
+      <ToggleSwitch checked={checked} onChange={onChange} ariaLabel={label} />
+    </div>
   );
 }
 
@@ -104,8 +132,13 @@ export function SettingsView({
   macPermissions,
   permissionBusy,
   busy,
+  ecoActive,
+  configSource,
+  pendingRestart,
+  igpuRecommendation,
   onPatchSettings,
   onRestartEngine,
+  onEnableGameMode,
   onChooseOutputFolder,
   onOpenOutputFolder,
   onCleanupNow,
@@ -115,6 +148,7 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [capturing, setCapturing] = useState<HotkeyField | null>(null);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [audioSessions, setAudioSessions] = useState<AudioSessionApp[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [customAppExe, setCustomAppExe] = useState("");
@@ -191,6 +225,10 @@ export function SettingsView({
     };
   }, [settings.audioAppIsolation, refreshAudioSessions]);
 
+  useEffect(() => {
+    if (settings.autoCleanupDays <= 0) setConfirmCleanup(false);
+  }, [settings.autoCleanupDays]);
+
   const normalizedTargets = settings.audioAppTargets.map((t) => t.toLowerCase());
 
   const toggleAudioAppTarget = (exe: string) => {
@@ -216,15 +254,15 @@ export function SettingsView({
     (t) => !audioSessions.some((s) => s.exe.toLowerCase() === t),
   );
 
+  const gpuInfo = detectIntegratedGpu(stats, settings, monitors);
+  const effectiveTargets = getEffectiveCaptureTargets(settings, gpuInfo.integrated);
+  const hotkeyConflicts = findHotkeyConflicts(settings);
+  const hasStoredConflict = Object.values(hotkeyConflicts).some(Boolean);
+
   const engineRunning = stats.state !== "idle";
-  const needsEngineRestart =
-    engineRunning &&
-    (stats.target_fps !== settings.targetFps ||
-      Math.round(stats.bitrate_kbps) !== Math.round(settings.bitrateKbps) ||
-      stats.encoder.codec.toLowerCase() !== settings.codec ||
-      stats.performance_mode !== settings.performanceMode ||
-      stats.audio_system !== settings.captureSystemAudio ||
-      stats.audio_mic !== settings.captureMicrophone);
+  const liveSummary = engineRunning
+    ? `${stats.buffer_seconds}s Replay Buffer · ${stats.width > 0 ? `${stats.width}x${stats.height} · ` : ""}${stats.target_fps} fps · ${(stats.bitrate_kbps / 1000).toFixed(0)} Mbps · ${formatCodecLabel(stats.encoder.codec)}`
+    : null;
 
   const assignHotkey = (field: HotkeyField, combo: string) => {
     const others: HotkeyField[] = (["hotkeySave", "hotkeyRecord", "hotkeyToggle"] as const).filter(
@@ -234,7 +272,9 @@ export function SettingsView({
       (f) => settings[f].trim().toLowerCase() === combo.trim().toLowerCase(),
     );
     if (conflict) {
-      setHotkeyError(`"${formatHotkeyLabel(combo, mac)}" is already assigned to another shortcut.`);
+      setHotkeyError(
+        `"${formatHotkeyLabel(combo, mac)}" is already assigned to ${HOTKEY_ACTION_LABELS[conflict]}. Choose a different shortcut.`,
+      );
       setCapturing(null);
       return;
     }
@@ -243,15 +283,34 @@ export function SettingsView({
     onPatchSettings({ [field]: combo });
   };
 
+  const resetDefaultHotkeys = () => {
+    setHotkeyError(null);
+    setCapturing(null);
+    onPatchSettings({
+      hotkeySave: "Alt+C",
+      hotkeyRecord: "Alt+R",
+      hotkeyToggle: "Alt+Shift+C",
+    });
+  };
+
   return (
     <div className="flex flex-col gap-5 p-6">
-      <div>
-        <h1 className="font-display text-4xl leading-none text-[#F3ECE4]">
-          Settings
-        </h1>
-        <p className="mt-1.5 text-xs text-[#B5AA9F]">
-          Hotkeys, GPU video pipeline, audio routing, storage safety, and power policy.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-4xl leading-none text-[#F3ECE4]">
+              Settings
+            </h1>
+            <span className="rounded-[5px] border border-[#E6C29F]/45 bg-[#241D15] px-2 py-0.5 font-mono text-[11px] font-medium text-[#E6C29F]">
+              Active Config: {configSource.label}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-[#B5AA9F]">
+            {liveSummary
+              ? `Live right now: ${liveSummary}. Editing capture settings below switches from a profile to Custom Settings.`
+              : "Hotkeys, video quality, audio routing, storage, and background behavior."}
+          </p>
+        </div>
       </div>
 
       {(needsScreenPermissionBanner(mac, macPermissions) ||
@@ -270,45 +329,46 @@ export function SettingsView({
           />
         )}
 
-      {needsEngineRestart && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#F5B971]/60 bg-[#1B1610] px-4 py-3 text-xs"
-        >
-          <div>
-            <span className="font-semibold text-[#F5B971]">Restart Engine Required: </span>
-            <span className="text-[#F3ECE4]">
-              New FPS, bitrate, codec, or audio routing changes apply after restarting capture.
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRestartEngine}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#E6C29F] px-3.5 py-1.5 text-xs font-semibold text-[#0A0908] hover:bg-[#F0D2B4] disabled:opacity-50"
-          >
-            <IconRefresh className="h-3.5 w-3.5" />
-            <span>Restart Engine</span>
-          </button>
-        </div>
-      )}
+      <IgpuGameModeBanner
+        recommendation={igpuRecommendation}
+        busy={busy}
+        onEnableGameMode={onEnableGameMode}
+      />
+
+      <RestartEngineBanner
+        pendingRestart={pendingRestart}
+        liveSummary={liveSummary ?? undefined}
+        busy={busy}
+        onRestartEngine={onRestartEngine}
+      />
 
       {/* Global Shortcuts */}
       <section aria-label="Global Hotkeys" className="bezel-outer">
         <div className="bezel-inner flex flex-col gap-3 p-5">
-          <div>
-            <h2 className="font-display text-2xl text-[#F3ECE4]">Global Shortcuts</h2>
-            <p className="text-xs text-[#94897E]">
-              Click a shortcut button, then press a modifier plus key combination (e.g. {formatHotkeyLabel("Alt+R", mac)}).
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-display text-2xl text-[#F3ECE4]">Global Shortcuts</h2>
+              <p className="text-xs text-[#94897E]">
+                Click any shortcut, then press a modifier (Alt, Ctrl, or Shift) plus a key (e.g. {formatHotkeyLabel("Alt+R", mac)}). Press Esc to cancel.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={resetDefaultHotkeys}
+              title="Restore default shortcuts (Alt+C, Alt+R, Alt+Shift+C)"
+              className="rounded-[8px] border border-[#6E655E] bg-[#1A1715] px-3 py-1.5 text-xs font-medium text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4]"
+            >
+              Reset Defaults
+            </button>
           </div>
 
-          {hotkeyError && (
+          {(hotkeyError || hasStoredConflict) && (
             <div
               role="alert"
               className="rounded-[8px] border border-[#FF6B6F]/50 bg-[#241112] px-3 py-2 text-xs text-[#FF6B6F]"
             >
-              {hotkeyError}
+              {hotkeyError ??
+                "Two shortcuts use the same key combination. Reassign one below or click Reset Defaults."}
             </div>
           )}
 
@@ -318,29 +378,44 @@ export function SettingsView({
                 {
                   field: "hotkeySave",
                   title: "Save Instant Replay",
-                  desc: "Flush rolling buffer to MP4",
+                  desc: `Save the last ${settings.bufferSeconds}s as an MP4 clip`,
                 },
                 {
                   field: "hotkeyRecord",
                   title: "Start / Stop Recording",
-                  desc: "Stream continuous MP4 to disk",
+                  desc: "Record continuously straight to an MP4 file",
                 },
                 {
                   field: "hotkeyToggle",
-                  title: "Arm / Disarm Buffer",
-                  desc: "Release or allocate rolling ring",
+                  title: "Turn Replay Buffer On / Off",
+                  desc: "Start or stop background replay memory",
                 },
               ] as const
             ).map(({ field, title, desc }) => {
               const active = capturing === field;
+              const conflictWith = hotkeyConflicts[field];
               return (
                 <div
                   key={field}
-                  className="flex flex-col justify-between gap-2 rounded-[10px] border border-[#282320] bg-[#0D0B0A] p-3"
+                  className={`flex flex-col justify-between gap-2 rounded-[10px] border bg-[#0D0B0A] p-3 ${
+                    conflictWith ? "border-[#FF6B6F]/60" : "border-[#282320]"
+                  }`}
                 >
                   <div>
-                    <div className="text-xs font-medium text-[#F3ECE4]">{title}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#F3ECE4]">{title}</span>
+                      {conflictWith && (
+                        <span className="rounded bg-[#241112] border border-[#FF6B6F]/50 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#FF6B6F]">
+                          CONFLICT
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[11px] text-[#94897E]">{desc}</div>
+                    {conflictWith && (
+                      <div className="mt-1 text-[11px] text-[#FF6B6F]">
+                        Conflicts with {conflictWith}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -354,18 +429,30 @@ export function SettingsView({
                       e.stopPropagation();
                       if (e.key === "Escape") {
                         setCapturing(null);
+                        setHotkeyError(null);
                         return;
                       }
-                      const combo = formatKeyEvent(e);
-                      if (combo) assignHotkey(field, combo);
+                      const parsed = parseKeyEvent(e);
+                      if (parsed.kind === "modifier-only") return;
+                      if (parsed.kind === "missing-modifier") {
+                        setHotkeyError(
+                          `Include at least one modifier key (${mac ? "Option, Cmd, Ctrl, or Shift" : "Alt, Ctrl, or Shift"}), e.g. ${formatHotkeyLabel("Alt+C", mac)}.`,
+                        );
+                        return;
+                      }
+                      assignHotkey(field, parsed.value);
                     }}
                     className={`rounded-[8px] border px-3 py-1.5 font-mono text-xs font-semibold transition-colors ${
                       active
                         ? "border-[#E6C29F] bg-[#241D15] text-[#E6C29F]"
-                        : "border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F]"
+                        : conflictWith
+                          ? "border-[#FF6B6F]/70 bg-[#241112] text-[#FF6B6F]"
+                          : "border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F]"
                     }`}
                   >
-                    {active ? "Press Keys..." : formatHotkeyLabel(settings[field], mac)}
+                    {active
+                      ? "Press modifier + key (Esc to cancel)"
+                      : formatHotkeyLabel(settings[field], mac)}
                   </button>
                 </div>
               );
@@ -377,16 +464,21 @@ export function SettingsView({
       {/* Capture & Video */}
       <section aria-label="Capture and Video" className="bezel-outer">
         <div className="bezel-inner flex flex-col gap-4 p-5">
-          <h2 className="font-display text-2xl text-[#F3ECE4]">
-            Capture and Encoder
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-2xl text-[#F3ECE4]">
+              Capture and Video Quality
+            </h2>
+            <span className="text-[11px] text-[#94897E]">
+              Replay Buffer length updates live; FPS, bitrate, codec, and Game Mode apply after restarting.
+            </span>
+          </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-xs">
               <div className="flex justify-between">
-                <span className="font-medium text-[#F3ECE4]">Rolling Buffer Window</span>
+                <span className="font-medium text-[#F3ECE4]">Replay Buffer Length</span>
                 <span className="font-mono tabular-nums text-[#E6C29F]">
-                  {settings.bufferSeconds}s
+                  {settings.bufferSeconds}s (live)
                 </span>
               </div>
               <input
@@ -410,6 +502,11 @@ export function SettingsView({
                 <span className="font-medium text-[#F3ECE4]">Target Bitrate</span>
                 <span className="font-mono tabular-nums text-[#E6C29F]">
                   {(settings.bitrateKbps / 1000).toFixed(0)} Mbps
+                  {effectiveTargets.bitrateKbps < settings.bitrateKbps && (
+                    <span className="ml-1 text-[#F5B971]">
+                      (capped to {(effectiveTargets.bitrateKbps / 1000).toFixed(0)} Mbps by Game Mode)
+                    </span>
+                  )}
                 </span>
               </div>
               <input
@@ -429,7 +526,14 @@ export function SettingsView({
             </label>
 
             <div className="flex flex-col gap-1.5 text-xs">
-              <span className="font-medium text-[#F3ECE4]">Frame Rate</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-[#F3ECE4]">Frame Rate</span>
+                {effectiveTargets.targetFps < settings.targetFps && (
+                  <span className="font-mono text-[11px] text-[#F5B971]">
+                    Capped to {effectiveTargets.targetFps} fps by Game Mode
+                  </span>
+                )}
+              </div>
               <div
                 role="group"
                 aria-label="Target frame rate"
@@ -472,8 +576,8 @@ export function SettingsView({
                 }
                 className="h-[38px] rounded-[8px] border border-[#6E655E] bg-[#0A0908] px-3 text-xs text-[#F3ECE4] focus:border-[#E6C29F] focus:outline-none"
               >
-                <option value="h264">H.264 (Maximum Discord / Editor compatibility)</option>
-                <option value="hevc">HEVC / H.265 (Smaller file footprint)</option>
+                <option value="h264">H.264 (Best Discord and video editor compatibility)</option>
+                <option value="hevc">HEVC / H.265 (Smaller MP4 file size)</option>
               </select>
             </label>
           </div>
@@ -503,8 +607,19 @@ export function SettingsView({
 
             <div className="divide-y divide-[#282320] border-t border-[#282320] pt-1">
               <ToggleRow
-                label="Game Performance Mode"
-                hint="Caps capture at 1080p 60fps so ultrawide 4K/1440p displays do not contend with games."
+                label="Game Mode"
+                badge={
+                  settings.performanceMode && gpuInfo.integrated
+                    ? "720p 30fps iGPU cap"
+                    : settings.performanceMode
+                      ? "1080p 60fps cap"
+                      : undefined
+                }
+                hint={
+                  gpuInfo.integrated
+                    ? "Caps capture to 720p at 30 fps (6 Mbps) on your integrated GPU whenever Replay Buffer or Recording runs, reducing FPS drops in games."
+                    : "Caps capture to 1080p at 60 fps (or 720p at 30 fps / 6 Mbps on integrated GPUs) whenever Replay Buffer or Recording runs, reducing FPS drops in games."
+                }
                 checked={settings.performanceMode}
                 onChange={(v) => onPatchSettings({ performanceMode: v })}
               />
@@ -520,17 +635,17 @@ export function SettingsView({
             <h2 className="font-display text-2xl text-[#F3ECE4]">Audio Routing</h2>
             <div className="divide-y divide-[#282320]">
               <ToggleRow
-                label="Capture System / Game Audio"
-                hint="Captures desktop and game sound into the AAC stereo mix."
+                label="Capture Game & Desktop Audio"
+                hint="Records sound from your games and desktop into saved clips."
                 checked={settings.captureSystemAudio}
                 onChange={(v) => onPatchSettings({ captureSystemAudio: v })}
               />
               <ToggleRow
-                label="Per-App Audio Capture (Process Loopback)"
+                label="Per-App Audio Filter"
                 hint={
                   mac
-                    ? "Select exact app audio outputs to capture or exclude (macOS ScreenCaptureKit). Applies live without restarting."
-                    : "Select exact app audio outputs to capture or exclude (Windows 10 21H2 / 11). Applies live without restarting."
+                    ? "Pick specific apps to record or mute in clips (macOS ScreenCaptureKit). Updates live without restarting."
+                    : "Pick specific apps to record or mute in clips (Windows 10 21H2 / 11). Updates live without restarting."
                 }
                 checked={settings.audioAppIsolation}
                 onChange={(v) => onPatchSettings({ audioAppIsolation: v })}
@@ -541,13 +656,14 @@ export function SettingsView({
                     <div className="inline-flex rounded-[8px] border border-[#6E655E] bg-[#0A0908] p-0.5 text-[11px]">
                       {(
                         [
-                          { id: "include" as AudioIsolationMode, label: "Capture Selected Only" },
-                          { id: "exclude" as AudioIsolationMode, label: "Exclude Selected" },
+                          { id: "include" as AudioIsolationMode, label: "Record Selected Only" },
+                          { id: "exclude" as AudioIsolationMode, label: "Mute Selected" },
                         ] as const
                       ).map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
+                          aria-pressed={settings.audioAppMode === opt.id}
                           onClick={() => onPatchSettings({ audioAppMode: opt.id })}
                           className={`rounded-[6px] px-2.5 py-1 font-medium transition-colors ${
                             settings.audioAppMode === opt.id
@@ -572,8 +688,8 @@ export function SettingsView({
 
                   <p className="text-[11px] text-[#94897E]">
                     {settings.audioAppMode === "include"
-                      ? "Only checked applications will be recorded. Unchecked apps (e.g. Spotify or browser) stay silent."
-                      : "All desktop audio is recorded except the checked applications below."}
+                      ? "Only checked apps are recorded. Unchecked apps (like Spotify or your browser) stay silent."
+                      : "All desktop audio is recorded except the checked apps below."}
                   </p>
 
                   <div className="max-h-40 overflow-y-auto rounded-[8px] border border-[#282320] bg-[#0A0908] divide-y divide-[#1E1A18]">
@@ -669,7 +785,9 @@ export function SettingsView({
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1 rounded-[7px] border border-[#6E655E] bg-[#1A1715] px-2.5 py-1.5 text-[11px] font-medium text-[#F3ECE4] hover:border-[#E6C29F]"
+                      disabled={!customAppExe.trim()}
+                      title={!customAppExe.trim() ? "Enter an app name first" : "Add app to audio list"}
+                      className="inline-flex items-center gap-1 rounded-[7px] border border-[#6E655E] bg-[#1A1715] px-2.5 py-1.5 text-[11px] font-medium text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-45"
                     >
                       <IconPlus className="h-3 w-3" />
                       <span>Add</span>
@@ -679,13 +797,13 @@ export function SettingsView({
               )}
               <ToggleRow
                 label="Capture Microphone"
-                hint="Captures selected microphone alongside game or selected app audio."
+                hint="Records your selected microphone alongside game audio."
                 checked={settings.captureMicrophone}
                 onChange={(v) => onPatchSettings({ captureMicrophone: v })}
               />
               <ToggleRow
                 label="Separate Audio Tracks (Game + Mic)"
-                hint="Writes Game/App audio as Track 1 and Microphone as Track 2 in MP4. Fit-to-Size export merges both for Discord."
+                hint="Saves Game audio on Track 1 and Microphone on Track 2 in MP4 for editing. Fit-to-Size export merges both for Discord."
                 checked={settings.separateAudioTracks}
                 onChange={(v) => onPatchSettings({ separateAudioTracks: v })}
               />
@@ -703,7 +821,7 @@ export function SettingsView({
                 className="h-[38px] rounded-[8px] border border-[#6E655E] bg-[#0A0908] px-3 text-xs text-[#F3ECE4] focus:border-[#E6C29F] focus:outline-none"
               >
                 <option value="">
-                  {mac ? "macOS Default Input Device" : "Windows Default Communications / Capture"}
+                  {mac ? "macOS Default Input Device" : "Windows Default Microphone"}
                 </option>
                 {audioDevices.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -748,7 +866,7 @@ export function SettingsView({
         <section aria-label="Storage Settings" className="bezel-outer">
           <div className="bezel-inner flex h-full flex-col gap-3 p-5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-2xl text-[#F3ECE4]">Storage</h2>
+              <h2 className="font-display text-2xl text-[#F3ECE4]">Storage & Saving</h2>
               {diskFreeBytes !== null && (
                 <span className="font-mono text-xs tabular-nums text-[#E6C29F]">
                   {formatBytes(diskFreeBytes)} free
@@ -765,7 +883,7 @@ export function SettingsView({
                 type="button"
                 disabled={busy}
                 onClick={onChooseOutputFolder}
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#1A1715] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F]"
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#1A1715] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-50"
               >
                 <IconFolder className="h-3.5 w-3.5" />
                 <span>Change Folder</span>
@@ -777,21 +895,55 @@ export function SettingsView({
               >
                 {mac ? "Reveal in Finder" : "Open in Explorer"}
               </button>
-              <button
-                type="button"
-                disabled={busy || settings.autoCleanupDays <= 0}
-                onClick={onCleanupNow}
-                className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs text-[#B5AA9F] hover:border-[#E6C29F] disabled:opacity-40"
-              >
-                Run Cleanup Now
-              </button>
+              {!confirmCleanup ? (
+                <button
+                  type="button"
+                  disabled={busy || settings.autoCleanupDays <= 0}
+                  title={
+                    settings.autoCleanupDays <= 0
+                      ? "Set Auto-cleanup Retention above 0 days to enable cleanup"
+                      : `Delete un-starred clips older than ${settings.autoCleanupDays} days (asks for confirmation)`
+                  }
+                  onClick={() => setConfirmCleanup(true)}
+                  className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs text-[#B5AA9F] hover:border-[#E6C29F] disabled:opacity-40"
+                >
+                  Run Cleanup Now
+                </button>
+              ) : (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirmCleanup(false);
+                      onCleanupNow();
+                    }}
+                    className="rounded-[8px] bg-[#C92A32] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D9363E]"
+                  >
+                    Confirm Delete ({settings.autoCleanupDays}d+)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCleanup(false)}
+                    className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-2.5 py-1.5 text-xs text-[#B5AA9F] hover:text-[#F3ECE4]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
+
+            {settings.autoCleanupDays <= 0 && (
+              <p className="text-[11px] text-[#94897E]">
+                Run Cleanup Now is disabled while retention is set to 0 days (keep forever).
+              </p>
+            )}
 
             <label className="mt-1 flex items-center justify-between gap-4 text-xs">
               <div>
-                <div className="font-medium text-[#F3ECE4]">Auto-cleanup Retention</div>
+                <div className="font-medium text-[#F3ECE4]">Auto-cleanup Retention (Days)</div>
                 <div className="text-[11px] text-[#94897E]">
-                  Delete un-starred clips older than this many days (0 keeps forever).
+                  Deletes un-starred clips older than this many days on launch (0 keeps all clips forever).
                 </div>
               </div>
               <input
@@ -814,19 +966,19 @@ export function SettingsView({
             <div className="divide-y divide-[#282320] border-t border-[#282320]">
               <ToggleRow
                 label="Organize Clips by Game Subfolder"
-                hint="Creates subfolders under Output Directory per detected game."
+                hint="Saves each clip inside a subfolder named after the detected game."
                 checked={settings.organizeByGame}
                 onChange={(v) => onPatchSettings({ organizeByGame: v })}
               />
               <ToggleRow
-                label="Open Trimmer After Save"
-                hint="Opens modal trimmer after UI or desktop save (never steals game focus)."
+                label="Open Trimmer After Save (Desktop / KAGE Focus Only)"
+                hint="Opens the trimmer automatically when you save from KAGE or on the desktop. Never interrupts or steals focus while a game is active."
                 checked={settings.openTrimmerAfterSave}
                 onChange={(v) => onPatchSettings({ openTrimmerAfterSave: v })}
               />
               <ToggleRow
-                label="Subtle Save Chime"
-                hint="Plays a brief two-note chime when replay or recording finishes."
+                label="Save Confirmation Chime"
+                hint="Plays a brief two-note chime when an Instant Replay or Recording finishes saving."
                 checked={settings.playSaveSound}
                 onChange={(v) => onPatchSettings({ playSaveSound: v })}
               />
@@ -835,40 +987,42 @@ export function SettingsView({
         </section>
       </div>
 
-      {/* Privacy, Power & App Shell */}
+      {/* Privacy, Adaptive ECO & App Behavior */}
       <section aria-label="Privacy Power and Behavior" className="bezel-outer">
         <div className="bezel-inner flex flex-col gap-3 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-2xl text-[#F3ECE4]">
-              Privacy, ECO Power and Desktop Shell
+              Privacy, Adaptive ECO & App Behavior
             </h2>
             {powerNow && (
               <span className="font-mono text-xs tabular-nums text-[#B5AA9F]">
-                {powerNow.onBattery ? `Battery ${powerNow.batteryPercent}%` : "AC Power"} / Free RAM {(powerNow.availableRamBytes / 1024 ** 3).toFixed(1)} GB
+                {powerNow.onBattery ? `Battery ${powerNow.batteryPercent}%` : "AC Power"} · Free RAM {(powerNow.availableRamBytes / 1024 ** 3).toFixed(1)} GB
               </span>
             )}
           </div>
 
           <div className="divide-y divide-[#282320]">
             <ToggleRow
-              label="Privacy Gate When Desktop Focused"
+              label="Privacy Pause"
+              badge={stats.privacy_active ? "ACTIVE NOW" : undefined}
               hint={
                 mac
-                  ? "Clears ring buffer and pauses replay capture while KAGE or Finder owns focus."
-                  : "Clears ring buffer and pauses replay capture while KAGE or Windows desktop owns focus."
+                  ? "Pauses and clears the Replay Buffer after 10s whenever Finder or KAGE is focused, then resumes automatically when you switch back to a game."
+                  : "Pauses and clears the Replay Buffer after 10s whenever Windows Desktop or KAGE is focused, then resumes automatically when you switch back to a game."
               }
               checked={settings.privacyPauseWhenUnfocused}
               onChange={(v) => onPatchSettings({ privacyPauseWhenUnfocused: v })}
             />
             <ToggleRow
               label="Auto-Save Last 30s on Game Exit"
-              hint="Automatically flushes a replay clip when a tracked full-screen game closes."
+              hint="Automatically saves an Instant Replay of the last 30s when a game closes after at least 10s of focus."
               checked={settings.autosaveOnGameExit}
               onChange={(v) => onPatchSettings({ autosaveOnGameExit: v })}
             />
             <ToggleRow
-              label="Adaptive ECO Capture"
-              hint="Shrinks replay buffer automatically when laptop battery or free system RAM drops below threshold."
+              label="Adaptive ECO"
+              badge={ecoActive ? "ACTIVE NOW" : undefined}
+              hint="Shortens the Replay Buffer to 30s (and caps future starts to 30 fps) automatically when laptop battery or free RAM drops below your thresholds below."
               checked={settings.adaptiveEco}
               onChange={(v) => onPatchSettings({ adaptiveEco: v })}
             />
@@ -914,28 +1068,28 @@ export function SettingsView({
             )}
             <ToggleRow
               label="Minimize to System Tray on Close"
-              hint="Trims WebView working-set pages when hidden so idle RAM drops sharply."
+              hint="Hides KAGE to the Windows system tray when you close the window, keeping hotkeys active while freeing UI memory."
               checked={settings.minimizeToTray}
               onChange={(v) => onPatchSettings({ minimizeToTray: v })}
             />
             <ToggleRow
-              label="Autostart Replay Buffer on Launch"
+              label="Start Replay Buffer on Launch"
               hint={
                 mac
-                  ? "Arms rolling replay buffer automatically on launch once Screen Recording permission is granted."
-                  : "Arms rolling replay buffer immediately when KAGE starts."
+                  ? "Turns on the Replay Buffer automatically when KAGE opens once Screen Recording permission is granted."
+                  : "Turns on the Replay Buffer automatically whenever KAGE starts."
               }
               checked={settings.autostartBuffer}
               onChange={(v) => onPatchSettings({ autostartBuffer: v })}
             />
             <ToggleRow
               label={mac ? "Launch KAGE at Login" : "Launch KAGE at Windows Startup"}
-              hint={`Starts minimized in background ready for ${formatHotkeyLabel(settings.hotkeySave, mac)} and ${formatHotkeyLabel(settings.hotkeyRecord, mac)}.`}
+              hint={`Starts minimized in the background, ready for ${formatHotkeyLabel(settings.hotkeySave, mac)} and ${formatHotkeyLabel(settings.hotkeyRecord, mac)}.`}
               checked={settings.launchAtStartup}
               onChange={(v) => onPatchSettings({ launchAtStartup: v })}
             />
             <ToggleRow
-              label="Keep Deck Always on Top"
+              label="Keep Window Always on Top"
               hint="Pins the KAGE Studio window above normal desktop windows."
               checked={settings.alwaysOnTop}
               onChange={(v) => onPatchSettings({ alwaysOnTop: v })}
@@ -943,8 +1097,8 @@ export function SettingsView({
           </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#282320] pt-3 text-xs text-[#94897E]">
-            <span>KAGE Studio v2.1.0</span>
-            <span>Local capture engine without cloud uploads or telemetry.</span>
+            <span>KAGE Studio v2.2.0</span>
+            <span>Local capture engine with zero cloud uploads or telemetry.</span>
           </div>
         </div>
       </section>

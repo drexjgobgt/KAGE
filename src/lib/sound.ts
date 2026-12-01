@@ -4,6 +4,8 @@
  */
 
 let ctx: AudioContext | null = null;
+let suspendTimer: ReturnType<typeof setTimeout> | null = null;
+const IDLE_SUSPEND_MS = 600;
 
 function audioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -17,7 +19,23 @@ function audioContext(): AudioContext | null {
   return ctx;
 }
 
+function scheduleSuspend(c: AudioContext): void {
+  if (suspendTimer !== null) {
+    clearTimeout(suspendTimer);
+  }
+  suspendTimer = setTimeout(() => {
+    suspendTimer = null;
+    if (c.state === "running") {
+      void c.suspend().catch(() => undefined);
+    }
+  }, IDLE_SUSPEND_MS);
+}
+
 export function playSaveSound(): void {
+  if (suspendTimer !== null) {
+    clearTimeout(suspendTimer);
+    suspendTimer = null;
+  }
   const c = audioContext();
   if (!c) return;
   try {
@@ -46,5 +64,7 @@ export function playSaveSound(): void {
     ping.stop(t0 + 0.22);
   } catch {
     /* audio is best-effort */
+  } finally {
+    scheduleSuspend(c);
   }
 }

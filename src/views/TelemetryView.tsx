@@ -1,12 +1,16 @@
 import { kage } from "../lib/bridge";
+import type { ActiveConfigSource, PendingRestartInfo } from "../lib/configState";
 import { formatBytes, formatDuration } from "../lib/format";
 import { isMacPlatform } from "../lib/platform";
 import { VENDOR_LABEL, type EngineStats } from "../lib/types";
 import { IconRefresh, IconShield } from "../components/Icons";
+import { RestartEngineBanner } from "../components/StatusBanners";
 
 interface TelemetryViewProps {
   stats: EngineStats;
   diskFreeBytes: number | null;
+  configSource: ActiveConfigSource;
+  pendingRestart: PendingRestartInfo;
   busy: boolean;
   onRestartEngine: () => void;
   onSimulateDeviceLoss: () => void;
@@ -43,6 +47,8 @@ function StageStatRow({
 export function TelemetryView({
   stats,
   diskFreeBytes,
+  configSource,
+  pendingRestart,
   busy,
   onRestartEngine,
   onSimulateDeviceLoss,
@@ -63,13 +69,18 @@ export function TelemetryView({
     <div className="flex flex-col gap-5 p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-4xl leading-none text-[#F3ECE4]">
-            Signal Flow Telemetry
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-4xl leading-none text-[#F3ECE4]">
+              Signal Flow Telemetry
+            </h1>
+            <span className="rounded-[5px] border border-[#E6C29F]/45 bg-[#241D15] px-2 py-0.5 font-mono text-[11px] font-medium text-[#E6C29F]">
+              {configSource.label}
+            </span>
+          </div>
           <p className="mt-1.5 text-xs text-[#B5AA9F]">
             {mac
-              ? "Three-stage hardware capture inspection from ScreenCaptureKit to AAC/MP4 output."
-              : "Three-stage hardware capture inspection from DXGI duplication to AAC/MP4 output."}
+              ? "Technical capture diagnostics from ScreenCaptureKit to AAC/MP4 output."
+              : "Technical capture diagnostics from DXGI desktop duplication to AAC/MP4 output."}
           </p>
         </div>
 
@@ -78,6 +89,7 @@ export function TelemetryView({
             <button
               type="button"
               disabled={busy}
+              title="Simulate a display adapter reset to verify automatic capture recovery"
               onClick={onSimulateDeviceLoss}
               className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs font-medium text-[#F5B971] hover:border-[#F5B971] disabled:opacity-50"
             >
@@ -88,6 +100,7 @@ export function TelemetryView({
           <button
             type="button"
             disabled={busy}
+            title="Restart the capture engine and apply any pending video or audio settings"
             onClick={onRestartEngine}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#E6C29F] px-4 py-1.5 text-xs font-semibold text-[#0A0908] hover:bg-[#F0D2B4] disabled:opacity-50"
           >
@@ -96,6 +109,12 @@ export function TelemetryView({
           </button>
         </div>
       </div>
+
+      <RestartEngineBanner
+        pendingRestart={pendingRestart}
+        busy={busy}
+        onRestartEngine={onRestartEngine}
+      />
 
       {(stats.last_error || stats.audio_error) && (
         <div className="flex flex-col gap-2">
@@ -178,7 +197,7 @@ export function TelemetryView({
                 value={idle ? "--" : String(stats.device_resets)}
               />
               <StageStatRow
-                label="Privacy Gate"
+                label="Privacy Pause"
                 value={stats.privacy_active ? "Paused" : "Pass-through"}
                 tone={stats.privacy_active ? "warn" : "default"}
               />
@@ -317,8 +336,14 @@ export function TelemetryView({
                 value={stats.ring_enabled ? `${stats.ring_frames} pkts` : "0 (Direct Only)"}
               />
               <StageStatRow
-                label="Game Performance"
-                value={stats.performance_mode ? "ON (Low Overhead)" : "Standard"}
+                label="Game Mode"
+                value={
+                  stats.performance_mode
+                    ? stats.integrated_gpu
+                      ? "ON (720p 30fps iGPU cap)"
+                      : "ON (1080p 60fps cap)"
+                    : "Off (Native)"
+                }
               />
               <StageStatRow
                 label="Engine Uptime"

@@ -1,4 +1,10 @@
 import type { CSSProperties } from "react";
+import {
+  getSaveReplayDisabledReason,
+  type ActiveConfigSource,
+  type IgpuRecommendation,
+  type PendingRestartInfo,
+} from "../lib/configState";
 import { formatBytes, formatDuration } from "../lib/format";
 import {
   formatHotkeyLabel,
@@ -23,6 +29,7 @@ import {
   IconStopSquare,
   IconVolume,
 } from "../components/Icons";
+import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
 
 export interface MacPermissionsBannerProps {
   perms: MacPermissionsStatus;
@@ -183,9 +190,15 @@ interface StudioViewProps {
   busy: boolean;
   sessionSaves: number;
   sessionBytes: number;
+  configSource: ActiveConfigSource;
+  pendingRestart: PendingRestartInfo;
+  igpuRecommendation: IgpuRecommendation;
   onSaveReplay: (maxSeconds?: number) => void;
   onToggleRecord: () => void;
   onToggleBuffer: () => void;
+  onRestartEngine: () => void;
+  onEnableGameMode: () => void;
+  onOpenTelemetry: () => void;
   onPatchSettings: (patch: Partial<AppSettings>) => void;
   onOpenClip: (clip: ClipMetadata) => void;
   onCopyClip: (clip: ClipMetadata) => void;
@@ -215,9 +228,15 @@ export function StudioView({
   busy,
   sessionSaves,
   sessionBytes,
+  configSource,
+  pendingRestart,
+  igpuRecommendation,
   onSaveReplay,
   onToggleRecord,
   onToggleBuffer,
+  onRestartEngine,
+  onEnableGameMode,
+  onOpenTelemetry,
   onPatchSettings,
   onOpenClip,
   onCopyClip,
@@ -232,7 +251,7 @@ export function StudioView({
   onOpenPrivacySettings,
   onRefreshPermissions,
 }: StudioViewProps) {
-  const armed =
+  const bufferOn =
     (stats.state === "buffering" || stats.state === "flushing") &&
     stats.ring_enabled;
   const recording = stats.recording_active;
@@ -247,37 +266,43 @@ export function StudioView({
   const hotkeyToggleLabel = formatHotkeyLabel(settings.hotkeyToggle, mac);
   const hotkeyRecordLabel = formatHotkeyLabel(settings.hotkeyRecord, mac);
 
-  let heroTitle = "Capture Deck Standby";
-  let heroSubtitle = `Press ${hotkeyToggleLabel} to arm the ${settings.bufferSeconds}s shadow buffer, or ${hotkeyRecordLabel} for direct MP4 capture.`;
+  const saveFullDisabledReason = getSaveReplayDisabledReason(stats, busy, 0.5);
+  const saveQuickDisabledReason = getSaveReplayDisabledReason(stats, busy, 1);
 
-  if (recording && armed) {
-    heroTitle = "Recording + Shadow Replay";
-    heroSubtitle = `Direct MP4 stream (${formatDuration(stats.recording_seconds)}) alongside live ${settings.bufferSeconds}s rolling buffer at ${stats.capture_fps.toFixed(0)} fps.`;
+  let heroTitle = "Replay Buffer Off";
+  let heroSubtitle = `Press ${hotkeyToggleLabel} to turn on the ${settings.bufferSeconds}s Replay Buffer, or ${hotkeyRecordLabel} to start a continuous MP4 recording.`;
+
+  if (recording && bufferOn) {
+    heroTitle = "Recording + Replay Buffer On";
+    heroSubtitle = `Recording MP4 (${formatDuration(stats.recording_seconds)}) while keeping the last ${stats.buffer_seconds}s ready for Instant Replay at ${stats.capture_fps.toFixed(0)} fps.`;
   } else if (recording) {
-    heroTitle = "Direct MP4 Recording";
-    heroSubtitle = `Streaming directly to disk (${formatBytes(stats.recording_bytes)} written) with 0 MB shadow ring RAM.`;
+    heroTitle = "Recording to MP4";
+    heroSubtitle = `Saving video directly to disk (${formatBytes(stats.recording_bytes)} written) while Replay Buffer is off.`;
   } else if (stats.privacy_active) {
-    heroTitle = "Privacy Gate Active";
+    heroTitle = "Privacy Pause Active";
     heroSubtitle = mac
-      ? "Rolling history cleared while Finder or KAGE Studio holds focus."
-      : "Rolling history cleared while Windows desktop or KAGE Studio holds focus.";
-  } else if (armed) {
-    heroTitle = "Shadow Buffer Armed";
-    heroSubtitle = `${formatDuration(stats.buffered_seconds)} cached across ${stats.ring_frames} packets (${formatBytes(stats.ring_bytes)} RAM, ${stats.capture_fps.toFixed(1)} fps).`;
+      ? "Replay Buffer is paused and cleared while Finder or KAGE is focused. Switch back to a game to resume."
+      : "Replay Buffer is paused and cleared while Windows Desktop or KAGE is focused. Switch back to a game to resume.";
+  } else if (bufferOn) {
+    heroTitle = "Replay Buffer On";
+    heroSubtitle = `Last ${formatDuration(stats.buffered_seconds)} ready in memory (${formatBytes(stats.ring_bytes)} Buffer RAM at ${stats.capture_fps.toFixed(1)} fps). Press ${hotkeySaveLabel} to save an Instant Replay.`;
   } else if (stats.state === "recovering") {
-    heroTitle = "Recovering Capture Session";
-    heroSubtitle = mac
-      ? "Reacquiring ScreenCaptureKit stream after display mode or GPU reset."
-      : "Reacquiring DXGI desktop duplication after display mode or adapter reset.";
+    heroTitle = "Reconnecting Display Capture";
+    heroSubtitle = "Waiting for the display to settle after a resolution or graphics reset.";
   } else if (stats.state === "error") {
-    heroTitle = "Capture Pipeline Fault";
-    heroSubtitle = stats.last_error || "Open Signal Flow Telemetry for adapter or encoder details.";
+    heroTitle = "Capture Error";
+    heroSubtitle = stats.last_error || "The capture engine stopped unexpectedly. Check Telemetry for details.";
   }
 
   const encoderLabel =
     stats.state === "idle" && stats.encoder.vendor === "unavailable"
-      ? "Standby"
+      ? "Engine Off"
       : `${VENDOR_LABEL[stats.encoder.vendor]} ${stats.encoder.codec}`;
+
+  const liveSummary =
+    stats.state !== "idle"
+      ? `${stats.width > 0 ? `${stats.width}x${stats.height} · ` : ""}${stats.target_fps} fps · ${(stats.bitrate_kbps / 1000).toFixed(0)} Mbps · ${stats.encoder.codec}`
+      : undefined;
 
   const gameGainPct = Math.min(100, Math.max(0, Math.round(settings.gameVolume)));
   const micGainPct = Math.min(100, Math.max(0, Math.round(settings.micVolume)));
@@ -302,25 +327,57 @@ export function StudioView({
         />
       )}
 
+      <IgpuGameModeBanner
+        recommendation={igpuRecommendation}
+        busy={busy}
+        onEnableGameMode={onEnableGameMode}
+      />
+
+      <RestartEngineBanner
+        pendingRestart={pendingRestart}
+        liveSummary={liveSummary}
+        busy={busy}
+        onRestartEngine={onRestartEngine}
+      />
+
       {/* Hero Double-Bezel Capture Deck with Diagonal Shutter Cut */}
       <section aria-label="Capture Deck" className="bezel-outer">
         <div className="bezel-inner kage-slash p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em]">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em]">
                 <span className="text-[#E6C29F]">{encoderLabel}</span>
-                {stats.width > 0 && stats.height > 0 && (
+                {stats.state !== "idle" && (
                   <>
-                    <span className="text-[#6E655E]">/</span>
+                    <span className="text-[#6E655E]">·</span>
                     <span className="text-[#B5AA9F] tabular-nums">
-                      {stats.width}x{stats.height} {stats.target_fps}fps
+                      Live: {stats.width > 0 ? `${stats.width}x${stats.height} ` : ""}
+                      {stats.target_fps} fps · {(stats.bitrate_kbps / 1000).toFixed(0)} Mbps
                     </span>
                   </>
                 )}
-                <span className="text-[#6E655E]">/</span>
-                <span className="text-[#B5AA9F] tabular-nums">
-                  {(stats.bitrate_kbps / 1000).toFixed(0)} Mbps
+                <span
+                  title={
+                    configSource.kind === "profile"
+                      ? `Current capture settings match the ${configSource.shortLabel} profile`
+                      : "Using custom global settings from the Settings page"
+                  }
+                  className="rounded-[5px] border border-[#E6C29F]/45 bg-[#241D15] px-2 py-0.5 font-mono text-[10px] font-medium normal-case tracking-normal text-[#E6C29F]"
+                >
+                  {configSource.label}
                 </span>
+                {stats.performance_mode && stats.state !== "idle" && (
+                  <span
+                    title={
+                      stats.integrated_gpu
+                        ? "Game Mode is active (720p 30 fps / 6 Mbps cap for integrated GPU)"
+                        : "Game Mode is active (1080p 60 fps cap)"
+                    }
+                    className="rounded-[5px] border border-[#4ADE80]/35 bg-[#101A14] px-2 py-0.5 font-mono text-[10px] font-medium normal-case tracking-normal text-[#4ADE80]"
+                  >
+                    Game Mode On
+                  </span>
+                )}
               </div>
 
               <h1 className="font-display mt-2 text-[42px] leading-[1.06] tracking-[-0.01em] text-[#F3ECE4]">
@@ -329,6 +386,26 @@ export function StudioView({
               <p className="mt-2 text-[13px] leading-relaxed text-[#B5AA9F]">
                 {heroSubtitle}
               </p>
+              {stats.state === "error" && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onRestartEngine}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E6C29F] px-3.5 py-1.5 text-xs font-semibold text-[#0A0908] hover:bg-[#F0D2B4] disabled:opacity-50"
+                  >
+                    <IconRefresh className="h-3.5 w-3.5" />
+                    <span>Restart Engine</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenTelemetry}
+                    className="rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F]"
+                  >
+                    Open Telemetry
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Session Stats Pill */}
@@ -340,18 +417,31 @@ export function StudioView({
                 {sessionSaves} saved ({formatBytes(sessionBytes)})
               </div>
               <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#B5AA9F]">
-                {diskFreeBytes !== null ? `${formatBytes(diskFreeBytes)} free` : "Disk telemetry pending"}
+                {diskFreeBytes !== null ? `${formatBytes(diskFreeBytes)} free` : "Checking free space..."}
               </div>
             </div>
           </div>
 
-          {/* Distinct Mode Cards: Rolling Replay Window vs Direct MP4 Recording */}
+          {/* Distinct Mode Cards: Replay Buffer vs Continuous Recording */}
           <div className="mt-6 grid gap-3 lg:grid-cols-2">
-            {/* Rolling Replay Buffer Card */}
+            {/* Replay Buffer Card */}
             <div className="flex flex-col justify-between gap-3 rounded-[10px] border border-[#282320] bg-[#0D0B0A] p-4">
               <div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#B5AA9F]">Rolling Replay Window</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-[#F3ECE4]">Replay Buffer</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        stats.privacy_active
+                          ? "border border-[#F5B971]/45 bg-[#1B1610] text-[#F5B971]"
+                          : bufferOn
+                            ? "border border-[#4ADE80]/35 bg-[#101A14] text-[#4ADE80]"
+                            : "border border-[#282320] bg-[#141210] text-[#94897E]"
+                      }`}
+                    >
+                      {stats.privacy_active ? "PAUSED" : bufferOn ? "ON" : "OFF"}
+                    </span>
+                  </div>
                   <span className="font-mono tabular-nums text-[#F3ECE4]">
                     {formatDuration(stats.buffered_seconds)} / {formatDuration(stats.buffer_seconds)} ({fillPct}%)
                   </span>
@@ -360,25 +450,34 @@ export function StudioView({
                   <div
                     className="h-full w-full origin-left rounded-full bg-[#E6C29F] transition-transform duration-200"
                     style={{
-                      transform: `scaleX(${armed ? Math.max(0.03, fillScale) : 0})`,
+                      transform: `scaleX(${bufferOn && !stats.privacy_active ? Math.max(0.03, fillScale) : 0})`,
                     }}
                   />
                 </div>
                 <div className="mt-2 flex items-center justify-between font-mono text-[11px] tabular-nums text-[#94897E]">
-                  <span>Ring RAM: {formatBytes(stats.ring_bytes)}</span>
-                  <span>Capture: {stats.capture_fps.toFixed(1)} fps</span>
+                  <span>Buffer RAM: {formatBytes(stats.ring_bytes)}</span>
+                  <span>Live: {stats.capture_fps.toFixed(1)} fps</span>
                 </div>
+                {saveFullDisabledReason && (
+                  <p className="mt-2 text-[11px] text-[#F5B971]">
+                    {saveFullDisabledReason}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#282320]">
                 <button
                   type="button"
-                  disabled={busy || !armed || stats.buffered_seconds < 0.5}
+                  disabled={saveFullDisabledReason !== null}
+                  title={
+                    saveFullDisabledReason ??
+                    `Save the full ${stats.buffer_seconds}s Replay Buffer as an Instant Replay MP4 (${hotkeySaveLabel})`
+                  }
                   onClick={() => onSaveReplay()}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#E6C29F] px-4 py-1.5 text-xs font-semibold text-[#0A0908] hover:bg-[#F0D2B4] disabled:bg-[#282320] disabled:text-[#94897E] transition-colors"
                 >
                   <IconSave className="h-3.5 w-3.5" />
-                  <span>Save Full</span>
+                  <span>Save Replay</span>
                   <kbd className="rounded bg-[#0A0908]/15 px-1.5 py-0.5 font-mono text-[10px]">
                     {hotkeySaveLabel}
                   </kbd>
@@ -388,7 +487,11 @@ export function StudioView({
                   <button
                     key={sec}
                     type="button"
-                    disabled={busy || !armed || stats.buffered_seconds < 1}
+                    disabled={saveQuickDisabledReason !== null}
+                    title={
+                      saveQuickDisabledReason ??
+                      `Save the last ${sec} seconds as an Instant Replay MP4`
+                    }
                     onClick={() => onSaveReplay(sec)}
                     className="rounded-[8px] border border-[#6E655E] bg-[#1A1715] px-2.5 py-1.5 text-xs font-medium tabular-nums text-[#F3ECE4] hover:border-[#E6C29F] disabled:opacity-45 transition-colors"
                   >
@@ -399,15 +502,22 @@ export function StudioView({
                 <button
                   type="button"
                   disabled={busy}
+                  title={
+                    busy
+                      ? "Capture engine is busy"
+                      : bufferOn
+                        ? `Turn off Replay Buffer and release Buffer RAM (${hotkeyToggleLabel})`
+                        : `Turn on Replay Buffer (${hotkeyToggleLabel})`
+                  }
                   onClick={onToggleBuffer}
                   className="ml-auto rounded-[8px] border border-[#6E655E] bg-[#12100E] px-3 py-1.5 text-xs font-medium text-[#F3ECE4] hover:border-[#E6C29F] hover:bg-[#1A1715] disabled:opacity-50 transition-colors"
                 >
-                  {armed ? "Disarm" : "Arm"}
+                  {bufferOn ? "Turn Off" : "Turn On"}
                 </button>
               </div>
             </div>
 
-            {/* Direct MP4 Recording Card */}
+            {/* Continuous MP4 Recording Card */}
             <div
               className={`flex flex-col justify-between gap-3 rounded-[10px] border p-4 ${
                 recording
@@ -417,9 +527,16 @@ export function StudioView({
             >
               <div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className={recording ? "font-semibold text-[#FF6B6F]" : "font-medium text-[#B5AA9F]"}>
-                    Direct MP4 Recording
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={recording ? "font-semibold text-[#FF6B6F]" : "font-medium text-[#F3ECE4]"}>
+                      Continuous Recording
+                    </span>
+                    {recording && (
+                      <span className="rounded border border-[#FF6B6F]/50 bg-[#241112] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FF6B6F]">
+                        LIVE
+                      </span>
+                    )}
+                  </div>
                   <span className="font-mono tabular-nums text-[#F3ECE4]">
                     {recording
                       ? `${formatDuration(stats.recording_seconds)} (${formatBytes(stats.recording_bytes)})`
@@ -436,7 +553,7 @@ export function StudioView({
                   <span className="min-w-0 truncate" title={stats.recording_path ?? ""}>
                     {recording && stats.recording_path
                       ? stats.recording_path
-                      : "Writes directly to disk with 0 ring RAM"}
+                      : "Saves straight to an MP4 file without using Buffer RAM"}
                   </span>
                   <span className="shrink-0 whitespace-nowrap">
                     {(stats.bitrate_kbps / 1000).toFixed(0)} Mbps
@@ -449,12 +566,19 @@ export function StudioView({
                   {recording
                     ? stats.ring_enabled
                       ? "Sharing encoder with Replay Buffer"
-                      : "Direct-Only mode active"
-                    : "Works from Idle or while Armed"}
+                      : "Recording only (Replay Buffer Off)"
+                    : "Works whether Replay Buffer is On or Off"}
                 </span>
                 <button
                   type="button"
                   disabled={busy}
+                  title={
+                    busy
+                      ? "Capture engine is busy"
+                      : recording
+                        ? `Stop recording and save MP4 (${hotkeyRecordLabel})`
+                        : `Start continuous MP4 recording (${hotkeyRecordLabel})`
+                  }
                   onClick={onToggleRecord}
                   className={`kage-rec-btn inline-flex items-center gap-2 border px-4 py-1.5 text-xs font-semibold transition-colors ${
                     recording
@@ -479,13 +603,19 @@ export function StudioView({
       </section>
 
       {/* Audio Mixer Row */}
-      <section aria-label="Audio Mix and Footprint" className="bezel-outer">
+      <section aria-label="Audio Mix" className="bezel-outer">
         <div className="bezel-inner grid gap-4 p-4 md:grid-cols-2">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => onPatchSettings({ captureSystemAudio: !settings.captureSystemAudio })}
+              title={
+                settings.captureSystemAudio
+                  ? "Mute game and desktop audio in recordings"
+                  : "Enable game and desktop audio in recordings"
+              }
               aria-label={settings.captureSystemAudio ? "Mute game audio capture" : "Enable game audio capture"}
+              aria-pressed={settings.captureSystemAudio}
               className={`grid h-9 w-9 shrink-0 place-items-center rounded-[8px] border transition-colors ${
                 settings.captureSystemAudio
                   ? "border-[#E6C29F]/70 bg-[#1A1715] text-[#E6C29F]"
@@ -498,7 +628,7 @@ export function StudioView({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-[#F3ECE4]">Game Audio</span>
                 <span className="font-mono tabular-nums text-[#B5AA9F]">
-                  {settings.captureSystemAudio ? `${gameGainPct}%` : "Muted"}
+                  {settings.captureSystemAudio ? `On · ${gameGainPct}%` : "Muted (click icon to enable)"}
                 </span>
               </div>
               <input
@@ -509,6 +639,11 @@ export function StudioView({
                 value={gameGainPct}
                 style={{ "--range-pct": `${gameGainPct}%` } as CSSProperties}
                 disabled={!settings.captureSystemAudio}
+                title={
+                  settings.captureSystemAudio
+                    ? `Game audio volume: ${gameGainPct}%`
+                    : "Enable Game Audio with the speaker button first"
+                }
                 onChange={(e) => onPatchSettings({ gameVolume: Number(e.target.value) })}
                 aria-label="Game audio gain"
                 className="kage-range mt-2 w-full"
@@ -520,7 +655,13 @@ export function StudioView({
             <button
               type="button"
               onClick={() => onPatchSettings({ captureMicrophone: !settings.captureMicrophone })}
+              title={
+                settings.captureMicrophone
+                  ? "Turn off microphone recording"
+                  : "Turn on microphone recording"
+              }
               aria-label={settings.captureMicrophone ? "Disable microphone capture" : "Enable microphone capture"}
+              aria-pressed={settings.captureMicrophone}
               className={`grid h-9 w-9 shrink-0 place-items-center rounded-[8px] border transition-colors ${
                 settings.captureMicrophone
                   ? "border-[#E6C29F]/70 bg-[#1A1715] text-[#E6C29F]"
@@ -533,7 +674,7 @@ export function StudioView({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-[#F3ECE4]">Microphone</span>
                 <span className="font-mono tabular-nums text-[#B5AA9F]">
-                  {settings.captureMicrophone ? `${micGainPct}%` : "Off"}
+                  {settings.captureMicrophone ? `On · ${micGainPct}%` : "Off (click icon to enable)"}
                 </span>
               </div>
               <input
@@ -544,6 +685,11 @@ export function StudioView({
                 value={micGainPct}
                 style={{ "--range-pct": `${micGainPct}%` } as CSSProperties}
                 disabled={!settings.captureMicrophone}
+                title={
+                  settings.captureMicrophone
+                    ? `Microphone volume: ${micGainPct}%`
+                    : "Enable Microphone with the mic button first"
+                }
                 onChange={(e) => onPatchSettings({ micVolume: Number(e.target.value) })}
                 aria-label="Microphone gain"
                 className="kage-range mt-2 w-full"
