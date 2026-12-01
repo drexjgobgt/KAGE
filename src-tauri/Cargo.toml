@@ -1,6 +1,6 @@
 [package]
 name = "kage"
-version = "2.1.0"
+version = "2.2.0"
 description = "KAGE: lightweight instant replay and direct capture studio for Windows and macOS"
 authors = ["KAGE Contributors"]
 license = "MIT"

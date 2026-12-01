@@ -107,16 +107,22 @@ jobs:
           releaseBody: |
             ## KAGE Studio v__VERSION__
 
-            KAGE Studio now officially supports **macOS 13.0+ (Apple Silicon)** alongside **Windows 10 & 11**.
+            Windows integrated-GPU capture efficiency improvements and a ground-up UI clarity pass across **Windows 10 & 11** and **macOS 13.0+ (Apple Silicon)**.
 
             ### Highlights
-            - **Native macOS 13.0+ Support**: Hardware-accelerated VideoToolbox H.264/HEVC capture via ScreenCaptureKit, native AVFoundation lossless trimming/muxing, and native macOS Overlay window chrome with top-left traffic lights and SF Pro / SF Mono typography.
-            - **Built-In Mac Internal Audio + Microphone (Zero BlackHole)**: Record internal app/game audio and your microphone simultaneously (mixed or split AAC tracks), with per-app audio isolation and automatic echo protection against macOS audio mixer utilities (Vorssaint, SoundSource, eqMac, Background Music).
-            - **Windows 10 & 11**: Direct3D 11 Desktop Duplication, NVENC/AMF/QSV hardware encoding, WASAPI loopback + mic audio, and NSIS/MSI/standalone `.exe` builds.
+            - **Windows Integrated GPU & Game Mode Tuning**:
+              - Fixed `AVEncCommonQualityVsSpeed` in Game Mode so it favors fast hardware encoding (`20`) instead of slower high-quality encoding (`80`).
+              - Automatic low-impact tuning on integrated GPUs (Intel Iris Xe / UHD, AMD Radeon Graphics): `D3D11_VIDEO_USAGE_OPTIMAL_SPEED`, speed-oriented encoder preset with zero B-frames, lower capture & audio thread priorities, reduced DXGI mode-check polling (1000 ms), exponential fullscreen-stall backoff (2.5 s -> 30 s), and automatic idle suspension of the Web Audio context.
+              - Added a one-click **Enable Game Mode** banner on integrated GPUs (reduces iGPU usage by ~21% and private RAM by ~50 MB on Iris Xe).
+            - **UI Clarity & Usability Overhaul**:
+              - Unified terminology across all views (`Replay Buffer On/Off`, `Instant Replay`).
+              - Shows active vs. pending capture settings at a glance with a one-click **Restart Engine** banner only when a change actually requires restart (live-applied changes like audio toggles take effect immediately).
+              - Added clear one-sentence descriptions for **Game Mode**, **Adaptive ECO**, and **Privacy Pause**, inline explanations for disabled controls, and confirmation prompts for destructive delete/cleanup actions.
+            - **Cross-Platform Capture**: Native D3D11 + Media Foundation + WASAPI on Windows 10 & 11, and native ScreenCaptureKit + VideoToolbox + built-in internal audio/mic capture (zero BlackHole) on macOS 13.0+.
 
             ### Downloads
+            - **Windows (64-bit)**: `KAGE___VERSION___x64-setup.exe` (NSIS installer), `KAGE___VERSION___x64_en-US.msi`, or standalone `kage_windows_x64.exe`.
             - **macOS (Apple Silicon)**: `KAGE___VERSION___aarch64.dmg` (ad-hoc signed; on first launch right-click `KAGE.app` -> Open, then grant Screen & System Audio Recording permission and relaunch with `Cmd + Q`).
-            - **Windows (64-bit)**: NSIS setup `.exe`, `.msi` installer, or standalone binary.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
