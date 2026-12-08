@@ -1863,7 +1863,7 @@ export function SettingsView({
           </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#282320] pt-3 text-xs text-[#94897E]">
-            <span>KAGE Studio v2.2.0</span>
+            <span>KAGE Studio v2.3.0</span>
             <span>Local capture engine with zero cloud uploads or telemetry.</span>
           </div>
         </div>
