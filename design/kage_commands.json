@@ -16742,7 +16742,7 @@
       "name": "V1-AudioH",
       "characters": "Audio Routing & Voice Processing",
       "x": 20,
-      "y": 14,
+      "y": 12,
       "parent": 1089,
       "props": {
         "fontFamily": "Playfair Display",
@@ -16757,7 +16757,7 @@
       "name": "V1-MicLbl",
       "characters": "Capture Microphone",
       "x": 20,
-      "y": 48,
+      "y": 42,
       "parent": 1089,
       "props": {
         "fontFamily": "Inter",
@@ -16772,7 +16772,7 @@
       "name": "V1-MicHint",
       "characters": "Records your selected microphone alongside game audio.",
       "x": 20,
-      "y": 65,
+      "y": 58,
       "parent": 1089,
       "props": {
         "fontFamily": "Inter",
@@ -16786,7 +16786,7 @@
     "params": {
       "name": "V1-MicSw-Bg",
       "x": 550,
-      "y": 50,
+      "y": 44,
       "width": 68,
       "height": 26,
       "parent": 1089,
@@ -16804,7 +16804,7 @@
       "name": "V1-MicSw-Txt",
       "characters": "ON",
       "x": 562,
-      "y": 56,
+      "y": 50,
       "parent": 1089,
       "props": {
         "fontFamily": "Inter",
@@ -16818,7 +16818,7 @@
     "params": {
       "name": "V1-MicSw-Knob",
       "x": 596,
-      "y": 55,
+      "y": 49,
       "width": 16,
       "height": 16,
       "parent": 1089,
@@ -16832,9 +16832,9 @@
     "params": {
       "name": "V1-MicDev",
       "x": 20,
-      "y": 88,
+      "y": 78,
       "width": 598,
-      "height": 34,
+      "height": 30,
       "parent": 1089,
       "props": {
         "fill": "#0A0908",
@@ -16850,7 +16850,7 @@
       "name": "V1-MicDevT",
       "characters": "Shure MV7 USB Microphone (Default)",
       "x": 32,
-      "y": 98,
+      "y": 86,
       "parent": 1089,
       "props": {
         "fontFamily": "Inter",
@@ -16865,7 +16865,7 @@
       "name": "V1-MicDevA",
       "characters": "v",
       "x": 598,
-      "y": 98,
+      "y": 86,
       "parent": 1089,
       "props": {
         "fontFamily": "Inter",
@@ -16879,9 +16879,9 @@
     "params": {
       "name": "V1-VoiceAIPanel",
       "x": 20,
-      "y": 134,
+      "y": 116,
       "width": 598,
-      "height": 446,
+      "height": 472,
       "parent": 1089,
       "props": {
         "fill": "#0D0B0A",
@@ -16897,7 +16897,7 @@
       "name": "V1-AIHead",
       "characters": "AI Noise Suppression (Krisp-style Neural RNNoise)",
       "x": 16,
-      "y": 14,
+      "y": 12,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -16911,9 +16911,9 @@
     "params": {
       "name": "V1-LivePill",
       "x": 16,
-      "y": 36,
+      "y": 32,
       "width": 174,
-      "height": 20,
+      "height": 18,
       "parent": 1099,
       "props": {
         "fill": "#241D15",
@@ -16929,7 +16929,7 @@
       "name": "V1-LivePillT",
       "characters": "LIVE · ~0.1% CPU · OFFLINE",
       "x": 24,
-      "y": 40,
+      "y": 35,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -16942,9 +16942,42 @@
   {
     "command": "shape.rectangle",
     "params": {
+      "name": "V1-TestBadge",
+      "x": 198,
+      "y": 32,
+      "width": 92,
+      "height": 18,
+      "parent": 1099,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 5,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V1-TestBadgeT",
+      "characters": "TESTING LIVE",
+      "x": 208,
+      "y": 35,
+      "parent": 1099,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#4ADE80",
+        "letterSpacing": 0.7
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
       "name": "V1-AISw-Bg",
       "x": 514,
-      "y": 16,
+      "y": 14,
       "width": 68,
       "height": 26,
       "parent": 1099,
@@ -16962,7 +16995,7 @@
       "name": "V1-AISw-Txt",
       "characters": "ON",
       "x": 526,
-      "y": 22,
+      "y": 20,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -16976,7 +17009,7 @@
     "params": {
       "name": "V1-AISw-Knob",
       "x": 560,
-      "y": 21,
+      "y": 19,
       "width": 16,
       "height": 16,
       "parent": 1099,
@@ -16991,7 +17024,7 @@
       "name": "V1-AIDesc",
       "characters": "Neural RNNoise speech model removes keyboard clacks, mouse clicks, fan hum, and room noise offline.",
       "x": 16,
-      "y": 62,
+      "y": 55,
       "width": 566,
       "parent": 1099,
       "props": {
@@ -17007,7 +17040,7 @@
       "name": "V1-PreLbl",
       "characters": "VOICE PRESET",
       "x": 16,
-      "y": 86,
+      "y": 74,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17022,13 +17055,13 @@
     "params": {
       "name": "V1-PreBar",
       "x": 16,
-      "y": 102,
+      "y": 88,
       "width": 566,
-      "height": 36,
+      "height": 30,
       "parent": 1099,
       "props": {
         "fill": "#0A0908",
-        "cornerRadius": 9,
+        "cornerRadius": 8,
         "stroke": "#6E655E",
         "strokeWeight": 1
       }
@@ -17040,8 +17073,8 @@
       "name": "V1-PreT-0",
       "characters": "Natural",
       "x": 49,
-      "y": 11,
-      "parent": 1108,
+      "y": 8,
+      "parent": 1110,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -17054,13 +17087,13 @@
     "params": {
       "name": "V1-PreAct-1",
       "x": 144,
-      "y": 4,
+      "y": 3,
       "width": 140,
-      "height": 28,
-      "parent": 1108,
+      "height": 24,
+      "parent": 1110,
       "props": {
         "fill": "#E6C29F",
-        "cornerRadius": 6
+        "cornerRadius": 5
       }
     }
   },
@@ -17070,8 +17103,8 @@
       "name": "V1-PreT-1",
       "characters": "Krisp Studio",
       "x": 175,
-      "y": 11,
-      "parent": 1108,
+      "y": 8,
+      "parent": 1110,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -17085,8 +17118,8 @@
       "name": "V1-PreT-2",
       "characters": "Esports Max",
       "x": 322,
-      "y": 11,
-      "parent": 1108,
+      "y": 8,
+      "parent": 1110,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -17100,8 +17133,8 @@
       "name": "V1-PreT-3",
       "characters": "Custom",
       "x": 478,
-      "y": 11,
-      "parent": 1108,
+      "y": 8,
+      "parent": 1110,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -17114,9 +17147,9 @@
     "params": {
       "name": "V1-MeterBox",
       "x": 16,
-      "y": 148,
+      "y": 126,
       "width": 566,
-      "height": 82,
+      "height": 142,
       "parent": 1099,
       "props": {
         "fill": "#0A0908",
@@ -17127,13 +17160,135 @@
     }
   },
   {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V1-LoopBtn",
+      "x": 12,
+      "y": 10,
+      "width": 158,
+      "height": 28,
+      "parent": 1116,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 7,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "V1-LoopDot",
+      "x": 24,
+      "y": 20,
+      "width": 8,
+      "height": 8,
+      "parent": 1116,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V1-LoopTxt",
+      "characters": "Testing Live · Stop",
+      "x": 38,
+      "y": 17,
+      "parent": 1116,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V1-ABSwitch",
+      "x": 244,
+      "y": 10,
+      "width": 310,
+      "height": 28,
+      "parent": 1116,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V1-ABAfterBg",
+      "x": 3,
+      "y": 3,
+      "width": 158,
+      "height": 22,
+      "parent": 1120,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 5
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V1-ABAfterT",
+      "characters": "After · AI Denoised",
+      "x": 24,
+      "y": 7,
+      "parent": 1120,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V1-ABBeforeT",
+      "characters": "Before · Raw Mic",
+      "x": 186,
+      "y": 7,
+      "parent": 1120,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V1-LoopDiv",
+      "x": 12,
+      "y": 45,
+      "width": 542,
+      "height": 1,
+      "parent": 1116,
+      "props": {
+        "fill": "#1E1A18"
+      }
+    }
+  },
+  {
     "command": "text.create",
     "params": {
       "name": "V1-MeterTitle",
-      "characters": "LIVE VOICE & INPUT SENSITIVITY",
+      "characters": "LIVE INPUT LEVEL",
       "x": 12,
-      "y": 10,
-      "parent": 1114,
+      "y": 54,
+      "parent": 1116,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -17146,11 +17301,11 @@
     "command": "shape.rectangle",
     "params": {
       "name": "V1-VoiceBadge",
-      "x": 210,
-      "y": 7,
-      "width": 112,
-      "height": 18,
-      "parent": 1114,
+      "x": 126,
+      "y": 51,
+      "width": 96,
+      "height": 17,
+      "parent": 1116,
       "props": {
         "fill": "#101A14",
         "cornerRadius": 4,
@@ -17163,10 +17318,10 @@
     "command": "text.create",
     "params": {
       "name": "V1-VoiceBadgeT",
-      "characters": "VOICE DETECTED",
-      "x": 220,
-      "y": 10,
-      "parent": 1114,
+      "characters": "VOICE ACTIVE",
+      "x": 136,
+      "y": 54,
+      "parent": 1116,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -17175,45 +17330,13 @@
     }
   },
   {
-    "command": "shape.rectangle",
-    "params": {
-      "name": "V1-GateBadge",
-      "x": 328,
-      "y": 7,
-      "width": 88,
-      "height": 18,
-      "parent": 1114,
-      "props": {
-        "fill": "#12100E",
-        "cornerRadius": 4,
-        "stroke": "#282320",
-        "strokeWeight": 1
-      }
-    }
-  },
-  {
-    "command": "text.create",
-    "params": {
-      "name": "V1-GateBadgeT",
-      "characters": "NOISE GATED",
-      "x": 336,
-      "y": 10,
-      "parent": 1114,
-      "props": {
-        "fontFamily": "Inter",
-        "fontSize": 9,
-        "fill": "#94897E"
-      }
-    }
-  },
-  {
     "command": "text.create",
     "params": {
       "name": "V1-VadReadout",
-      "characters": "Neural VAD 94% · -21 dB",
-      "x": 432,
-      "y": 10,
-      "parent": 1114,
+      "characters": "Input -21 dB -> Output -21 dB (Clean)",
+      "x": 354,
+      "y": 54,
+      "parent": 1116,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17226,10 +17349,10 @@
     "params": {
       "name": "V1-MeterBg",
       "x": 12,
-      "y": 36,
+      "y": 74,
       "width": 542,
       "height": 14,
-      "parent": 1114,
+      "parent": 1116,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 7,
@@ -17243,10 +17366,10 @@
     "params": {
       "name": "V1-MeterFloor",
       "x": 12,
-      "y": 36,
+      "y": 74,
       "width": 194,
       "height": 14,
-      "parent": 1114,
+      "parent": 1116,
       "props": {
         "fill": "#6B5744",
         "cornerRadius": 7
@@ -17258,10 +17381,10 @@
     "params": {
       "name": "V1-MeterFill",
       "x": 194,
-      "y": 36,
+      "y": 74,
       "width": 192,
       "height": 14,
-      "parent": 1114,
+      "parent": 1116,
       "props": {
         "fill": "#4ADE80",
         "cornerRadius": 4
@@ -17273,10 +17396,10 @@
     "params": {
       "name": "V1-MeterThreshTick",
       "x": 205,
-      "y": 31,
+      "y": 69,
       "width": 3,
       "height": 24,
-      "parent": 1114,
+      "parent": 1116,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 1
@@ -17289,8 +17412,8 @@
       "name": "V1-DbMin",
       "characters": "-70 dB",
       "x": 12,
-      "y": 58,
-      "parent": 1114,
+      "y": 94,
+      "parent": 1116,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17302,10 +17425,10 @@
     "command": "text.create",
     "params": {
       "name": "V1-DbThresh",
-      "characters": "Threshold -45 dB",
-      "x": 168,
-      "y": 58,
-      "parent": 1114,
+      "characters": "VAD 94% · NOISE GATED (-75 dB) between phrases",
+      "x": 150,
+      "y": 94,
+      "parent": 1116,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17319,11 +17442,43 @@
       "name": "V1-DbMax",
       "characters": "0 dB",
       "x": 528,
-      "y": 58,
-      "parent": 1114,
+      "y": 94,
+      "parent": 1116,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V1-SafeStrip",
+      "x": 12,
+      "y": 113,
+      "width": 542,
+      "height": 21,
+      "parent": 1116,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 5,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V1-SafeTxt",
+      "characters": "Use headphones to prevent speaker echo · Auto-stops in 60s or on close",
+      "x": 22,
+      "y": 118,
+      "parent": 1116,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
         "fill": "#94897E"
       }
     }
@@ -17334,7 +17489,7 @@
       "name": "V1-StrLbl",
       "characters": "Suppression Strength",
       "x": 16,
-      "y": 244,
+      "y": 277,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17349,7 +17504,7 @@
       "name": "V1-StrVal",
       "characters": "90%",
       "x": 554,
-      "y": 244,
+      "y": 277,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17363,7 +17518,7 @@
     "params": {
       "name": "V1-StrSlider-Track",
       "x": 16,
-      "y": 268,
+      "y": 300,
       "width": 566,
       "height": 6,
       "parent": 1099,
@@ -17380,7 +17535,7 @@
     "params": {
       "name": "V1-StrSlider-Fill",
       "x": 16,
-      "y": 268,
+      "y": 300,
       "width": 509,
       "height": 6,
       "parent": 1099,
@@ -17395,7 +17550,7 @@
     "params": {
       "name": "V1-StrSlider-Thumb",
       "x": 517,
-      "y": 263,
+      "y": 295,
       "width": 16,
       "height": 16,
       "parent": 1099,
@@ -17411,7 +17566,7 @@
     "params": {
       "name": "V1-Div1",
       "x": 16,
-      "y": 290,
+      "y": 319,
       "width": 566,
       "height": 1,
       "parent": 1099,
@@ -17426,7 +17581,7 @@
       "name": "V1-AutoLbl",
       "characters": "Auto Input Sensitivity (Neural VAD)",
       "x": 16,
-      "y": 300,
+      "y": 327,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17441,7 +17596,7 @@
       "name": "V1-AutoHint",
       "characters": "Uses speech probability instead of fixed volume; switch off for manual -45 dB threshold.",
       "x": 16,
-      "y": 316,
+      "y": 343,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17455,7 +17610,7 @@
     "params": {
       "name": "V1-AutoSw-Bg",
       "x": 514,
-      "y": 300,
+      "y": 328,
       "width": 68,
       "height": 26,
       "parent": 1099,
@@ -17473,7 +17628,7 @@
       "name": "V1-AutoSw-Txt",
       "characters": "ON",
       "x": 526,
-      "y": 306,
+      "y": 334,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17487,7 +17642,7 @@
     "params": {
       "name": "V1-AutoSw-Knob",
       "x": 560,
-      "y": 305,
+      "y": 333,
       "width": 16,
       "height": 16,
       "parent": 1099,
@@ -17502,7 +17657,7 @@
       "name": "V1-SensLbl",
       "characters": "AI Voice Sensitivity (0% Lenient – 100% Strict)",
       "x": 16,
-      "y": 342,
+      "y": 365,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17517,7 +17672,7 @@
       "name": "V1-SensVal",
       "characters": "55% · Manual fallback -45 dB",
       "x": 422,
-      "y": 342,
+      "y": 365,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17531,7 +17686,7 @@
     "params": {
       "name": "V1-SensSlider-Track",
       "x": 16,
-      "y": 366,
+      "y": 388,
       "width": 566,
       "height": 6,
       "parent": 1099,
@@ -17548,7 +17703,7 @@
     "params": {
       "name": "V1-SensSlider-Fill",
       "x": 16,
-      "y": 366,
+      "y": 388,
       "width": 311,
       "height": 6,
       "parent": 1099,
@@ -17563,7 +17718,7 @@
     "params": {
       "name": "V1-SensSlider-Thumb",
       "x": 319,
-      "y": 361,
+      "y": 383,
       "width": 16,
       "height": 16,
       "parent": 1099,
@@ -17579,7 +17734,7 @@
     "params": {
       "name": "V1-Div2",
       "x": 16,
-      "y": 388,
+      "y": 409,
       "width": 566,
       "height": 1,
       "parent": 1099,
@@ -17594,7 +17749,7 @@
       "name": "V1-HoldLbl",
       "characters": "Voice Hold Time",
       "x": 16,
-      "y": 398,
+      "y": 419,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17609,7 +17764,7 @@
       "name": "V1-HoldVal",
       "characters": "120 ms",
       "x": 244,
-      "y": 398,
+      "y": 419,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17623,7 +17778,7 @@
     "params": {
       "name": "V1-HoldSlider-Track",
       "x": 16,
-      "y": 422,
+      "y": 443,
       "width": 272,
       "height": 6,
       "parent": 1099,
@@ -17640,7 +17795,7 @@
     "params": {
       "name": "V1-HoldSlider-Fill",
       "x": 16,
-      "y": 422,
+      "y": 443,
       "width": 76,
       "height": 6,
       "parent": 1099,
@@ -17655,7 +17810,7 @@
     "params": {
       "name": "V1-HoldSlider-Thumb",
       "x": 84,
-      "y": 417,
+      "y": 438,
       "width": 16,
       "height": 16,
       "parent": 1099,
@@ -17672,7 +17827,7 @@
       "name": "V1-HpLbl",
       "characters": "80 Hz Low-Cut Rumble Filter",
       "x": 312,
-      "y": 398,
+      "y": 419,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17687,7 +17842,7 @@
       "name": "V1-HpHint",
       "characters": "Cuts desk thumps & fan hum",
       "x": 312,
-      "y": 416,
+      "y": 436,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17701,7 +17856,7 @@
     "params": {
       "name": "V1-HpSw-Bg",
       "x": 514,
-      "y": 402,
+      "y": 422,
       "width": 68,
       "height": 26,
       "parent": 1099,
@@ -17719,7 +17874,7 @@
       "name": "V1-HpSw-Txt",
       "characters": "ON",
       "x": 526,
-      "y": 408,
+      "y": 428,
       "parent": 1099,
       "props": {
         "fontFamily": "Inter",
@@ -17733,7 +17888,7 @@
     "params": {
       "name": "V1-HpSw-Knob",
       "x": 560,
-      "y": 407,
+      "y": 427,
       "width": 16,
       "height": 16,
       "parent": 1099,
@@ -17767,7 +17922,7 @@
       "y": 6,
       "width": 350,
       "height": 596,
-      "parent": 1155,
+      "parent": 1165,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 12,
@@ -17784,7 +17939,7 @@
       "characters": "Voice Profiles & Spec",
       "x": 20,
       "y": 14,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 22,
@@ -17800,7 +17955,7 @@
       "x": 20,
       "y": 46,
       "width": 310,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -17816,7 +17971,7 @@
       "y": 84,
       "width": 310,
       "height": 80,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fill": "#0D0B0A",
         "cornerRadius": 10,
@@ -17832,7 +17987,7 @@
       "characters": "Natural",
       "x": 34,
       "y": 96,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -17847,7 +18002,7 @@
       "characters": "Strength 65% · Sens 35% · Hold 160 ms",
       "x": 34,
       "y": 116,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17863,7 +18018,7 @@
       "x": 34,
       "y": 134,
       "width": 282,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17879,7 +18034,7 @@
       "y": 176,
       "width": 310,
       "height": 80,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fill": "#241D15",
         "cornerRadius": 10,
@@ -17895,7 +18050,7 @@
       "characters": "Krisp Studio (Default)",
       "x": 34,
       "y": 188,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -17910,7 +18065,7 @@
       "characters": "Strength 90% · Sens 55% · Hold 120 ms",
       "x": 34,
       "y": 208,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17926,7 +18081,7 @@
       "x": 34,
       "y": 226,
       "width": 282,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17942,7 +18097,7 @@
       "y": 268,
       "width": 310,
       "height": 80,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fill": "#0D0B0A",
         "cornerRadius": 10,
@@ -17958,7 +18113,7 @@
       "characters": "Esports Max",
       "x": 34,
       "y": 280,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -17973,7 +18128,7 @@
       "characters": "Strength 100% · Sens 78% · Hold 90 ms",
       "x": 34,
       "y": 300,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -17989,7 +18144,7 @@
       "x": 34,
       "y": 318,
       "width": 282,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -18005,7 +18160,7 @@
       "y": 374,
       "width": 310,
       "height": 196,
-      "parent": 1156,
+      "parent": 1166,
       "props": {
         "fill": "#0D0B0A",
         "cornerRadius": 10,
@@ -18021,7 +18176,7 @@
       "characters": "MANUAL THRESHOLD MODE (AUTO OFF)",
       "x": 14,
       "y": 12,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -18038,7 +18193,7 @@
       "x": 14,
       "y": 32,
       "width": 282,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -18054,7 +18209,7 @@
       "y": 74,
       "width": 282,
       "height": 12,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 6,
@@ -18071,7 +18226,7 @@
       "y": 74,
       "width": 82,
       "height": 12,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#6B5744",
         "cornerRadius": 6
@@ -18086,7 +18241,7 @@
       "y": 69,
       "width": 3,
       "height": 22,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 1
@@ -18101,7 +18256,7 @@
       "y": 98,
       "width": 92,
       "height": 18,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#1B1610",
         "cornerRadius": 4,
@@ -18117,7 +18272,7 @@
       "characters": "NOISE GATED",
       "x": 24,
       "y": 101,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -18132,7 +18287,7 @@
       "characters": "-52 dB < -45 dB",
       "x": 204,
       "y": 101,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -18147,7 +18302,7 @@
       "characters": "Manual Input Threshold",
       "x": 14,
       "y": 130,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18162,7 +18317,7 @@
       "characters": "-45 dB",
       "x": 256,
       "y": 130,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18178,7 +18333,7 @@
       "y": 157,
       "width": 282,
       "height": 6,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#282320",
         "cornerRadius": 3,
@@ -18195,7 +18350,7 @@
       "y": 157,
       "width": 118,
       "height": 6,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 3
@@ -18210,7 +18365,7 @@
       "y": 152,
       "width": 16,
       "height": 16,
-      "parent": 1171,
+      "parent": 1181,
       "props": {
         "fill": "#E6C29F",
         "stroke": "#0A0908",
@@ -18241,7 +18396,7 @@
       "y": 0,
       "width": 1280,
       "height": 38,
-      "parent": 1185,
+      "parent": 1195,
       "props": {
         "fill": "#0D0B0A"
       }
@@ -18255,7 +18410,7 @@
       "y": 37,
       "width": 1280,
       "height": 1,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fill": "#282320"
       }
@@ -18268,7 +18423,7 @@
       "characters": "KAGE STUDIO",
       "x": 16,
       "y": 12,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18285,7 +18440,7 @@
       "y": 7,
       "width": 128,
       "height": 24,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fill": "#101A14",
         "cornerRadius": 6,
@@ -18302,7 +18457,7 @@
       "y": 16,
       "width": 6,
       "height": 6,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fill": "#4ADE80"
       }
@@ -18315,7 +18470,7 @@
       "characters": "Replay On · 58s",
       "x": 146,
       "y": 12,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18330,7 +18485,7 @@
       "characters": "1920x1080 · 60 fps · 12 Mbps · Mic AI Denoise",
       "x": 266,
       "y": 12,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18346,7 +18501,7 @@
       "y": 7,
       "width": 196,
       "height": 24,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fill": "#241D15",
         "cornerRadius": 6,
@@ -18362,7 +18517,7 @@
       "characters": "STUDIO + TELEMETRY v2.3",
       "x": 834,
       "y": 12,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -18379,7 +18534,7 @@
       "y": 6,
       "width": 100,
       "height": 26,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 6,
@@ -18395,7 +18550,7 @@
       "characters": "Clips Folder",
       "x": 1048,
       "y": 12,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18410,7 +18565,7 @@
       "characters": "_    []    x",
       "x": 1188,
       "y": 11,
-      "parent": 1186,
+      "parent": 1196,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18426,7 +18581,7 @@
       "y": 38,
       "width": 204,
       "height": 714,
-      "parent": 1185,
+      "parent": 1195,
       "props": {
         "fill": "#0D0B0A"
       }
@@ -18440,7 +18595,7 @@
       "y": 0,
       "width": 1,
       "height": 714,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fill": "#282320"
       }
@@ -18454,7 +18609,7 @@
       "y": 16,
       "width": 32,
       "height": 32,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 7,
@@ -18470,7 +18625,7 @@
       "characters": "K",
       "x": 25,
       "y": 22,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 18,
@@ -18485,7 +18640,7 @@
       "characters": "KAGE",
       "x": 56,
       "y": 14,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 22,
@@ -18500,7 +18655,7 @@
       "characters": "INSTANT REPLAY",
       "x": 56,
       "y": 38,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -18517,7 +18672,7 @@
       "y": 72,
       "width": 180,
       "height": 34,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 10,
@@ -18533,7 +18688,7 @@
       "characters": "Studio",
       "x": 28,
       "y": 81,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 13,
@@ -18548,7 +18703,7 @@
       "characters": "Library",
       "x": 28,
       "y": 121,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 13,
@@ -18563,7 +18718,7 @@
       "characters": "Profiles",
       "x": 28,
       "y": 161,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 13,
@@ -18578,7 +18733,7 @@
       "characters": "Telemetry",
       "x": 28,
       "y": 201,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 13,
@@ -18593,7 +18748,7 @@
       "characters": "Settings",
       "x": 28,
       "y": 241,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 13,
@@ -18609,7 +18764,7 @@
       "y": 292,
       "width": 180,
       "height": 86,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 10,
@@ -18625,7 +18780,7 @@
       "characters": "ACTIVE CONFIG",
       "x": 12,
       "y": 10,
-      "parent": 1210,
+      "parent": 1220,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -18641,7 +18796,7 @@
       "characters": "Profile: Default",
       "x": 12,
       "y": 25,
-      "parent": 1210,
+      "parent": 1220,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -18656,7 +18811,7 @@
       "characters": "Live: 1080p · 60 fps · 12 Mbps",
       "x": 12,
       "y": 44,
-      "parent": 1210,
+      "parent": 1220,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -18671,7 +18826,7 @@
       "characters": "AI Denoise · Krisp Studio",
       "x": 12,
       "y": 62,
-      "parent": 1210,
+      "parent": 1220,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -18687,7 +18842,7 @@
       "y": 590,
       "width": 180,
       "height": 112,
-      "parent": 1198,
+      "parent": 1208,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 12,
@@ -18703,7 +18858,7 @@
       "characters": "Encoder",
       "x": 12,
       "y": 12,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18718,7 +18873,7 @@
       "characters": "NVIDIA NVENC",
       "x": 88,
       "y": 12,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18733,7 +18888,7 @@
       "characters": "Buffer RAM",
       "x": 12,
       "y": 35,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18748,7 +18903,7 @@
       "characters": "88.2 MB",
       "x": 88,
       "y": 35,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18763,7 +18918,7 @@
       "characters": "Mic DSP",
       "x": 12,
       "y": 58,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18778,7 +18933,7 @@
       "characters": "RNNoise ~0.1%",
       "x": 88,
       "y": 58,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18793,7 +18948,7 @@
       "characters": "Disk Free",
       "x": 12,
       "y": 81,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18808,7 +18963,7 @@
       "characters": "184.0 GB",
       "x": 88,
       "y": 81,
-      "parent": 1215,
+      "parent": 1225,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18824,7 +18979,7 @@
       "y": 752,
       "width": 1280,
       "height": 68,
-      "parent": 1185,
+      "parent": 1195,
       "props": {
         "fill": "#0D0B0A"
       }
@@ -18838,7 +18993,7 @@
       "y": 0,
       "width": 1280,
       "height": 1,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fill": "#282320"
       }
@@ -18852,7 +19007,7 @@
       "y": 21,
       "width": 8,
       "height": 8,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fill": "#4ADE80"
       }
@@ -18865,7 +19020,7 @@
       "characters": "Replay Buffer On · 58s / 60s (97%)",
       "x": 34,
       "y": 17,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -18880,7 +19035,7 @@
       "characters": "60 fps · 12 Mbps · Mic AI Denoise On (Krisp Studio)",
       "x": 34,
       "y": 38,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18896,7 +19051,7 @@
       "y": 16,
       "width": 162,
       "height": 36,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 18
@@ -18910,7 +19065,7 @@
       "characters": "Save Replay  Alt+C",
       "x": 820,
       "y": 26,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -18926,7 +19081,7 @@
       "y": 16,
       "width": 116,
       "height": 36,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fill": "#1A1212",
         "cornerRadius": 6,
@@ -18942,7 +19097,7 @@
       "characters": "REC  Alt+R",
       "x": 996,
       "y": 26,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -18958,7 +19113,7 @@
       "y": 16,
       "width": 162,
       "height": 36,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 8,
@@ -18974,7 +19129,7 @@
       "characters": "Buffer Off  Alt+Shift+C",
       "x": 1116,
       "y": 26,
-      "parent": 1224,
+      "parent": 1234,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -18990,7 +19145,7 @@
       "y": 38,
       "width": 1076,
       "height": 714,
-      "parent": 1185,
+      "parent": 1195,
       "props": {
         "fill": "#0A0908",
         "clip": true
@@ -19005,7 +19160,7 @@
       "y": 18,
       "width": 1028,
       "height": 294,
-      "parent": 1235,
+      "parent": 1245,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 16,
@@ -19022,7 +19177,7 @@
       "y": 6,
       "width": 1016,
       "height": 282,
-      "parent": 1236,
+      "parent": 1246,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 12,
@@ -19039,7 +19194,7 @@
       "characters": "NVIDIA NVENC H.264 · LIVE: 1920x1080 · 60 FPS · 12 MBPS",
       "x": 24,
       "y": 18,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19056,7 +19211,7 @@
       "y": 12,
       "width": 136,
       "height": 22,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#241D15",
         "cornerRadius": 5,
@@ -19072,7 +19227,7 @@
       "characters": "Profile: Default",
       "x": 484,
       "y": 17,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19088,7 +19243,7 @@
       "y": 12,
       "width": 106,
       "height": 22,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#101A14",
         "cornerRadius": 5,
@@ -19104,7 +19259,7 @@
       "characters": "Game Mode On",
       "x": 626,
       "y": 17,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19119,7 +19274,7 @@
       "characters": "Replay Buffer On",
       "x": 24,
       "y": 46,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 40,
@@ -19134,7 +19289,7 @@
       "characters": "Last 0:58 ready in memory (88.2 MB Buffer RAM at 60.0 fps). Press Alt+C to save an Instant Replay.",
       "x": 24,
       "y": 98,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 13,
@@ -19150,7 +19305,7 @@
       "y": 134,
       "width": 478,
       "height": 128,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#0D0B0A",
         "cornerRadius": 10,
@@ -19166,7 +19321,7 @@
       "characters": "Replay Buffer",
       "x": 40,
       "y": 148,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -19182,7 +19337,7 @@
       "y": 145,
       "width": 34,
       "height": 18,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#101A14",
         "cornerRadius": 4,
@@ -19198,7 +19353,7 @@
       "characters": "ON",
       "x": 141,
       "y": 148,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 9,
@@ -19213,7 +19368,7 @@
       "characters": "0:58 / 1:00 (97%)",
       "x": 374,
       "y": 148,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -19229,7 +19384,7 @@
       "y": 174,
       "width": 446,
       "height": 8,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 4
@@ -19244,7 +19399,7 @@
       "y": 174,
       "width": 428,
       "height": 8,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 4
@@ -19259,7 +19414,7 @@
       "y": 214,
       "width": 142,
       "height": 32,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 16
@@ -19273,7 +19428,7 @@
       "characters": "Save Replay  Alt+C",
       "x": 54,
       "y": 223,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19289,7 +19444,7 @@
       "y": 214,
       "width": 82,
       "height": 32,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 8,
@@ -19305,7 +19460,7 @@
       "characters": "Turn Off",
       "x": 422,
       "y": 223,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19321,7 +19476,7 @@
       "y": 134,
       "width": 478,
       "height": 128,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#0D0B0A",
         "cornerRadius": 10,
@@ -19337,7 +19492,7 @@
       "characters": "Continuous Recording",
       "x": 530,
       "y": 148,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -19352,7 +19507,7 @@
       "characters": "Saves straight to MP4 on disk without using Buffer RAM",
       "x": 530,
       "y": 174,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19368,7 +19523,7 @@
       "y": 214,
       "width": 170,
       "height": 32,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fill": "#1A1212",
         "cornerRadius": 6,
@@ -19384,7 +19539,7 @@
       "characters": "Start Recording  Alt+R",
       "x": 824,
       "y": 223,
-      "parent": 1237,
+      "parent": 1247,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19400,7 +19555,7 @@
       "y": 326,
       "width": 1028,
       "height": 102,
-      "parent": 1235,
+      "parent": 1245,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 16,
@@ -19417,7 +19572,7 @@
       "y": 6,
       "width": 1016,
       "height": 90,
-      "parent": 1261,
+      "parent": 1271,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 12,
@@ -19435,7 +19590,7 @@
       "y": 26,
       "width": 38,
       "height": 38,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 8,
@@ -19451,7 +19606,7 @@
       "characters": "SPK",
       "x": 26,
       "y": 39,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19466,7 +19621,7 @@
       "characters": "Game Audio",
       "x": 68,
       "y": 22,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -19481,7 +19636,7 @@
       "characters": "On · 100%",
       "x": 420,
       "y": 22,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19497,7 +19652,7 @@
       "y": 51,
       "width": 412,
       "height": 6,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#282320",
         "cornerRadius": 3,
@@ -19514,7 +19669,7 @@
       "y": 51,
       "width": 412,
       "height": 6,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 3
@@ -19529,7 +19684,7 @@
       "y": 46,
       "width": 16,
       "height": 16,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#E6C29F",
         "stroke": "#0A0908",
@@ -19545,7 +19700,7 @@
       "y": 26,
       "width": 38,
       "height": 38,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 8,
@@ -19561,7 +19716,7 @@
       "characters": "MIC",
       "x": 525,
       "y": 39,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19576,7 +19731,7 @@
       "characters": "Microphone",
       "x": 566,
       "y": 22,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 12,
@@ -19592,7 +19747,7 @@
       "y": 18,
       "width": 122,
       "height": 22,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#241D15",
         "cornerRadius": 11,
@@ -19609,7 +19764,7 @@
       "y": 26,
       "width": 6,
       "height": 6,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#E6C29F"
       }
@@ -19622,7 +19777,7 @@
       "characters": "AI Denoise · On",
       "x": 670,
       "y": 23,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19637,7 +19792,7 @@
       "characters": "On · 100%",
       "x": 928,
       "y": 22,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19653,7 +19808,7 @@
       "y": 51,
       "width": 424,
       "height": 6,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#282320",
         "cornerRadius": 3,
@@ -19670,7 +19825,7 @@
       "y": 51,
       "width": 424,
       "height": 6,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#E6C29F",
         "cornerRadius": 3
@@ -19685,7 +19840,7 @@
       "y": 46,
       "width": 16,
       "height": 16,
-      "parent": 1262,
+      "parent": 1272,
       "props": {
         "fill": "#E6C29F",
         "stroke": "#0A0908",
@@ -19700,7 +19855,7 @@
       "characters": "Telemetry Stage 03 Preview — Audio & Voice DSP Status",
       "x": 24,
       "y": 446,
-      "parent": 1235,
+      "parent": 1245,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 24,
@@ -19716,7 +19871,7 @@
       "y": 482,
       "width": 504,
       "height": 210,
-      "parent": 1235,
+      "parent": 1245,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 16,
@@ -19733,7 +19888,7 @@
       "y": 6,
       "width": 492,
       "height": 198,
-      "parent": 1281,
+      "parent": 1291,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 12,
@@ -19750,7 +19905,7 @@
       "characters": "STAGE 03 / AUDIO & SYNC",
       "x": 18,
       "y": 14,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19767,7 +19922,7 @@
       "y": 10,
       "width": 176,
       "height": 22,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fill": "#101A14",
         "cornerRadius": 5,
@@ -19783,7 +19938,7 @@
       "characters": "AI Denoise Active · VAD 94%",
       "x": 306,
       "y": 15,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 10,
@@ -19798,7 +19953,7 @@
       "characters": "QPC Clock Alignment   +0.8 ms",
       "x": 18,
       "y": 42,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 22,
@@ -19813,7 +19968,7 @@
       "characters": "System Loopback",
       "x": 18,
       "y": 84,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19828,7 +19983,7 @@
       "characters": "Enabled",
       "x": 246,
       "y": 84,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19843,7 +19998,7 @@
       "characters": "Microphone Mix",
       "x": 18,
       "y": 110,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19858,7 +20013,7 @@
       "characters": "Enabled",
       "x": 246,
       "y": 110,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19873,7 +20028,7 @@
       "characters": "Voice AI Denoise",
       "x": 18,
       "y": 136,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19888,7 +20043,7 @@
       "characters": "Active · VAD 94% (Gate Open)",
       "x": 246,
       "y": 136,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19903,7 +20058,7 @@
       "characters": "Game Mode",
       "x": 18,
       "y": 162,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19918,7 +20073,7 @@
       "characters": "ON (1080p 60fps cap)",
       "x": 246,
       "y": 162,
-      "parent": 1282,
+      "parent": 1292,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19934,7 +20089,7 @@
       "y": 482,
       "width": 504,
       "height": 210,
-      "parent": 1235,
+      "parent": 1245,
       "props": {
         "fill": "#1A1715",
         "cornerRadius": 16,
@@ -19951,7 +20106,7 @@
       "y": 6,
       "width": 492,
       "height": 198,
-      "parent": 1295,
+      "parent": 1305,
       "props": {
         "fill": "#12100E",
         "cornerRadius": 12,
@@ -19968,7 +20123,7 @@
       "characters": "Studio Quick Chip States",
       "x": 18,
       "y": 14,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fontFamily": "Playfair Display",
         "fontSize": 22,
@@ -19983,7 +20138,7 @@
       "characters": "One-click live toggle right on the Microphone row — no engine restart.",
       "x": 18,
       "y": 46,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -19999,7 +20154,7 @@
       "y": 82,
       "width": 132,
       "height": 28,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fill": "#241D15",
         "cornerRadius": 14,
@@ -20015,7 +20170,7 @@
       "characters": "AI Denoise: On",
       "x": 38,
       "y": 90,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -20030,7 +20185,7 @@
       "characters": "Warm brass #E6C29F accent · Tooltip names active preset",
       "x": 164,
       "y": 90,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -20046,7 +20201,7 @@
       "y": 126,
       "width": 132,
       "height": 28,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fill": "#0D0B0A",
         "cornerRadius": 14,
@@ -20062,7 +20217,7 @@
       "characters": "AI Denoise: Off",
       "x": 36,
       "y": 134,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
@@ -20077,11 +20232,2022 @@
       "characters": "Muted obsidian chip · Click to re-enable live RNNoise",
       "x": 164,
       "y": 134,
-      "parent": 1296,
+      "parent": 1306,
       "props": {
         "fontFamily": "Inter",
         "fontSize": 11,
         "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB",
+      "x": 2720,
+      "y": 0,
+      "width": 1280,
+      "height": 820,
+      "parent": 1032,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TitleBar",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 38,
+      "parent": 1315,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbDiv",
+      "x": 0,
+      "y": 37,
+      "width": 1280,
+      "height": 1,
+      "parent": 1316,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbBrand",
+      "characters": "KAGE STUDIO",
+      "x": 16,
+      "y": 12,
+      "parent": 1316,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F",
+        "letterSpacing": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbPill",
+      "x": 124,
+      "y": 7,
+      "width": 128,
+      "height": 24,
+      "parent": 1316,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbDot",
+      "x": 134,
+      "y": 16,
+      "width": 6,
+      "height": 6,
+      "parent": 1316,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbPillTxt",
+      "characters": "Replay On · 58s",
+      "x": 146,
+      "y": 12,
+      "parent": 1316,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbSpec",
+      "characters": "1920x1080 · 60 fps · 12 Mbps · Mic AI Denoise",
+      "x": 266,
+      "y": 12,
+      "parent": 1316,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TagBadge",
+      "x": 818,
+      "y": 7,
+      "width": 196,
+      "height": 24,
+      "parent": 1316,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TagTxt",
+      "characters": "MIC LOOPBACK A/B v2.3",
+      "x": 834,
+      "y": 12,
+      "parent": 1316,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbFolder",
+      "x": 1030,
+      "y": 6,
+      "width": 100,
+      "height": 26,
+      "parent": 1316,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbFolderTxt",
+      "characters": "Clips Folder",
+      "x": 1048,
+      "y": 12,
+      "parent": 1316,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TbWin",
+      "characters": "_    []    x",
+      "x": 1188,
+      "y": 11,
+      "parent": 1316,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-Sidebar",
+      "x": 0,
+      "y": 38,
+      "width": 204,
+      "height": 714,
+      "parent": 1315,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbDiv",
+      "x": 203,
+      "y": 0,
+      "width": 1,
+      "height": 714,
+      "parent": 1328,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbLogo",
+      "x": 14,
+      "y": 16,
+      "width": 32,
+      "height": 32,
+      "parent": 1328,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbLogoK",
+      "characters": "K",
+      "x": 25,
+      "y": 22,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 18,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbName",
+      "characters": "KAGE",
+      "x": 56,
+      "y": 14,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbSub",
+      "characters": "INSTANT REPLAY",
+      "x": 56,
+      "y": 38,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.4
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-NavLbl-Studio",
+      "characters": "Studio",
+      "x": 28,
+      "y": 81,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-NavLbl-Library",
+      "characters": "Library",
+      "x": 28,
+      "y": 121,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-NavLbl-Profiles",
+      "characters": "Profiles",
+      "x": 28,
+      "y": 161,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-NavLbl-Telemetry",
+      "characters": "Telemetry",
+      "x": 28,
+      "y": 201,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-NavAct-Settings",
+      "x": 12,
+      "y": 232,
+      "width": 180,
+      "height": 34,
+      "parent": 1328,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 10,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-NavLbl-Settings",
+      "characters": "Settings",
+      "x": 28,
+      "y": 241,
+      "parent": 1328,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbCfg",
+      "x": 12,
+      "y": 292,
+      "width": 180,
+      "height": 86,
+      "parent": 1328,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbCfgK",
+      "characters": "ACTIVE CONFIG",
+      "x": 12,
+      "y": 10,
+      "parent": 1340,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbCfgV",
+      "characters": "Profile: Default",
+      "x": 12,
+      "y": 25,
+      "parent": 1340,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbCfgLive",
+      "characters": "Live: 1080p · 60 fps · 12 Mbps",
+      "x": 12,
+      "y": 44,
+      "parent": 1340,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbCfgOk",
+      "characters": "AI Denoise · Krisp Studio",
+      "x": 12,
+      "y": 62,
+      "parent": 1340,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-SbHw",
+      "x": 12,
+      "y": 590,
+      "width": 180,
+      "height": 112,
+      "parent": 1328,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwK-0",
+      "characters": "Encoder",
+      "x": 12,
+      "y": 12,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwV-0",
+      "characters": "NVIDIA NVENC",
+      "x": 88,
+      "y": 12,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwK-1",
+      "characters": "Buffer RAM",
+      "x": 12,
+      "y": 35,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwV-1",
+      "characters": "88.2 MB",
+      "x": 88,
+      "y": 35,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwK-2",
+      "characters": "Mic DSP",
+      "x": 12,
+      "y": 58,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwV-2",
+      "characters": "RNNoise ~0.1%",
+      "x": 88,
+      "y": 58,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwK-3",
+      "characters": "Disk Free",
+      "x": 12,
+      "y": 81,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-HwV-3",
+      "characters": "184.0 GB",
+      "x": 88,
+      "y": 81,
+      "parent": 1345,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TransportBar",
+      "x": 0,
+      "y": 752,
+      "width": 1280,
+      "height": 68,
+      "parent": 1315,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrDiv",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 1,
+      "parent": 1354,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrDot",
+      "x": 18,
+      "y": 21,
+      "width": 8,
+      "height": 8,
+      "parent": 1354,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrMain",
+      "characters": "Replay Buffer On · 58s / 60s (97%)",
+      "x": 34,
+      "y": 17,
+      "parent": 1354,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrSub",
+      "characters": "60 fps · 12 Mbps · Mic AI Denoise On (Krisp Studio)",
+      "x": 34,
+      "y": 38,
+      "parent": 1354,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrSave",
+      "x": 800,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1354,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 18
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrSaveTxt",
+      "characters": "Save Replay  Alt+C",
+      "x": 820,
+      "y": 26,
+      "parent": 1354,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrRec",
+      "x": 974,
+      "y": 16,
+      "width": 116,
+      "height": 36,
+      "parent": 1354,
+      "props": {
+        "fill": "#1A1212",
+        "cornerRadius": 6,
+        "stroke": "#C92A32",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrRecTxt",
+      "characters": "REC  Alt+R",
+      "x": 996,
+      "y": 26,
+      "parent": 1354,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrTog",
+      "x": 1102,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1354,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-TrTogTxt",
+      "characters": "Buffer Off  Alt+Shift+C",
+      "x": 1116,
+      "y": 26,
+      "parent": 1354,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "03-Settings-Mic-Loopback-AB-Main",
+      "x": 204,
+      "y": 38,
+      "width": 1076,
+      "height": 714,
+      "parent": 1315,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-Title",
+      "characters": "Live Mic Loopback & A/B Comparison",
+      "x": 24,
+      "y": 18,
+      "parent": 1365,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 32,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-Badge",
+      "x": 832,
+      "y": 24,
+      "width": 220,
+      "height": 24,
+      "parent": 1365,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BadgeT",
+      "characters": "WORKS WITH REPLAY BUFFER OFF",
+      "x": 844,
+      "y": 29,
+      "parent": 1365,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80",
+        "letterSpacing": 0.7
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-Sub",
+      "characters": "Discord-style 1-click headphone audition: switch instantly between After (AI Denoised) and Before (Raw Mic) with zero audio leaks.",
+      "x": 24,
+      "y": 58,
+      "parent": 1365,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-AfterCard-Outer",
+      "x": 24,
+      "y": 88,
+      "width": 504,
+      "height": 412,
+      "parent": 1365,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-AfterCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 492,
+      "height": 400,
+      "parent": 1370,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-AfterPill",
+      "x": 20,
+      "y": 16,
+      "width": 158,
+      "height": 22,
+      "parent": 1371,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 5,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-AfterPillT",
+      "characters": "AFTER · AI DENOISED",
+      "x": 32,
+      "y": 21,
+      "parent": 1371,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F",
+        "letterSpacing": 0.9
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-AfterH",
+      "characters": "Clean Processed Audition",
+      "x": 20,
+      "y": 46,
+      "parent": 1371,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-AfterDesc",
+      "characters": "RNNoise + Voice Activity Gate + 80 Hz Rumble Filter active live in your headphones.",
+      "x": 20,
+      "y": 76,
+      "width": 452,
+      "parent": 1371,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-AfterBar",
+      "x": 20,
+      "y": 106,
+      "width": 452,
+      "height": 44,
+      "parent": 1371,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-AStop",
+      "x": 8,
+      "y": 8,
+      "width": 146,
+      "height": 28,
+      "parent": 1376,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "V3-ADot",
+      "x": 18,
+      "y": 18,
+      "width": 8,
+      "height": 8,
+      "parent": 1376,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-AStopT",
+      "characters": "Testing Live · Stop",
+      "x": 32,
+      "y": 15,
+      "parent": 1376,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-ASeg",
+      "x": 164,
+      "y": 8,
+      "width": 280,
+      "height": 28,
+      "parent": 1376,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-ASegOn",
+      "x": 167,
+      "y": 11,
+      "width": 144,
+      "height": 22,
+      "parent": 1376,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 5
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-ASegOnT",
+      "characters": "After · AI Denoised",
+      "x": 192,
+      "y": 15,
+      "parent": 1376,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-ASegOffT",
+      "characters": "Before · Raw Mic",
+      "x": 332,
+      "y": 15,
+      "parent": 1376,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-SpeakBox",
+      "x": 20,
+      "y": 162,
+      "width": 452,
+      "height": 96,
+      "parent": 1371,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-SpkLbl",
+      "characters": "SPEAKING (GATE OPEN)",
+      "x": 12,
+      "y": 10,
+      "parent": 1384,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#4ADE80",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-SpkDb",
+      "characters": "Input -21 dB -> Output -21 dB (Clean)",
+      "x": 202,
+      "y": 10,
+      "parent": 1384,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-SpkBg",
+      "x": 12,
+      "y": 34,
+      "width": 428,
+      "height": 14,
+      "parent": 1384,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-SpkIn",
+      "x": 12,
+      "y": 34,
+      "width": 300,
+      "height": 14,
+      "parent": 1384,
+      "props": {
+        "fill": "#6B5744",
+        "cornerRadius": 7
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-SpkOut",
+      "x": 12,
+      "y": 34,
+      "width": 300,
+      "height": 14,
+      "parent": 1384,
+      "props": {
+        "fill": "#4ADE80",
+        "cornerRadius": 7
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-SpkNote",
+      "characters": "Neural VAD 94% · Full voice clarity preserved, background fan removed.",
+      "x": 12,
+      "y": 60,
+      "parent": 1384,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-GateBox",
+      "x": 20,
+      "y": 268,
+      "width": 452,
+      "height": 96,
+      "parent": 1371,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-GateTag",
+      "x": 12,
+      "y": 8,
+      "width": 124,
+      "height": 18,
+      "parent": 1391,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 4,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-GateTagT",
+      "characters": "NOISE GATED (-75 dB)",
+      "x": 20,
+      "y": 11,
+      "parent": 1391,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-GateDb",
+      "characters": "Input -48 dB -> Output Muted",
+      "x": 256,
+      "y": 11,
+      "parent": 1391,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-GateBg",
+      "x": 12,
+      "y": 36,
+      "width": 428,
+      "height": 14,
+      "parent": 1391,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-GateIn",
+      "x": 12,
+      "y": 36,
+      "width": 136,
+      "height": 14,
+      "parent": 1391,
+      "props": {
+        "fill": "#6B5744",
+        "cornerRadius": 7
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-GateNote",
+      "characters": "Bronze ghost shows raw room/keyboard noise (-48 dB); green output drops to 0.",
+      "x": 12,
+      "y": 62,
+      "parent": 1391,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-AfterSafe",
+      "characters": "Use headphones to prevent speaker echo · Auto-stops in 60s or on close",
+      "x": 20,
+      "y": 378,
+      "parent": 1371,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-BeforeCard-Outer",
+      "x": 548,
+      "y": 88,
+      "width": 504,
+      "height": 412,
+      "parent": 1365,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-BeforeCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 492,
+      "height": 400,
+      "parent": 1399,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-BeforePill",
+      "x": 20,
+      "y": 16,
+      "width": 146,
+      "height": 22,
+      "parent": 1400,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 5,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BeforePillT",
+      "characters": "BEFORE · RAW MIC",
+      "x": 32,
+      "y": 21,
+      "parent": 1400,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971",
+        "letterSpacing": 0.9
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BeforeH",
+      "characters": "Instant Raw Bypass Comparison",
+      "x": 20,
+      "y": 46,
+      "parent": 1400,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BeforeDesc",
+      "characters": "Click Before · Raw Mic to hear unprocessed room noise & keyboard clacks without stopping loopback.",
+      "x": 20,
+      "y": 76,
+      "width": 452,
+      "parent": 1400,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-BeforeBar",
+      "x": 20,
+      "y": 106,
+      "width": 452,
+      "height": 44,
+      "parent": 1400,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-BStop",
+      "x": 8,
+      "y": 8,
+      "width": 146,
+      "height": 28,
+      "parent": 1405,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "V3-BDot",
+      "x": 18,
+      "y": 18,
+      "width": 8,
+      "height": 8,
+      "parent": 1405,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BStopT",
+      "characters": "Testing Live · Stop",
+      "x": 32,
+      "y": 15,
+      "parent": 1405,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-BSeg",
+      "x": 164,
+      "y": 8,
+      "width": 280,
+      "height": 28,
+      "parent": 1405,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BSegOffT",
+      "characters": "After · AI Denoised",
+      "x": 182,
+      "y": 15,
+      "parent": 1405,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-BSegOn",
+      "x": 314,
+      "y": 11,
+      "width": 127,
+      "height": 22,
+      "parent": 1405,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 5,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BSegOnT",
+      "characters": "Before · Raw Mic",
+      "x": 332,
+      "y": 15,
+      "parent": 1405,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-RawBox",
+      "x": 20,
+      "y": 162,
+      "width": 452,
+      "height": 96,
+      "parent": 1400,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-RawTag",
+      "x": 12,
+      "y": 8,
+      "width": 92,
+      "height": 18,
+      "parent": 1413,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 4,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-RawTagT",
+      "characters": "RAW BYPASS",
+      "x": 22,
+      "y": 11,
+      "parent": 1413,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-RawDb",
+      "characters": "Input -48 dB -> Output -48 dB (Audible)",
+      "x": 202,
+      "y": 11,
+      "parent": 1413,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-RawBg",
+      "x": 12,
+      "y": 36,
+      "width": 428,
+      "height": 14,
+      "parent": 1413,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-RawFill",
+      "x": 12,
+      "y": 36,
+      "width": 136,
+      "height": 14,
+      "parent": 1413,
+      "props": {
+        "fill": "#F5B971",
+        "cornerRadius": 7
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-RawNote",
+      "characters": "Room fan hum (-48 dB) and keyboard clicks pass straight through unattenuated.",
+      "x": 12,
+      "y": 62,
+      "parent": 1413,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-IdleBox",
+      "x": 20,
+      "y": 268,
+      "width": 452,
+      "height": 96,
+      "parent": 1400,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-IdleK",
+      "characters": "IDLE / READY STATE (DEFAULT)",
+      "x": 12,
+      "y": 10,
+      "parent": 1420,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-IdleBtn",
+      "x": 12,
+      "y": 32,
+      "width": 148,
+      "height": 28,
+      "parent": 1420,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-IdleBtnT",
+      "characters": "Test Mic (Loopback)",
+      "x": 28,
+      "y": 39,
+      "parent": 1420,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-IdleHint",
+      "characters": "1-click start into AI Denoised (or click either A/B pill directly).",
+      "x": 172,
+      "y": 39,
+      "width": 268,
+      "parent": 1420,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-IdleSub",
+      "characters": "Zero background audio streams or polling when test is OFF.",
+      "x": 12,
+      "y": 70,
+      "parent": 1420,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-BeforeSafe",
+      "characters": "Use headphones to prevent speaker echo · Auto-stops in 60s or on close",
+      "x": 20,
+      "y": 378,
+      "parent": 1400,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-LifeCard-Outer",
+      "x": 24,
+      "y": 514,
+      "width": 1028,
+      "height": 178,
+      "parent": 1365,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "V3-LifeCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 1016,
+      "height": 166,
+      "parent": 1427,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LifeH",
+      "characters": "Zero-Leak Lifecycle & IPC Contract",
+      "x": 20,
+      "y": 14,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LifeSub",
+      "characters": "Designed for competitive gamers: microphone loopback can never stay stuck open in headphones.",
+      "x": 20,
+      "y": 44,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-LBox-0",
+      "x": 20,
+      "y": 74,
+      "width": 234,
+      "height": 82,
+      "parent": 1428,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LK-0",
+      "characters": "01 · WORKS ANYTIME",
+      "x": 32,
+      "y": 86,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LV-0",
+      "characters": "Runs even when Replay Buffer is OFF and Capture Microphone is disabled.",
+      "x": 32,
+      "y": 106,
+      "width": 210,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-LBox-1",
+      "x": 274,
+      "y": 74,
+      "width": 234,
+      "height": 82,
+      "parent": 1428,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LK-1",
+      "characters": "02 · 60S WATCHDOG SYNC",
+      "x": 286,
+      "y": 86,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LV-1",
+      "characters": "Backend auto-stops after 60s; 110ms meter poll syncs UI back to Test Mic.",
+      "x": 286,
+      "y": 106,
+      "width": 210,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-LBox-2",
+      "x": 528,
+      "y": 74,
+      "width": 234,
+      "height": 82,
+      "parent": 1428,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LK-2",
+      "characters": "03 · AUTO-STOP ON EXIT",
+      "x": 540,
+      "y": 86,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LV-2",
+      "characters": "Stops immediately on tab switch, window hide, minimize-to-tray, or close.",
+      "x": 540,
+      "y": 106,
+      "width": 210,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "V3-LBox-3",
+      "x": 782,
+      "y": 74,
+      "width": 234,
+      "height": 82,
+      "parent": 1428,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LK-3",
+      "characters": "04 · SHARED IPC CONTRACT",
+      "x": 794,
+      "y": 86,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "V3-LV-3",
+      "characters": "set_mic_test_mode(\"off\" | \"processed\" | \"raw\") -> MicMeterSnapshot.",
+      "x": 794,
+      "y": 106,
+      "width": 210,
+      "parent": 1428,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
       }
     }
   }

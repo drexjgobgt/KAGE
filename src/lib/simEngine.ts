@@ -12,6 +12,7 @@ import type {
   EngineStateName,
   ForegroundGame,
   MicMeterSnapshot,
+  MicTestMode,
   ProfileMapEntry,
 } from "./types";
 
@@ -96,6 +97,8 @@ export class SimEngine {
   private livePerformanceMode = true;
   private liveAudioSystem = true;
   private liveAudioMic = false;
+  private micTestMode: MicTestMode = "off";
+  private micTestStartedAt = 0;
 
   private profiles: CaptureProfile[] = [
     {
@@ -465,6 +468,26 @@ export class SimEngine {
     this.bufferSeconds = seconds;
   }
 
+  setMicTestMode(
+    mode: MicTestMode,
+    cfg?: Pick<
+      AppSettings,
+      | "captureMicrophone"
+      | "micNoiseSuppression"
+      | "micSuppressionStrength"
+      | "micVoiceGate"
+      | "micGateAuto"
+      | "micGateSensitivity"
+      | "micGateThresholdDb"
+      | "micGateHoldMs"
+      | "micHighpassFilter"
+    >,
+  ): MicMeterSnapshot {
+    this.micTestMode = mode;
+    this.micTestStartedAt = mode === "off" ? 0 : performance.now();
+    return this.getMicMeter(cfg);
+  }
+
   getMicMeter(
     cfg?: Pick<
       AppSettings,
@@ -479,6 +502,15 @@ export class SimEngine {
       | "micHighpassFilter"
     >,
   ): MicMeterSnapshot {
+    if (
+      this.micTestMode !== "off" &&
+      this.micTestStartedAt > 0 &&
+      performance.now() - this.micTestStartedAt >= 60_000
+    ) {
+      this.micTestMode = "off";
+      this.micTestStartedAt = 0;
+    }
+
     const captureMic = cfg?.captureMicrophone ?? this.liveAudioMic;
     const noiseSuppression = cfg?.micNoiseSuppression ?? this.micNoiseSuppression;
     const suppressionStrength = cfg?.micSuppressionStrength ?? this.micSuppressionStrength;
@@ -488,9 +520,12 @@ export class SimEngine {
     const gateThresholdDb = cfg?.micGateThresholdDb ?? this.micGateThresholdDb;
     const highpassFilter = cfg?.micHighpassFilter ?? this.micHighpassFilter;
 
-    const active = this.running && captureMic && this.liveAudioMic;
+    const testActive = this.micTestMode !== "off";
+    const engineMicActive = this.running && captureMic && this.liveAudioMic;
+    const active = engineMicActive || testActive;
+    const isRawTest = this.micTestMode === "raw";
     const denoiseActive =
-      active && (noiseSuppression || voiceGate || highpassFilter);
+      active && !isRawTest && (noiseSuppression || voiceGate || highpassFilter);
 
     if (!active) {
       return {
@@ -500,11 +535,14 @@ export class SimEngine {
         outputDb: -75,
         vadProb: 0,
         gateOpen: false,
+        testActive: false,
+        testMode: "off",
+        testError: null,
       };
     }
 
     // Realistic cyclic Discord-style cadence: speech phrases interleaved with
-    // quiet room noise + occasional mechanical keyboard spikes.
+    // audible -48 dB room/fan floor + occasional mechanical keyboard spikes.
     const t = performance.now() / 1000;
     const phraseCycle = t % 4.6;
     const speaking = phraseCycle < 2.35;
@@ -514,13 +552,13 @@ export class SimEngine {
     let vadProb: number;
     if (speaking) {
       const syllable = 0.5 + 0.5 * Math.sin(t * 9.5) * Math.cos(t * 3.1);
-      rawDb = -29 + syllable * 17; // -29 .. -12 dB speech envelope
+      rawDb = -27 + syllable * 15; // -27 .. -12 dB speech envelope
       vadProb = Math.min(0.99, Math.max(0.55, 0.72 + syllable * 0.26));
     } else if (keyboardClick) {
-      rawDb = -39 + Math.sin(t * 41) * 4; // transient clack around -39..-35 dB
+      rawDb = -36 + Math.sin(t * 41) * 3; // transient clack around -39..-33 dB
       vadProb = 0.14;
     } else {
-      rawDb = -57 + Math.sin(t * 3.7) * 3; // ambient room / fan floor
+      rawDb = -48 + Math.sin(t * 3.7) * 2.5; // ambient room / fan floor (~ -48 dB)
       vadProb = 0.04;
     }
 
@@ -528,7 +566,9 @@ export class SimEngine {
     const vadThreshold = 0.12 + (Math.max(0, Math.min(100, gateSensitivity)) / 100) * 0.76;
 
     let gateOpen = true;
-    if (voiceGate) {
+    if (isRawTest) {
+      gateOpen = true;
+    } else if (voiceGate) {
       gateOpen = gateAuto ? vadProb >= vadThreshold : inputDb >= gateThresholdDb;
     }
 
@@ -536,10 +576,12 @@ export class SimEngine {
       ? Math.max(0, Math.min(100, suppressionStrength)) / 100
       : 0;
     let outputDb = inputDb;
-    if (!gateOpen) {
-      outputDb = -75;
-    } else if (!speaking && noiseSuppression) {
-      outputDb = Math.max(-75, inputDb - strengthFactor * 22);
+    if (!isRawTest) {
+      if (!gateOpen) {
+        outputDb = -75;
+      } else if (!speaking && noiseSuppression) {
+        outputDb = Math.max(-75, inputDb - strengthFactor * 26);
+      }
     }
 
     return {
@@ -547,8 +589,14 @@ export class SimEngine {
       denoiseActive,
       inputDb,
       outputDb: Number(outputDb.toFixed(1)),
-      vadProb: noiseSuppression || (voiceGate && gateAuto) ? Number(vadProb.toFixed(2)) : 0,
+      vadProb:
+        !isRawTest && (noiseSuppression || (voiceGate && gateAuto))
+          ? Number(vadProb.toFixed(2))
+          : 0,
       gateOpen,
+      testActive,
+      testMode: this.micTestMode,
+      testError: null,
     };
   }
 

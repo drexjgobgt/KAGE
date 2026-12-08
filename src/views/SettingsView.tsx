@@ -30,11 +30,19 @@ import type {
   EngineStats,
   MacPermissionsStatus,
   MicMeterSnapshot,
+  MicTestMode,
   MonitorInfo,
   PowerState,
 } from "../lib/types";
 import { MacPermissionsBanner } from "./StudioView";
-import { IconFolder, IconMonitor, IconPlus, IconRefresh, IconVoiceWave } from "../components/Icons";
+import {
+  IconFolder,
+  IconMic,
+  IconMonitor,
+  IconPlus,
+  IconRefresh,
+  IconVoiceWave,
+} from "../components/Icons";
 import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 
@@ -164,10 +172,62 @@ export function SettingsView({
     outputDb: -75,
     vadProb: 0,
     gateOpen: false,
+    testActive: false,
+    testMode: "off",
+    testError: null,
   });
+  const [micTestMode, setMicTestMode] = useState<MicTestMode>("off");
+  const [micTestBusy, setMicTestBusy] = useState(false);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
   const sessionsInFlightRef = useRef(false);
   const micMeterInFlightRef = useRef(false);
+  const micTestModeRef = useRef<MicTestMode>("off");
+  const micTestSeqRef = useRef(0);
   const mac = isMacPlatform();
+  const micTestRunning = micTestMode !== "off";
+
+  const applyMicTestMode = useCallback(async (nextMode: MicTestMode) => {
+    const seq = ++micTestSeqRef.current;
+    setMicTestBusy(true);
+    setMicTestError(null);
+    try {
+      const snap = await kage.setMicTestMode(nextMode);
+      if (seq !== micTestSeqRef.current) return;
+      const resolvedMode: MicTestMode =
+        snap.testMode ?? (snap.testActive ? nextMode : "off");
+      micTestModeRef.current = resolvedMode;
+      setMicTestMode(resolvedMode);
+      setMicMeter(snap);
+      if (snap.testError) {
+        setMicTestError(snap.testError);
+      }
+    } catch (err) {
+      if (seq !== micTestSeqRef.current) return;
+      micTestModeRef.current = "off";
+      setMicTestMode("off");
+      setMicTestError(
+        err instanceof Error
+          ? err.message
+          : "Could not start microphone loopback test.",
+      );
+    } finally {
+      if (seq === micTestSeqRef.current) {
+        setMicTestBusy(false);
+      }
+    }
+  }, []);
+
+  const handleToggleMicTest = () => {
+    if (micTestMode !== "off") {
+      void applyMicTestMode("off");
+      return;
+    }
+    const allProcessingOff =
+      !settings.micNoiseSuppression &&
+      !settings.micVoiceGate &&
+      !settings.micHighpassFilter;
+    void applyMicTestMode(allProcessingOff ? "raw" : "processed");
+  };
 
   const refreshAudioSessions = useCallback(async () => {
     if (sessionsInFlightRef.current) return;
@@ -240,21 +300,62 @@ export function SettingsView({
   }, [settings.audioAppIsolation, refreshAudioSessions]);
 
   useEffect(() => {
+    if (mac) return;
+
+    const stopIfTesting = () => {
+      if (micTestModeRef.current === "off") return;
+      micTestSeqRef.current += 1;
+      micTestModeRef.current = "off";
+      setMicTestMode("off");
+      void kage.setMicTestMode("off").catch(() => {});
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopIfTesting();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", stopIfTesting);
+
+    let disposed = false;
+    let unlistenHidden: (() => void) | null = null;
+    void kage.onDeckHidden(stopIfTesting).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenHidden = fn;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", stopIfTesting);
+      unlistenHidden?.();
+      stopIfTesting();
+    };
+  }, [mac]);
+
+  useEffect(() => {
     const canPollMic =
       !mac &&
-      settings.captureMicrophone &&
-      stats.state !== "idle" &&
-      stats.audio_mic;
+      ((settings.captureMicrophone && stats.state !== "idle" && stats.audio_mic) ||
+        micTestRunning);
 
     if (!canPollMic) {
-      setMicMeter({
+      setMicMeter((prev) => ({
         active: false,
         denoiseActive: false,
         inputDb: -75,
         outputDb: -75,
         vadProb: 0,
         gateOpen: false,
-      });
+        testActive: false,
+        testMode: "off",
+        testError: prev.testError ?? null,
+      }));
       return;
     }
 
@@ -264,10 +365,20 @@ export function SettingsView({
 
     const pollOnce = async () => {
       if (disposed || document.hidden || micMeterInFlightRef.current) return;
+      const pollSeq = micTestSeqRef.current;
       micMeterInFlightRef.current = true;
       try {
         const snap = await kage.getMicMeter();
-        if (!disposed) setMicMeter(snap);
+        if (disposed || pollSeq !== micTestSeqRef.current) return;
+        setMicMeter(snap);
+        const syncedMode: MicTestMode = snap.testMode ?? "off";
+        if (syncedMode !== micTestModeRef.current) {
+          micTestModeRef.current = syncedMode;
+          setMicTestMode(syncedMode);
+        }
+        if (snap.testError) {
+          setMicTestError(snap.testError);
+        }
       } catch {
         /* ignore transient IPC errors */
       } finally {
@@ -322,7 +433,7 @@ export function SettingsView({
       window.removeEventListener("focus", startPolling);
       unlistenHidden?.();
     };
-  }, [mac, settings.captureMicrophone, stats.state, stats.audio_mic]);
+  }, [mac, settings.captureMicrophone, stats.state, stats.audio_mic, micTestRunning]);
 
   useEffect(() => {
     if (settings.autoCleanupDays <= 0) setConfirmCleanup(false);
@@ -361,9 +472,18 @@ export function SettingsView({
   const engineRunning = stats.state !== "idle";
   const micPreset = resolveMicDenoisePreset(settings);
   const micMeterLive =
-    !mac && settings.captureMicrophone && engineRunning && stats.audio_mic && micMeter.active;
+    !mac &&
+    micMeter.active &&
+    (micTestRunning || (settings.captureMicrophone && engineRunning && stats.audio_mic));
   const micDbClamped = Math.max(-70, Math.min(0, micMeterLive ? micMeter.inputDb : -70));
+  const micOutputDbClamped = Math.max(-70, Math.min(0, micMeterLive ? micMeter.outputDb : -70));
   const micLevelPct = ((micDbClamped + 70) / 70) * 100;
+  const micOutputLevelPct = ((micOutputDbClamped + 70) / 70) * 100;
+  const micOutputMuted =
+    micMeterLive &&
+    micTestMode !== "raw" &&
+    (!micMeter.gateOpen || micMeter.outputDb <= -72);
+  const activeMicTestError = micTestError || micMeter.testError || null;
   const manualThresholdPct = Math.max(
     0,
     Math.min(100, ((settings.micGateThresholdDb + 70) / 70) * 100),
@@ -1004,22 +1124,34 @@ export function SettingsView({
                         </span>
                         <span
                           className={`rounded-[5px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${
-                            !settings.captureMicrophone
-                              ? "border-[#282320] bg-[#141210] text-[#94897E]"
-                              : micMeterLive
-                                ? micMeter.gateOpen
-                                  ? "border-[#4ADE80]/45 bg-[#101A14] text-[#4ADE80]"
-                                  : "border-[#F5B971]/40 bg-[#1B1610] text-[#F5B971]"
-                                : "border-[#282320] bg-[#141210] text-[#B5AA9F]"
+                            micTestMode === "raw"
+                              ? "border-[#F5B971]/50 bg-[#1B1610] text-[#F5B971]"
+                              : micTestRunning
+                                ? micMeterLive && !micMeter.gateOpen
+                                  ? "border-[#F5B971]/45 bg-[#1B1610] text-[#F5B971]"
+                                  : "border-[#4ADE80]/50 bg-[#101A14] text-[#4ADE80]"
+                                : !settings.captureMicrophone
+                                  ? "border-[#282320] bg-[#141210] text-[#94897E]"
+                                  : micMeterLive
+                                    ? micMeter.gateOpen
+                                      ? "border-[#4ADE80]/45 bg-[#101A14] text-[#4ADE80]"
+                                      : "border-[#F5B971]/40 bg-[#1B1610] text-[#F5B971]"
+                                    : "border-[#282320] bg-[#141210] text-[#B5AA9F]"
                           }`}
                         >
-                          {!settings.captureMicrophone
-                            ? "MIC OFF"
-                            : micMeterLive
-                              ? micMeter.gateOpen
-                                ? "VOICE ACTIVE"
-                                : "NOISE GATED"
-                              : "STANDBY"}
+                          {micTestMode === "raw"
+                            ? "RAW TEST"
+                            : micTestRunning
+                              ? micMeterLive && !micMeter.gateOpen
+                                ? "NOISE GATED"
+                                : "TESTING LIVE"
+                              : !settings.captureMicrophone
+                                ? "MIC OFF"
+                                : micMeterLive
+                                  ? micMeter.gateOpen
+                                    ? "VOICE ACTIVE"
+                                    : "NOISE GATED"
+                                  : "STANDBY"}
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-[#94897E]">
@@ -1035,7 +1167,7 @@ export function SettingsView({
 
                   {!settings.captureMicrophone && (
                     <div className="rounded-[8px] border border-[#282320] bg-[#12100E] px-3 py-2 text-[11px] text-[#B5AA9F]">
-                      Turn on <span className="font-medium text-[#F3ECE4]">Capture Microphone</span> above to activate live voice denoising — your preset is saved and ready.
+                      Turn on <span className="font-medium text-[#F3ECE4]">Capture Microphone</span> above to record your voice in clips — you can still use <span className="font-medium text-[#E6C29F]">Test Mic</span> below right now to compare Raw vs AI Denoised.
                     </div>
                   )}
 
@@ -1097,43 +1229,152 @@ export function SettingsView({
                     </div>
                   </div>
 
-                  {/* Live Discord-Style Voice & Input Sensitivity Meter */}
-                  <div className="flex flex-col gap-1.5 rounded-[8px] border border-[#282320] bg-[#0A0908] px-3 py-2.5">
+                  {/* Live Mic Loopback A/B Test Bar + Discord-Style Voice & Input Sensitivity Meter */}
+                  <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#282320] bg-[#0A0908] px-3 py-2.5">
+                    {/* Mic Loopback Test Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E1A18] pb-2.5">
+                      <button
+                        type="button"
+                        disabled={micTestBusy}
+                        aria-pressed={micTestRunning}
+                        onClick={handleToggleMicTest}
+                        title={
+                          micTestRunning
+                            ? "Stop live microphone loopback"
+                            : "Hear your microphone live in your headphones to compare AI Denoised vs Raw Mic"
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-[7px] border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-55 ${
+                          micTestRunning
+                            ? "border-[#4ADE80]/55 bg-[#101A14] text-[#4ADE80] hover:border-[#4ADE80]"
+                            : "border-[#E6C29F]/60 bg-[#241D15] text-[#E6C29F] hover:border-[#E6C29F] hover:bg-[#2C2319]"
+                        }`}
+                      >
+                        {micTestRunning ? (
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full bg-[#4ADE80] animate-pulse"
+                          />
+                        ) : (
+                          <IconMic className="h-3.5 w-3.5" />
+                        )}
+                        <span>{micTestRunning ? "Stop Test" : "Test Mic"}</span>
+                      </button>
+
+                      <div
+                        role="group"
+                        aria-label="Live microphone A/B audition mode"
+                        className="inline-flex flex-wrap items-center gap-1 rounded-[7px] border border-[#282320] bg-[#12100E] p-0.5 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          disabled={micTestBusy}
+                          aria-pressed={micTestMode === "processed"}
+                          title="Hear your mic with current AI Noise Suppression, Voice Gate & Rumble Filter"
+                          onClick={() => void applyMicTestMode("processed")}
+                          className={`rounded-[5px] px-2.5 py-1 font-medium transition-colors disabled:opacity-55 ${
+                            micTestMode === "processed"
+                              ? "bg-[#E6C29F] font-semibold text-[#0A0908]"
+                              : "text-[#B5AA9F] hover:bg-[#1A1715] hover:text-[#F3ECE4]"
+                          }`}
+                        >
+                          AI Denoised (After)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={micTestBusy}
+                          aria-pressed={micTestMode === "raw"}
+                          title="Hear unprocessed raw microphone input to compare background noise"
+                          onClick={() => void applyMicTestMode("raw")}
+                          className={`rounded-[5px] px-2.5 py-1 font-medium transition-colors disabled:opacity-55 ${
+                            micTestMode === "raw"
+                              ? "bg-[#2A2016] font-semibold text-[#F5B971] ring-1 ring-inset ring-[#F5B971]/60"
+                              : "text-[#B5AA9F] hover:bg-[#1A1715] hover:text-[#F3ECE4]"
+                          }`}
+                        >
+                          Raw Mic (Before)
+                        </button>
+                      </div>
+                    </div>
+
+                    {activeMicTestError && (
+                      <div
+                        role="alert"
+                        className="rounded-[7px] border border-[#FF6B6F]/50 bg-[#241112] px-2.5 py-1.5 text-[11px] text-[#FF6B6F]"
+                      >
+                        {activeMicTestError}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-[#F3ECE4]">
-                        Live Input Level
-                      </span>
-                      <div className="flex items-center gap-2 font-mono tabular-nums text-[10px]">
-                        {neuralVadModelActive && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-[#F3ECE4]">
+                          Live Input Level
+                        </span>
+                        {micTestMode === "raw" && (
+                          <span className="rounded-[4px] border border-[#F5B971]/45 bg-[#1B1610] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#F5B971]">
+                            Raw Bypass
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[10px]">
+                        {neuralVadModelActive && micTestMode !== "raw" && (
                           <span className="text-[#E6C29F]">
                             Neural VAD {micMeterLive ? `${micVadPct}%` : "--"}
                           </span>
                         )}
-                        <span className="text-[#B5AA9F]">
-                          {micMeterLive ? `${Math.round(micMeter.inputDb)} dB` : "-- dB"}
+                        <span
+                          className={
+                            micTestMode === "raw"
+                              ? "text-[#F5B971]"
+                              : micOutputMuted
+                                ? "text-[#94897E]"
+                                : "text-[#B5AA9F]"
+                          }
+                        >
+                          {!micMeterLive
+                            ? "-- dB"
+                            : micTestMode === "raw"
+                              ? `In ${Math.round(micMeter.inputDb)} dB -> Out ${Math.round(micMeter.outputDb)} dB · Raw Bypass`
+                              : micOutputMuted
+                                ? `In ${Math.round(micMeter.inputDb)} dB -> Out Muted`
+                                : `In ${Math.round(micMeter.inputDb)} dB · Out ${Math.round(micMeter.outputDb)} dB`}
                         </span>
                       </div>
                     </div>
 
                     <div
                       role="meter"
-                      aria-label="Live microphone input level in decibels"
+                      aria-label="Live microphone input and output level in decibels"
                       aria-valuemin={-70}
                       aria-valuemax={0}
                       aria-valuenow={Math.round(micDbClamped)}
                       className="relative h-3 w-full overflow-hidden rounded-full border border-[#282320] bg-[#161311]"
                     >
+                      {/* Raw input layer (shows background noise floor before AI denoise/gate) */}
                       <div
-                        className={`h-full origin-left transition-[width,background-color] duration-100 ${
+                        aria-hidden="true"
+                        className={`absolute inset-y-0 left-0 origin-left transition-[width,background-color] duration-100 ${
                           micMeterLive
-                            ? micMeter.gateOpen
-                              ? "bg-[#4ADE80]"
-                              : "bg-[#8A7158]"
+                            ? micTestMode === "raw"
+                              ? "bg-[#F5B971]/85"
+                              : "bg-[#8A7158]/65"
                             : "bg-[#282320]"
                         }`}
                         style={{ width: `${micMeterLive ? Math.max(2, micLevelPct) : 0}%` }}
                       />
-                      {!settings.micGateAuto && settings.micVoiceGate && (
+                      {/* Processed output layer (disappears when gated or attenuated) */}
+                      {micMeterLive && micTestMode !== "raw" && (
+                        <div
+                          aria-hidden="true"
+                          className={`absolute inset-y-0 left-0 origin-left transition-[width,opacity,background-color] duration-100 ${
+                            micOutputMuted ? "bg-[#4ADE80] opacity-0" : "bg-[#4ADE80] opacity-100"
+                          }`}
+                          style={{
+                            width: `${micOutputMuted ? 0 : Math.max(2, micOutputLevelPct)}%`,
+                          }}
+                        />
+                      )}
+                      {!settings.micGateAuto && settings.micVoiceGate && micTestMode !== "raw" && (
                         <div
                           aria-hidden="true"
                           title={`Manual gate threshold: ${settings.micGateThresholdDb} dB`}
@@ -1143,23 +1384,39 @@ export function SettingsView({
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[#94897E]">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-[#94897E]">
                       <span>-70 dB</span>
-                      <span>
-                        {!settings.captureMicrophone
-                          ? "Mic capture disabled"
-                          : !engineRunning
-                            ? "Start Replay Buffer or Recording to preview live meter"
-                            : !stats.audio_mic
-                              ? "Restart engine to activate microphone input"
-                              : !settings.micGateAuto && settings.micVoiceGate
-                                ? `Threshold ${settings.micGateThresholdDb} dB`
-                                : settings.micVoiceGate
-                                  ? `Auto Neural VAD · Sensitivity ${settings.micGateSensitivity}%`
-                                  : "Voice gate bypassed"}
+                      <span className="truncate text-center">
+                        {micTestMode === "raw"
+                          ? "Raw Bypass — unprocessed room & keyboard noise audible"
+                          : micTestMode === "processed"
+                            ? !settings.micGateAuto && settings.micVoiceGate
+                              ? `AI Denoised · Threshold ${settings.micGateThresholdDb} dB`
+                              : settings.micVoiceGate
+                                ? `AI Denoised · Auto Neural VAD (${settings.micGateSensitivity}%)`
+                                : "AI Denoised · Voice gate bypassed"
+                            : !settings.captureMicrophone
+                              ? "Click Test Mic above to audition before enabling mic capture"
+                              : !engineRunning
+                                ? "Click Test Mic above or start Replay Buffer to preview live meter"
+                                : !stats.audio_mic
+                                  ? "Click Test Mic above or restart engine to activate mic input"
+                                  : !settings.micGateAuto && settings.micVoiceGate
+                                    ? `Threshold ${settings.micGateThresholdDb} dB`
+                                    : settings.micVoiceGate
+                                      ? `Auto Neural VAD · Sensitivity ${settings.micGateSensitivity}%`
+                                      : "Voice gate bypassed"}
                       </span>
                       <span>0 dB</span>
                     </div>
+
+                    {micTestRunning && (
+                      <div className="flex items-center justify-between gap-2 rounded-[6px] border border-[#282320] bg-[#12100E] px-2.5 py-1.5 text-[10px] leading-snug text-[#94897E]">
+                        <span>
+                          Wear headphones to avoid speaker feedback. Loopback stops automatically after 60s or when leaving Settings.
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Suppression Strength Slider */}

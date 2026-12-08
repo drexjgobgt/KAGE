@@ -868,6 +868,7 @@ pub struct CaptureEngine {
     mic_gain: Arc<AtomicU32>,
     mic_device: Arc<parking_lot::RwLock<Option<String>>>,
     mic_denoise: Arc<crate::media::denoise::MicDenoiseShared>,
+    mic_test: crate::media::audio::MicTestController,
     audio_isolation: Arc<parking_lot::RwLock<crate::media::audio::AudioIsolationConfig>>,
     video_format: Arc<Mutex<Option<VideoFormatHeader>>>,
     flush_lock: Mutex<()>,
@@ -892,6 +893,7 @@ impl CaptureEngine {
         let cfg = RecorderConfig::default();
         let mic_dev = cfg.mic_device_id.clone();
         let mic_denoise = Arc::new(crate::media::denoise::MicDenoiseShared::new(cfg.mic_denoise));
+        let mic_test = crate::media::audio::MicTestController::new(cfg.mic_denoise);
         Self {
             shared: Arc::new(SharedState::new(&cfg)),
             config: RwLock::new(cfg),
@@ -902,6 +904,7 @@ impl CaptureEngine {
             mic_gain: Arc::new(AtomicU32::new(1000)),
             mic_device: Arc::new(parking_lot::RwLock::new(mic_dev)),
             mic_denoise,
+            mic_test,
             audio_isolation: Arc::new(parking_lot::RwLock::new(
                 crate::media::audio::AudioIsolationConfig::default(),
             )),
@@ -954,7 +957,7 @@ impl CaptureEngine {
             0.0
         };
 
-        let mic_meter = self.mic_denoise.snapshot_meter();
+        let mic_meter = self.mic_meter();
 
         EngineStats {
             state: *self.shared.state.read(),
@@ -1083,6 +1086,7 @@ impl CaptureEngine {
 
         let clock = Arc::new(QpcClock::new());
         self.mic_denoise.store_config(cfg.mic_denoise);
+        self.mic_test.set_denoise_config(cfg.mic_denoise);
         if !cfg.capture_microphone {
             self.mic_denoise.reset_meter();
         }
@@ -1121,6 +1125,7 @@ impl CaptureEngine {
                 Arc::clone(&clock),
                 cfg.performance_mode,
                 Arc::clone(&self.shared.privacy_gate),
+                self.mic_test.active_flag(),
             ) {
                 Ok(a) => *self.audio.lock() = Some(a),
                 Err(e) => {
@@ -1428,20 +1433,49 @@ impl CaptureEngine {
     pub fn set_audio_volumes(&self, game: u32, mic: u32) {
         self.game_gain.store(game.min(100) * 10, Ordering::Release);
         self.mic_gain.store(mic.min(100) * 10, Ordering::Release);
+        self.mic_test.touch_if_active();
+    }
+
+    pub fn set_mic_test_volume(&self, mic_volume: u32) {
+        self.mic_test.set_volume(mic_volume);
     }
 
     pub fn set_mic_device(&self, device_id: Option<String>) {
         *self.mic_device.write() = device_id;
+        self.mic_test.touch_if_active();
     }
 
     pub fn set_mic_denoise(&self, cfg: crate::media::denoise::MicDenoiseConfig) {
         let clamped = cfg.clamped();
         self.config.write().mic_denoise = clamped;
         self.mic_denoise.store_config(clamped);
+        self.mic_test.set_denoise_config(clamped);
+        self.mic_test.touch_if_active();
+    }
+
+    pub fn set_mic_test_mode(
+        &self,
+        mode: crate::media::denoise::MicTestMode,
+        mic_volume: u32,
+    ) -> Result<crate::media::denoise::MicMeterSnapshot, String> {
+        self.mic_test
+            .set_mode(mode, mic_volume, Arc::clone(&self.mic_device))?;
+        Ok(self.mic_meter())
+    }
+
+    pub fn stop_mic_test(&self) {
+        self.mic_test.stop();
     }
 
     pub fn mic_meter(&self) -> crate::media::denoise::MicMeterSnapshot {
-        self.mic_denoise.snapshot_meter()
+        if let Some(snap) = self.mic_test.snapshot_if_active() {
+            return snap;
+        }
+        let mut snap = self.mic_denoise.snapshot_meter();
+        snap.test_active = false;
+        snap.test_mode = crate::media::denoise::MicTestMode::Off;
+        snap.test_error = self.mic_test.last_error();
+        snap
     }
 
     pub fn set_audio_isolation(
@@ -1587,6 +1621,7 @@ impl Default for CaptureEngine {
 
 impl Drop for CaptureEngine {
     fn drop(&mut self) {
+        self.stop_mic_test();
         if self.is_running() || self.is_recording() {
             self.stop();
         }

@@ -189,6 +189,9 @@ pub fn run() {
                     .map(|s| s.engine.is_running())
                     .unwrap_or(false);
                 if minimize && window.label() == "main" {
+                    if let Some(s) = state.as_ref() {
+                        s.engine.stop_mic_test();
+                    }
                     api.prevent_close();
                     let _ = window.hide();
                     let _ = window.app_handle().emit(EVT_DECK_HIDDEN, ());
@@ -206,6 +209,7 @@ pub fn run() {
             commands::toggle_recording,
             commands::get_engine_stats,
             commands::get_mic_meter,
+            commands::set_mic_test_mode,
             commands::get_disk_free_bytes,
             commands::set_buffer_seconds,
             commands::save_instant_replay,
@@ -260,7 +264,10 @@ pub fn run() {
                     let engine = Arc::clone(&state.engine);
                     let _ = std::thread::Builder::new()
                         .name("kage-shutdown".into())
-                        .spawn(move || engine.stop());
+                        .spawn(move || {
+                            engine.stop_mic_test();
+                            engine.stop();
+                        });
                 }
             }
         });

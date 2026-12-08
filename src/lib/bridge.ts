@@ -17,6 +17,7 @@ import type {
   ForegroundGame,
   MacPermissionsStatus,
   MicMeterSnapshot,
+  MicTestMode,
   MonitorInfo,
   PowerState,
   ProfileMapEntry,
@@ -796,6 +797,12 @@ export const kage = {
     if (isTauri()) return invoke<MicMeterSnapshot>("get_mic_meter");
     const sim = await getSim();
     return sim.getMicMeter(browserSettings);
+  },
+
+  async setMicTestMode(mode: MicTestMode): Promise<MicMeterSnapshot> {
+    if (isTauri()) return invoke<MicMeterSnapshot>("set_mic_test_mode", { mode });
+    const sim = await getSim();
+    return sim.setMicTestMode(mode, browserSettings);
   },
 
   async getAudioSessions(): Promise<AudioSessionApp[]> {

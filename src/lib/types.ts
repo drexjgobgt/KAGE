@@ -145,6 +145,8 @@ export interface AudioSessionApp {
   hasAudioSession?: boolean;
 }
 
+export type MicTestMode = "off" | "processed" | "raw";
+
 export interface MicMeterSnapshot {
   active: boolean;
   denoiseActive: boolean;
@@ -152,6 +154,9 @@ export interface MicMeterSnapshot {
   outputDb: number;
   vadProb: number;
   gateOpen: boolean;
+  testActive?: boolean;
+  testMode?: MicTestMode;
+  testError?: string | null;
 }
 
 export interface AppSettings {

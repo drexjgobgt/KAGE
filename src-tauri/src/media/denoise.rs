@@ -133,8 +133,38 @@ impl MicDenoiseConfig {
     }
 }
 
+/// Live microphone A/B loopback monitoring mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MicTestMode {
+    #[default]
+    Off,
+    Processed,
+    Raw,
+}
+
+impl MicTestMode {
+    #[inline]
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Processed => 1,
+            Self::Raw => 2,
+        }
+    }
+
+    #[inline]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Processed,
+            2 => Self::Raw,
+            _ => Self::Off,
+        }
+    }
+}
+
 /// Live microphone telemetry snapshot for UI meters & engine stats.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MicMeterSnapshot {
     pub active: bool,
@@ -143,6 +173,12 @@ pub struct MicMeterSnapshot {
     pub output_db: f32,
     pub vad_prob: f32,
     pub gate_open: bool,
+    #[serde(default)]
+    pub test_active: bool,
+    #[serde(default)]
+    pub test_mode: MicTestMode,
+    #[serde(default)]
+    pub test_error: Option<String>,
 }
 
 impl Default for MicMeterSnapshot {
@@ -154,6 +190,9 @@ impl Default for MicMeterSnapshot {
             output_db: METER_FLOOR_DB,
             vad_prob: 0.0,
             gate_open: false,
+            test_active: false,
+            test_mode: MicTestMode::Off,
+            test_error: None,
         }
     }
 }
@@ -293,6 +332,9 @@ impl MicDenoiseShared {
             output_db,
             vad_prob,
             gate_open: self.meter_gate_open.load(Ordering::Relaxed),
+            test_active: false,
+            test_mode: MicTestMode::Off,
+            test_error: None,
         }
     }
 }
@@ -447,6 +489,33 @@ impl MicDenoiseProcessor {
         shared: &MicDenoiseShared,
         out_stereo: &mut Vec<f32>,
     ) {
+        self.process_stereo_inner(new_stereo, shared, out_stereo, None);
+    }
+
+    /// Processes interleaved 48 kHz stereo `f32` samples and appends BOTH:
+    /// - processed interleaved stereo samples to `out_stereo`
+    /// - exact sample-aligned raw (pre-DSP) interleaved stereo samples to `raw_out`
+    ///
+    /// Guarantees `out_stereo` and `raw_out` grow by the exact same sample count
+    /// across arbitrary WASAPI packet sizes and live DSP toggles, enabling
+    /// click-free, zero-phase-jump A/B loopback monitoring.
+    pub fn process_stereo_with_raw(
+        &mut self,
+        new_stereo: &[f32],
+        shared: &MicDenoiseShared,
+        out_stereo: &mut Vec<f32>,
+        raw_out: &mut Vec<f32>,
+    ) {
+        self.process_stereo_inner(new_stereo, shared, out_stereo, Some(raw_out));
+    }
+
+    fn process_stereo_inner(
+        &mut self,
+        new_stereo: &[f32],
+        shared: &MicDenoiseShared,
+        out_stereo: &mut Vec<f32>,
+        mut raw_out: Option<&mut Vec<f32>>,
+    ) {
         let cfg = shared.load_config();
 
         // Full bypass: release neural states immediately, flush leftover FIFO
@@ -465,9 +534,15 @@ impl MicDenoiseProcessor {
 
             if !self.raw_fifo.is_empty() {
                 out_stereo.extend_from_slice(&self.raw_fifo);
+                if let Some(raw) = raw_out.as_deref_mut() {
+                    raw.extend_from_slice(&self.raw_fifo);
+                }
                 self.raw_fifo.clear();
             }
             out_stereo.extend_from_slice(new_stereo);
+            if let Some(raw) = raw_out.as_deref_mut() {
+                raw.extend_from_slice(new_stereo);
+            }
 
             if !new_stereo.is_empty() {
                 let mut sum_sq = 0.0_f32;
@@ -511,7 +586,7 @@ impl MicDenoiseProcessor {
             // Keep stereo L/R sample pairs aligned.
             space &= !1;
             if space == 0 {
-                self.drain_complete_blocks(cfg, shared, out_stereo);
+                self.drain_complete_blocks(cfg, shared, out_stereo, raw_out.as_deref_mut());
                 space = FIFO_INIT_CAP.saturating_sub(self.raw_fifo.len()) & !1;
                 if space == 0 {
                     break;
@@ -523,7 +598,7 @@ impl MicDenoiseProcessor {
                 .extend_from_slice(&new_stereo[offset..offset + take]);
             offset += take;
 
-            self.drain_complete_blocks(cfg, shared, out_stereo);
+            self.drain_complete_blocks(cfg, shared, out_stereo, raw_out.as_deref_mut());
         }
     }
 
@@ -532,10 +607,11 @@ impl MicDenoiseProcessor {
         cfg: MicDenoiseConfig,
         shared: &MicDenoiseShared,
         out_stereo: &mut Vec<f32>,
+        mut raw_out: Option<&mut Vec<f32>>,
     ) {
         let mut consumed = 0usize;
         while self.raw_fifo.len() - consumed >= STEREO_BLOCK {
-            self.process_one_block(consumed, cfg, shared, out_stereo);
+            self.process_one_block(consumed, cfg, shared, out_stereo, raw_out.as_deref_mut());
             consumed += STEREO_BLOCK;
         }
         if consumed > 0 {
@@ -553,8 +629,21 @@ impl MicDenoiseProcessor {
         cfg: MicDenoiseConfig,
         shared: &MicDenoiseShared,
         out_stereo: &mut Vec<f32>,
+        raw_out: Option<&mut Vec<f32>>,
     ) {
         let block = &self.raw_fifo[fifo_offset..fifo_offset + STEREO_BLOCK];
+
+        if let Some(raw) = raw_out {
+            let r_start = raw.len();
+            raw.resize(r_start + STEREO_BLOCK, 0.0);
+            for (dst, &src) in raw[r_start..].iter_mut().zip(block.iter()) {
+                *dst = if src.is_finite() {
+                    src.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+            }
+        }
 
         // Quick mono-identical check (99% of USB/headset microphones deliver L == R).
         // When mono, we run a single HPF, single RNNoise pass, and single wet/dry+gate
@@ -882,6 +971,126 @@ impl MicDenoiseProcessor {
     #[cfg(test)]
     pub(crate) fn fifo_capacity(&self) -> usize {
         self.raw_fifo.capacity()
+    }
+}
+
+/// 15 ms startup fade-in @ 48 kHz (`720` stereo frames).
+pub const MIC_TEST_STARTUP_FADE_FRAMES: usize = 720;
+
+/// Click-free A/B crossfader + 15 ms startup fade-in + soft-clip safety limiter
+/// for live Raw vs. Processed microphone monitoring.
+///
+/// Crossfades linearly between `Processed` (`raw_mix = 0.0`) and `Raw`
+/// (`raw_mix = 1.0`) over 480 stereo frames (10 ms @ 48 kHz) with zero heap
+/// allocations and bounded FIFO latency trimming.
+#[derive(Debug, Clone)]
+pub struct MicAbBlender {
+    raw_mix: f32,
+    startup_frames_done: usize,
+}
+
+impl MicAbBlender {
+    pub fn new(initial_mode: MicTestMode) -> Self {
+        Self {
+            raw_mix: if initial_mode == MicTestMode::Raw {
+                1.0
+            } else {
+                0.0
+            },
+            startup_frames_done: 0,
+        }
+    }
+
+    pub fn reset(&mut self, mode: MicTestMode) {
+        self.raw_mix = if mode == MicTestMode::Raw { 1.0 } else { 0.0 };
+        self.startup_frames_done = 0;
+    }
+
+    /// Blends sample-aligned `proc_stereo` and `raw_stereo` slices into
+    /// `out_fifo`, enforcing `max_fifo_samples` in-place (zero allocations when
+    /// `out_fifo` is pre-allocated to at least `max_fifo_samples`).
+    pub fn blend_into_fifo(
+        &mut self,
+        proc_stereo: &[f32],
+        raw_stereo: &[f32],
+        target_mode: MicTestMode,
+        out_fifo: &mut Vec<f32>,
+        max_fifo_samples: usize,
+    ) {
+        let aligned_len = proc_stereo.len().min(raw_stereo.len()) & !1;
+        let max_aligned = max_fifo_samples & !1;
+        if aligned_len == 0 || max_aligned == 0 {
+            return;
+        }
+
+        // If the incoming slice alone exceeds the latency cap, advance crossfade/startup
+        // state across the skipped prefix and render only the freshest tail so `out_fifo`
+        // never exceeds `max_aligned` or reallocates.
+        let target_raw = if target_mode == MicTestMode::Raw {
+            1.0_f32
+        } else {
+            0.0_f32
+        };
+        let step = 1.0_f32 / RNN_FRAME as f32;
+
+        let skip_samples = aligned_len.saturating_sub(max_aligned) & !1;
+        if skip_samples > 0 {
+            let skip_frames = skip_samples / 2;
+            self.startup_frames_done = self
+                .startup_frames_done
+                .saturating_add(skip_frames)
+                .min(MIC_TEST_STARTUP_FADE_FRAMES);
+            let delta = step * skip_frames as f32;
+            if self.raw_mix < target_raw {
+                self.raw_mix = (self.raw_mix + delta).min(target_raw);
+            } else if self.raw_mix > target_raw {
+                self.raw_mix = (self.raw_mix - delta).max(target_raw);
+            }
+        }
+
+        let write_samples = aligned_len - skip_samples;
+        let total = out_fifo.len() + write_samples;
+        if total > max_aligned {
+            let drop_existing = (total - max_aligned).min(out_fifo.len()) & !1;
+            if drop_existing > 0 {
+                let keep = out_fifo.len() - drop_existing;
+                out_fifo.copy_within(drop_existing.., 0);
+                out_fifo.truncate(keep);
+            }
+        }
+
+        let mut i = skip_samples;
+        while i < aligned_len {
+            if self.raw_mix < target_raw {
+                self.raw_mix = (self.raw_mix + step).min(target_raw);
+            } else if self.raw_mix > target_raw {
+                self.raw_mix = (self.raw_mix - step).max(target_raw);
+            }
+
+            let startup_gain = if self.startup_frames_done < MIC_TEST_STARTUP_FADE_FRAMES {
+                let g = self.startup_frames_done as f32 / MIC_TEST_STARTUP_FADE_FRAMES as f32;
+                self.startup_frames_done += 1;
+                g
+            } else {
+                1.0
+            };
+
+            let alpha = self.raw_mix;
+            let inv_alpha = 1.0 - alpha;
+            let l = (proc_stereo[i] * inv_alpha + raw_stereo[i] * alpha) * startup_gain;
+            let r = (proc_stereo[i + 1] * inv_alpha + raw_stereo[i + 1] * alpha) * startup_gain;
+            out_fifo.push(if l.is_finite() {
+                l.clamp(-0.98, 0.98)
+            } else {
+                0.0
+            });
+            out_fifo.push(if r.is_finite() {
+                r.clamp(-0.98, 0.98)
+            } else {
+                0.0
+            });
+            i += 2;
+        }
     }
 }
 
@@ -1325,5 +1534,167 @@ mod tests {
         assert_eq!(reset.output_db, METER_FLOOR_DB);
         assert_eq!(reset.vad_prob, 0.0);
         assert!(!reset.gate_open);
+    }
+
+    #[test]
+    fn mic_test_mode_and_meter_snapshot_serde_contract() {
+        assert_eq!(serde_json::to_string(&MicTestMode::Off).unwrap(), "\"off\"");
+        assert_eq!(
+            serde_json::to_string(&MicTestMode::Processed).unwrap(),
+            "\"processed\""
+        );
+        assert_eq!(serde_json::to_string(&MicTestMode::Raw).unwrap(), "\"raw\"");
+        assert_eq!(
+            serde_json::from_str::<MicTestMode>("\"processed\"").unwrap(),
+            MicTestMode::Processed
+        );
+        assert_eq!(
+            serde_json::from_str::<MicTestMode>("\"raw\"").unwrap(),
+            MicTestMode::Raw
+        );
+        assert_eq!(
+            serde_json::from_str::<MicTestMode>("\"off\"").unwrap(),
+            MicTestMode::Off
+        );
+
+        let snap = MicMeterSnapshot {
+            active: true,
+            denoise_active: false,
+            input_db: -24.5,
+            output_db: -24.5,
+            vad_prob: 0.72,
+            gate_open: true,
+            test_active: true,
+            test_mode: MicTestMode::Raw,
+            test_error: Some("sample error".into()),
+        };
+        let v = serde_json::to_value(&snap).unwrap();
+        assert_eq!(v["testActive"], true);
+        assert_eq!(v["testMode"], "raw");
+        assert_eq!(v["testError"], "sample error");
+        let roundtrip: MicMeterSnapshot = serde_json::from_value(v).unwrap();
+        assert_eq!(roundtrip, snap);
+    }
+
+    #[test]
+    fn ab_parallel_mirror_crossfade_noise_attenuation_and_bounded_fifo() {
+        let shared = MicDenoiseShared::new(MicDenoiseConfig::default());
+        let mut proc = MicDenoiseProcessor::new();
+        let mut blender = MicAbBlender::new(MicTestMode::Processed);
+
+        let mut proc_block = Vec::with_capacity(STEREO_BLOCK * 2);
+        let mut raw_block = Vec::with_capacity(STEREO_BLOCK * 2);
+        let mut rng = 0x9E37_79B9u32;
+        let fs = DENOISE_SAMPLE_RATE as f32;
+
+        // 1. Run 120 blocks (1.2 s) of stationary fan noise + 40 Hz rumble:
+        //    First 90 blocks in Processed mode, then 30 blocks in Raw mode, then 30 back in Processed.
+        const RENDER_FIFO_CAP: usize = 4800 * 2;
+        const RENDER_FIFO_MAX: usize = 2880 * 2;
+        let mut render_fifo: Vec<f32> = Vec::with_capacity(RENDER_FIFO_CAP);
+        let mut recorded_stream: Vec<f32> = Vec::with_capacity(STEREO_BLOCK * 150);
+
+        for blk in 0..150usize {
+            let mut chunk = Vec::with_capacity(STEREO_BLOCK);
+            for i in 0..RNN_FRAME {
+                let t = (blk * RNN_FRAME + i) as f32 / fs;
+                let rumble = 0.08 * (TAU * 40.0 * t).sin();
+                let hiss = 0.035 * next_noise(&mut rng);
+                let s = (rumble + hiss).clamp(-1.0, 1.0);
+                chunk.push(s);
+                chunk.push(s);
+            }
+            let mode = if (90..120).contains(&blk) {
+                MicTestMode::Raw
+            } else {
+                MicTestMode::Processed
+            };
+            proc_block.clear();
+            raw_block.clear();
+            proc.process_stereo_with_raw(&chunk, &shared, &mut proc_block, &mut raw_block);
+            assert_eq!(proc_block.len(), raw_block.len());
+            assert_eq!(proc_block.len(), STEREO_BLOCK);
+
+            blender.blend_into_fifo(
+                &proc_block,
+                &raw_block,
+                mode,
+                &mut render_fifo,
+                RENDER_FIFO_MAX,
+            );
+            assert_eq!(
+                render_fifo.capacity(),
+                RENDER_FIFO_CAP,
+                "render_fifo must never reallocate beyond pre-allocated capacity"
+            );
+            assert!(render_fifo.len() <= RENDER_FIFO_MAX);
+            assert_eq!(render_fifo.len() % 2, 0);
+
+            // Simulate draining the just-blended block out to WASAPI render.
+            recorded_stream.extend_from_slice(&render_fifo);
+            render_fifo.clear();
+        }
+
+        // Compare steady-state Processed (blocks 70..90) vs Raw (blocks 95..115):
+        let proc_rms = rms_of(&recorded_stream[70 * STEREO_BLOCK..90 * STEREO_BLOCK]);
+        let raw_rms = rms_of(&recorded_stream[95 * STEREO_BLOCK..115 * STEREO_BLOCK]);
+        let attenuation_db = 20.0 * (raw_rms / proc_rms.max(1e-7)).log10();
+        assert!(
+            attenuation_db > 18.0,
+            "Processed mode must attenuate noise > 18 dB relative to Raw mode (got {attenuation_db:.1} dB, raw={raw_rms:.5}, proc={proc_rms:.5})"
+        );
+        assert!(
+            raw_rms > 0.04,
+            "Raw mode must preserve un-attenuated noise floor (got {raw_rms:.5})"
+        );
+
+        // Verify smooth click-free transition at Processed->Raw (block 90) and Raw->Processed (block 120):
+        let check_window = |center_blk: usize| {
+            let start = (center_blk - 1) * STEREO_BLOCK;
+            let end = (center_blk + 2) * STEREO_BLOCK;
+            let mut max_jump = 0.0_f32;
+            for i in (start + 2)..end {
+                let jump = (recorded_stream[i] - recorded_stream[i - 2]).abs();
+                if jump > max_jump {
+                    max_jump = jump;
+                }
+            }
+            assert!(
+                max_jump <= 0.15,
+                "A/B crossfade around block {center_blk} must not produce click jump > 0.15 (got {max_jump:.4})"
+            );
+        };
+        check_window(90);
+        check_window(120);
+
+        // 2. Verify latency cap keeps bounded FIFO capacity under sustained overload (without draining).
+        for _ in 0..20 {
+            blender.blend_into_fifo(
+                &proc_block,
+                &raw_block,
+                MicTestMode::Raw,
+                &mut render_fifo,
+                RENDER_FIFO_MAX,
+            );
+            assert!(render_fifo.len() <= RENDER_FIFO_MAX);
+            assert_eq!(render_fifo.capacity(), RENDER_FIFO_CAP);
+            assert_eq!(render_fifo.len() % 2, 0);
+        }
+
+        // 3. Verify odd chunks + live DSP bypass toggle keeps proc_out and raw_out 100% aligned.
+        let mut p_out = Vec::new();
+        let mut r_out = Vec::new();
+        let odd_chunk = synth_speech_stereo(0, 137, 0.4);
+        proc.process_stereo_with_raw(&odd_chunk, &shared, &mut p_out, &mut r_out);
+        assert_eq!(p_out.len(), r_out.len());
+
+        shared.store_config(MicDenoiseConfig {
+            enabled: false,
+            voice_gate: false,
+            highpass_filter: false,
+            ..Default::default()
+        });
+        proc.process_stereo_with_raw(&odd_chunk, &shared, &mut p_out, &mut r_out);
+        assert_eq!(p_out.len(), r_out.len());
     }
 }

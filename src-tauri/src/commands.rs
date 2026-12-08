@@ -194,6 +194,32 @@ pub fn get_mic_meter(state: State<'_, AppState>) -> crate::media::denoise::MicMe
     state.engine.mic_meter()
 }
 
+fn effective_mic_test_volume(capture_microphone: bool, mic_volume: u32) -> u32 {
+    if !capture_microphone && mic_volume == 0 {
+        100
+    } else {
+        mic_volume
+    }
+}
+
+#[tauri::command]
+pub fn set_mic_test_mode(
+    state: State<'_, AppState>,
+    mode: crate::media::denoise::MicTestMode,
+) -> Result<crate::media::denoise::MicMeterSnapshot, String> {
+    let (denoise_cfg, mic_device_id, test_vol) = {
+        let s = state.settings.read();
+        (
+            s.mic_denoise_config(),
+            s.mic_device_id.clone(),
+            effective_mic_test_volume(s.capture_microphone, s.mic_volume),
+        )
+    };
+    state.engine.set_mic_denoise(denoise_cfg);
+    state.engine.set_mic_device(mic_device_id);
+    state.engine.set_mic_test_mode(mode, test_vol)
+}
+
 #[tauri::command]
 pub fn get_disk_free_bytes(state: State<'_, AppState>) -> Result<Option<u64>, String> {
     let dir = state.output_dir();
@@ -1329,6 +1355,9 @@ pub fn update_settings(
         let eff_game = if s.capture_system_audio { s.game_volume } else { 0 };
         let eff_mic = if s.capture_microphone { s.mic_volume } else { 0 };
         state.engine.set_audio_volumes(eff_game, eff_mic);
+        state
+            .engine
+            .set_mic_test_volume(effective_mic_test_volume(s.capture_microphone, s.mic_volume));
     }
     if patch.mic_device_id.is_some() {
         state.engine.set_mic_device(s.mic_device_id.clone());
@@ -1632,6 +1661,7 @@ pub async fn get_audio_sessions() -> Result<Vec<crate::media::audio::AudioSessio
 
 #[tauri::command]
 pub fn hide_main_window(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.stop_mic_test();
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
@@ -1647,7 +1677,10 @@ pub fn quit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String
     let engine = Arc::clone(&state.engine);
     let _ = std::thread::Builder::new()
         .name("kage-shutdown".into())
-        .spawn(move || engine.stop());
+        .spawn(move || {
+            engine.stop_mic_test();
+            engine.stop();
+        });
     app.exit(0);
     Ok(())
 }

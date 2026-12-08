@@ -6,13 +6,15 @@
 //! We convert that stamp with the same [`QpcClock`] epoch used for video, and
 //! report smoothed clock-vs-PTS drift into `SharedState::audio_drift_tenths_ms`.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+use super::denoise::{MicDenoiseConfig, MicDenoiseShared, MicMeterSnapshot, MicTestMode};
 use super::recorder::{EncodedPacket, QpcClock, RecorderError, RollingRingBuffer, TrackKind};
 #[cfg(any(windows, feature = "headless-sim"))]
 use super::recorder::HNS_PER_SECOND;
@@ -134,6 +136,7 @@ impl AudioCapture {
         clock: Arc<QpcClock>,
         performance_mode: bool,
         privacy_gate: Arc<AtomicBool>,
+        mic_test_active: Arc<AtomicBool>,
     ) -> Result<Self, RecorderError> {
         let stop = Arc::new(AtomicBool::new(false));
         let mut handles = Vec::new();
@@ -153,6 +156,7 @@ impl AudioCapture {
             let drift_c = Arc::clone(&drift_tenths_ms);
             let clock_c = Arc::clone(&clock);
             let gate_c = Arc::clone(&privacy_gate);
+            let test_c = Arc::clone(&mic_test_active);
             let h = std::thread::Builder::new()
                 .name("kage-audio".into())
                 .spawn(move || {
@@ -175,6 +179,7 @@ impl AudioCapture {
                         clock_c,
                         performance_mode,
                         gate_c,
+                        test_c,
                     );
                 })
                 .map_err(|e| RecorderError::Other(format!("audio thread: {e}")))?;
@@ -191,6 +196,243 @@ impl AudioCapture {
         for h in self.handles {
             let _ = h.join();
         }
+    }
+}
+
+/// Auto-stop safety watchdog duration for live microphone monitoring (60 seconds).
+const MIC_TEST_WATCHDOG_MS: u64 = 60_000;
+
+struct RunningMicTest {
+    stop: Arc<AtomicBool>,
+    handle: std::thread::JoinHandle<()>,
+}
+
+/// Low-latency live A/B Microphone Loopback Test controller (`Raw` vs `Processed`).
+///
+/// Supports instant click-free A/B switching without reopening WASAPI endpoints,
+/// automatic 60-second inactivity watchdog, bounded zero-allocation audio FIFOs,
+/// and strict thread/COM lifecycle cleanup.
+pub struct MicTestController {
+    epoch: Instant,
+    active_flag: Arc<AtomicBool>,
+    mode_atomic: Arc<AtomicU8>,
+    test_gain: Arc<AtomicU32>,
+    last_touch_ms: Arc<AtomicU64>,
+    test_meter: Arc<MicDenoiseShared>,
+    last_error: Arc<Mutex<Option<String>>>,
+    session: Mutex<Option<RunningMicTest>>,
+}
+
+impl MicTestController {
+    pub fn new(denoise_cfg: MicDenoiseConfig) -> Self {
+        Self {
+            epoch: Instant::now(),
+            active_flag: Arc::new(AtomicBool::new(false)),
+            mode_atomic: Arc::new(AtomicU8::new(MicTestMode::Off.to_u8())),
+            test_gain: Arc::new(AtomicU32::new(1000)),
+            last_touch_ms: Arc::new(AtomicU64::new(0)),
+            test_meter: Arc::new(MicDenoiseShared::new(denoise_cfg)),
+            last_error: Arc::new(Mutex::new(None)),
+            session: Mutex::new(None),
+        }
+    }
+
+    #[inline]
+    pub fn active_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.active_flag)
+    }
+
+    #[inline]
+    pub fn is_active(&self) -> bool {
+        self.active_flag.load(Ordering::Acquire)
+    }
+
+    pub fn set_denoise_config(&self, cfg: MicDenoiseConfig) {
+        self.test_meter.store_config(cfg);
+    }
+
+    pub fn set_volume(&self, mic_volume: u32) {
+        self.test_gain
+            .store(mic_volume.min(100) * 10, Ordering::Release);
+        self.touch_if_active();
+    }
+
+    #[inline]
+    fn now_ms(&self) -> u64 {
+        self.epoch.elapsed().as_millis() as u64
+    }
+
+    #[inline]
+    pub fn touch(&self) {
+        self.last_touch_ms.store(self.now_ms(), Ordering::Release);
+    }
+
+    #[inline]
+    pub fn touch_if_active(&self) {
+        if self.active_flag.load(Ordering::Acquire) {
+            self.touch();
+        }
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error.lock().clone()
+    }
+
+    /// Returns a live meter snapshot when Mic Test is active, or `None` when idle.
+    pub fn snapshot_if_active(&self) -> Option<MicMeterSnapshot> {
+        let active = self.active_flag.load(Ordering::Acquire);
+        let mode = MicTestMode::from_u8(self.mode_atomic.load(Ordering::Acquire));
+        if !active || mode == MicTestMode::Off {
+            return None;
+        }
+        let mut snap = self.test_meter.snapshot_meter();
+        let cfg = self.test_meter.load_config();
+        snap.active = true;
+        snap.denoise_active = mode == MicTestMode::Processed && cfg.any_processing_active();
+        if mode == MicTestMode::Raw {
+            snap.output_db = snap.input_db;
+        }
+        snap.test_active = true;
+        snap.test_mode = mode;
+        snap.test_error = self.last_error.lock().clone();
+        Some(snap)
+    }
+
+    /// Starts, switches (`Processed <-> Raw`), or stops live microphone loopback monitoring.
+    pub fn set_mode(
+        &self,
+        mode: MicTestMode,
+        mic_volume: u32,
+        mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+    ) -> Result<(), String> {
+        self.test_gain
+            .store(mic_volume.min(100) * 10, Ordering::Release);
+
+        if mode == MicTestMode::Off {
+            self.stop();
+            return Ok(());
+        }
+
+        let mut sess_guard = self.session.lock();
+        self.touch();
+
+        // Live click-free A/B switch when the worker thread is already alive.
+        if sess_guard.is_some() && self.active_flag.load(Ordering::Acquire) {
+            self.mode_atomic.store(mode.to_u8(), Ordering::Release);
+            return Ok(());
+        }
+
+        // Clean up any stale finished handle (e.g. after 60s auto-stop watchdog or device error).
+        if let Some(old) = sess_guard.take() {
+            old.stop.store(true, Ordering::Release);
+            let _ = old.handle.join();
+        }
+
+        *self.last_error.lock() = None;
+
+        if let Some(unsupported_msg) = imp::MIC_TEST_UNSUPPORTED_ERROR {
+            self.active_flag.store(false, Ordering::Release);
+            self.mode_atomic
+                .store(MicTestMode::Off.to_u8(), Ordering::Release);
+            self.test_meter.reset_meter();
+            *self.last_error.lock() = Some(unsupported_msg.to_string());
+            return Ok(());
+        }
+
+        let stop = Arc::new(AtomicBool::new(false));
+        self.mode_atomic.store(mode.to_u8(), Ordering::Release);
+        self.active_flag.store(true, Ordering::Release);
+
+        let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+
+        let epoch = self.epoch;
+        let active_c = Arc::clone(&self.active_flag);
+        let mode_c = Arc::clone(&self.mode_atomic);
+        let gain_c = Arc::clone(&self.test_gain);
+        let touch_c = Arc::clone(&self.last_touch_ms);
+        let meter_c = Arc::clone(&self.test_meter);
+        let err_c = Arc::clone(&self.last_error);
+        let stop_c = Arc::clone(&stop);
+
+        let handle = match std::thread::Builder::new()
+            .name("kage-mic-test".into())
+            .spawn(move || {
+                imp::run_mic_test(
+                    epoch,
+                    active_c,
+                    mode_c,
+                    gain_c,
+                    touch_c,
+                    meter_c,
+                    err_c,
+                    mic_device,
+                    stop_c,
+                    init_tx,
+                );
+            }) {
+            Ok(h) => h,
+            Err(e) => {
+                let msg = format!("Failed to start mic test thread: {e}");
+                self.active_flag.store(false, Ordering::Release);
+                self.mode_atomic
+                    .store(MicTestMode::Off.to_u8(), Ordering::Release);
+                self.test_meter.reset_meter();
+                *self.last_error.lock() = Some(msg.clone());
+                return Err(msg);
+            }
+        };
+
+        // Wait briefly (~120 ms) so immediate device open errors surface synchronously.
+        match init_rx.recv_timeout(Duration::from_millis(120)) {
+            Ok(Ok(())) => {
+                *sess_guard = Some(RunningMicTest { stop, handle });
+            }
+            Ok(Err(_)) => {
+                stop.store(true, Ordering::Release);
+                let _ = handle.join();
+                self.active_flag.store(false, Ordering::Release);
+                self.mode_atomic
+                    .store(MicTestMode::Off.to_u8(), Ordering::Release);
+                self.test_meter.reset_meter();
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // Slow device activation (e.g. Bluetooth headset): keep handle tracked.
+                *sess_guard = Some(RunningMicTest { stop, handle });
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                stop.store(true, Ordering::Release);
+                let _ = handle.join();
+                self.active_flag.store(false, Ordering::Release);
+                self.mode_atomic
+                    .store(MicTestMode::Off.to_u8(), Ordering::Release);
+                self.test_meter.reset_meter();
+                let mut err = self.last_error.lock();
+                if err.is_none() {
+                    *err = Some("Microphone test stopped unexpectedly.".into());
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn stop(&self) {
+        let mut sess_guard = self.session.lock();
+        self.mode_atomic
+            .store(MicTestMode::Off.to_u8(), Ordering::Release);
+        if let Some(running) = sess_guard.take() {
+            running.stop.store(true, Ordering::Release);
+            let _ = running.handle.join();
+        }
+        self.active_flag.store(false, Ordering::Release);
+        self.test_meter.reset_meter();
+        *self.last_error.lock() = None;
+    }
+}
+
+impl Drop for MicTestController {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -1381,6 +1623,261 @@ mod imp {
         }
     }
 
+    pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> = None;
+
+    struct RenderEndpoint {
+        client: IAudioClient,
+        render: IAudioRenderClient,
+        buffer_frames: u32,
+    }
+
+    unsafe fn open_render_endpoint() -> windows::core::Result<RenderEndpoint> {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = enumerator
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia))?;
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+
+        let wf = WAVEFORMATEX {
+            wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
+            nChannels: CHANNELS as u16,
+            nSamplesPerSec: SAMPLE_RATE,
+            nAvgBytesPerSec: SAMPLE_RATE * CHANNELS * 4,
+            nBlockAlign: (CHANNELS * 4) as u16,
+            wBitsPerSample: 32,
+            cbSize: 0,
+        };
+        let flags =
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            flags,
+            30_0000, // 30 ms buffer in 100 ns units
+            0,
+            &wf,
+            None,
+        )?;
+        let buffer_frames = client.GetBufferSize()?;
+        let render: IAudioRenderClient = client.GetService()?;
+
+        // Prefill 10 ms silence cushion so playback starts cleanly without underrun pops.
+        let prefill = (SAMPLE_RATE / 100).min(buffer_frames);
+        if prefill > 0 {
+            if let Ok(ptr) = render.GetBuffer(prefill) {
+                if !ptr.is_null() {
+                    std::ptr::write_bytes(ptr, 0, prefill as usize * CHANNELS as usize * 4);
+                }
+                let _ = render.ReleaseBuffer(prefill, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32);
+            }
+        }
+
+        client.Start()?;
+        Ok(RenderEndpoint {
+            client,
+            render,
+            buffer_frames,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_mic_test(
+        epoch: Instant,
+        active_flag: Arc<AtomicBool>,
+        mode_atomic: Arc<AtomicU8>,
+        test_gain: Arc<AtomicU32>,
+        last_touch_ms: Arc<AtomicU64>,
+        test_meter: Arc<MicDenoiseShared>,
+        last_error: Arc<Mutex<Option<String>>>,
+        mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        stop: Arc<AtomicBool>,
+        init_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ) {
+        const RENDER_FIFO_CAP: usize = 4800 * 2; // 100 ms stereo @ 48 kHz
+        const RENDER_FIFO_MAX_LATENCY: usize = 2880 * 2; // 60 ms stereo @ 48 kHz
+
+        unsafe {
+            let _com = ComGuard::init();
+
+            let mut current_mic_id = mic_device.read().clone();
+            let mut mic_ep = match open_endpoint(false, current_mic_id.as_deref()) {
+                Ok(ep) => ep,
+                Err(e) => {
+                    let msg = format!("Microphone unavailable: {e}");
+                    *last_error.lock() = Some(msg.clone());
+                    active_flag.store(false, Ordering::Release);
+                    mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
+                    test_meter.reset_meter();
+                    let _ = init_tx.send(Err(msg));
+                    return;
+                }
+            };
+
+            let mut render_ep = match open_render_endpoint() {
+                Ok(ep) => ep,
+                Err(e) => {
+                    let _ = mic_ep.client.Stop();
+                    let msg = format!("Speaker/headphone output unavailable: {e}");
+                    *last_error.lock() = Some(msg.clone());
+                    active_flag.store(false, Ordering::Release);
+                    mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
+                    test_meter.reset_meter();
+                    let _ = init_tx.send(Err(msg));
+                    return;
+                }
+            };
+
+            let _ = init_tx.send(Ok(()));
+
+            let initial_mode = MicTestMode::from_u8(mode_atomic.load(Ordering::Acquire));
+            let mut raw_scratch: Vec<f32> = Vec::with_capacity(4096);
+            let mut proc_out: Vec<f32> = Vec::with_capacity(4096);
+            let mut raw_aligned: Vec<f32> = Vec::with_capacity(4096);
+            let mut render_fifo: Vec<f32> = Vec::with_capacity(RENDER_FIFO_CAP);
+            let mut processor = crate::media::denoise::MicDenoiseProcessor::new();
+            let mut blender = crate::media::denoise::MicAbBlender::new(initial_mode);
+            let mut dummy_qpc: Option<i64> = None;
+
+            while !stop.load(Ordering::Acquire) {
+                let now_ms = epoch.elapsed().as_millis() as u64;
+                let last_touch = last_touch_ms.load(Ordering::Acquire);
+                if now_ms.saturating_sub(last_touch) >= MIC_TEST_WATCHDOG_MS {
+                    log::info!(
+                        "[kage::mic-test] auto-stopping mic test after 60s inactivity watchdog"
+                    );
+                    break;
+                }
+
+                let mode = MicTestMode::from_u8(mode_atomic.load(Ordering::Acquire));
+                if mode == MicTestMode::Off {
+                    break;
+                }
+
+                let requested_mic_id = mic_device.read().clone();
+                if requested_mic_id != current_mic_id {
+                    current_mic_id = requested_mic_id;
+                    let _ = mic_ep.client.Stop();
+                    processor.reset(&test_meter);
+                    blender.reset(mode);
+                    render_fifo.clear();
+                    match open_endpoint(false, current_mic_id.as_deref()) {
+                        Ok(ep) => mic_ep = ep,
+                        Err(e) => {
+                            *last_error.lock() = Some(format!("Microphone unavailable: {e}"));
+                            break;
+                        }
+                    }
+                }
+
+                raw_scratch.clear();
+                if !drain_endpoint(&mut mic_ep, &mut raw_scratch, &mut dummy_qpc) {
+                    let _ = mic_ep.client.Stop();
+                    processor.reset(&test_meter);
+                    blender.reset(mode);
+                    render_fifo.clear();
+                    match open_endpoint(false, current_mic_id.as_deref()) {
+                        Ok(ep) => mic_ep = ep,
+                        Err(e) => {
+                            *last_error.lock() = Some(format!("Microphone disconnected: {e}"));
+                            break;
+                        }
+                    }
+                }
+
+                if !raw_scratch.is_empty() {
+                    let mg = test_gain.load(Ordering::Acquire) as f32 * 0.001;
+                    if mg != 1.0 {
+                        for s in &mut raw_scratch {
+                            *s = (*s * mg).clamp(-1.0, 1.0);
+                        }
+                    }
+                    proc_out.clear();
+                    raw_aligned.clear();
+                    processor.process_stereo_with_raw(
+                        &raw_scratch,
+                        &test_meter,
+                        &mut proc_out,
+                        &mut raw_aligned,
+                    );
+                    if !proc_out.is_empty() {
+                        blender.blend_into_fifo(
+                            &proc_out,
+                            &raw_aligned,
+                            mode,
+                            &mut render_fifo,
+                            RENDER_FIFO_MAX_LATENCY,
+                        );
+                    }
+                }
+
+                if !render_fifo.is_empty() {
+                    match render_ep.client.GetCurrentPadding() {
+                        Ok(padding) => {
+                            let avail_frames =
+                                render_ep.buffer_frames.saturating_sub(padding) as usize;
+                            let queued_frames = render_fifo.len() / 2;
+                            let frames_to_write = avail_frames.min(queued_frames);
+                            if frames_to_write > 0 {
+                                match render_ep.render.GetBuffer(frames_to_write as u32) {
+                                    Ok(ptr) => {
+                                        let samples = frames_to_write * 2;
+                                        if !ptr.is_null() {
+                                            std::ptr::copy_nonoverlapping(
+                                                render_fifo.as_ptr() as *const u8,
+                                                ptr,
+                                                samples * std::mem::size_of::<f32>(),
+                                            );
+                                        }
+                                        let _ = render_ep
+                                            .render
+                                            .ReleaseBuffer(frames_to_write as u32, 0);
+                                        let leftover = render_fifo.len() - samples;
+                                        if leftover > 0 {
+                                            render_fifo.copy_within(samples.., 0);
+                                        }
+                                        render_fifo.truncate(leftover);
+                                    }
+                                    Err(e) => {
+                                        let _ = render_ep.client.Stop();
+                                        match open_render_endpoint() {
+                                            Ok(ep) => render_ep = ep,
+                                            Err(re) => {
+                                                *last_error.lock() = Some(format!(
+                                                    "Audio output error ({e}; reopen: {re})"
+                                                ));
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            let _ = render_ep.client.Stop();
+                            match open_render_endpoint() {
+                                Ok(ep) => render_ep = ep,
+                                Err(re) => {
+                                    *last_error.lock() = Some(format!(
+                                        "Audio output lost ({e}; reopen: {re})"
+                                    ));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                std::thread::sleep(Duration::from_millis(5));
+            }
+
+            let _ = mic_ep.client.Stop();
+            let _ = render_ep.client.Stop();
+            processor.reset(&test_meter);
+            active_flag.store(false, Ordering::Release);
+            mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run(
         system: bool,
@@ -1401,6 +1898,7 @@ mod imp {
         clock: Arc<QpcClock>,
         performance_mode: bool,
         privacy_gate: Arc<AtomicBool>,
+        mic_test_active: Arc<AtomicBool>,
     ) {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
@@ -1647,6 +2145,13 @@ mod imp {
                     if !drain_endpoint(ep, &mut sys_pending, &mut qpc_first) {
                         loopback = None;
                     }
+                }
+
+                // Prevent double-echo: while Mic Test is playing live mic audio to headphones,
+                // silence newly drained system loopback samples so KAGE never records its own
+                // headphone monitoring playback into the background Replay Buffer.
+                if mic_test_active.load(Ordering::Relaxed) && sys_pending.len() > sys_start_idx {
+                    sys_pending[sys_start_idx..].fill(0.0);
                 }
 
                 let gg = game_gain.load(Ordering::Acquire) as f32 * 0.001;
@@ -2004,6 +2509,30 @@ mod imp {
         }
     }
 
+    pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> =
+        Some("Live WASAPI mic loopback test is available on Windows.");
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_mic_test(
+        _epoch: Instant,
+        active_flag: Arc<AtomicBool>,
+        mode_atomic: Arc<AtomicU8>,
+        _test_gain: Arc<AtomicU32>,
+        _last_touch_ms: Arc<AtomicU64>,
+        test_meter: Arc<MicDenoiseShared>,
+        last_error: Arc<Mutex<Option<String>>>,
+        _mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        _stop: Arc<AtomicBool>,
+        init_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ) {
+        let msg = "Live WASAPI mic loopback test is available on Windows.".to_string();
+        *last_error.lock() = Some(msg.clone());
+        active_flag.store(false, Ordering::Release);
+        mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
+        test_meter.reset_meter();
+        let _ = init_tx.send(Err(msg));
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run(
         system: bool,
@@ -2024,6 +2553,7 @@ mod imp {
         clock: Arc<QpcClock>,
         performance_mode: bool,
         privacy_gate: Arc<AtomicBool>,
+        _mic_test_active: Arc<AtomicBool>,
     ) {
         let qos = if performance_mode {
             libc::qos_class_t::QOS_CLASS_DEFAULT
@@ -2162,6 +2692,133 @@ mod imp {
         ]
     }
 
+    pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> = None;
+
+    pub(super) fn sim_mic_test_sample(
+        sim_tick: u64,
+        cfg: MicDenoiseConfig,
+        mode: MicTestMode,
+        gain_milli: u32,
+    ) -> (f32, f32, f32, bool) {
+        if gain_milli == 0 {
+            return (
+                crate::media::denoise::METER_FLOOR_DB,
+                crate::media::denoise::METER_FLOOR_DB,
+                0.0,
+                false,
+            );
+        }
+        // Deterministic 3.6 s cycle (180 ticks @ 20 ms): 100 ticks speaking, 80 ticks noise floor.
+        let phase = sim_tick % 180;
+        let speaking = phase < 100;
+        let ripple = (sim_tick as f32 * 0.25).sin() * 2.5;
+        let base_input_db = if speaking {
+            -22.0 + ripple
+        } else {
+            -48.0 + ripple * 0.4
+        };
+        let gain_scale = (gain_milli as f32 * 0.001).clamp(0.01, 1.0);
+        let input_db = (base_input_db + 20.0 * gain_scale.log10())
+            .clamp(crate::media::denoise::METER_FLOOR_DB, 0.0);
+        let vad_prob = if speaking {
+            (0.85 + 0.07 * (sim_tick as f32 * 0.2).cos()).clamp(0.0, 1.0)
+        } else {
+            0.05
+        };
+        let gate_open = if !cfg.voice_gate {
+            true
+        } else if cfg.gate_auto {
+            let sens = cfg.gate_sensitivity as f32 * 0.01;
+            let vad_open = 0.16 + sens * 0.64;
+            let min_db = -62.0 + sens * 14.0;
+            vad_prob >= vad_open && input_db >= min_db
+        } else {
+            input_db >= cfg.gate_threshold_db as f32
+        };
+        let processed_output_db = if !gate_open {
+            crate::media::denoise::METER_FLOOR_DB
+        } else if cfg.enabled && !speaking {
+            (input_db - (cfg.suppression_strength as f32 * 0.22))
+                .max(crate::media::denoise::METER_FLOOR_DB)
+        } else {
+            input_db
+        };
+        let output_db = if mode == MicTestMode::Raw {
+            input_db
+        } else {
+            processed_output_db
+        };
+        (
+            input_db,
+            output_db,
+            if cfg.needs_rnn() { vad_prob } else { 0.0 },
+            gate_open,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_mic_test(
+        epoch: Instant,
+        active_flag: Arc<AtomicBool>,
+        mode_atomic: Arc<AtomicU8>,
+        test_gain: Arc<AtomicU32>,
+        last_touch_ms: Arc<AtomicU64>,
+        test_meter: Arc<MicDenoiseShared>,
+        _last_error: Arc<Mutex<Option<String>>>,
+        _mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        stop: Arc<AtomicBool>,
+        init_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ) {
+        let mut sim_tick: u64 = 0;
+        let initial_mode = MicTestMode::from_u8(mode_atomic.load(Ordering::Acquire));
+        let cfg = test_meter.load_config();
+        let (in_db, out_db, vad, gate_open) = sim_mic_test_sample(
+            sim_tick,
+            cfg,
+            initial_mode,
+            test_gain.load(Ordering::Acquire),
+        );
+        test_meter.update_meter(
+            true,
+            initial_mode == MicTestMode::Processed && cfg.any_processing_active(),
+            in_db,
+            out_db,
+            vad,
+            gate_open,
+        );
+        sim_tick = sim_tick.wrapping_add(1);
+        let _ = init_tx.send(Ok(()));
+
+        while !stop.load(Ordering::Acquire) {
+            let now_ms = epoch.elapsed().as_millis() as u64;
+            let last_touch = last_touch_ms.load(Ordering::Acquire);
+            if now_ms.saturating_sub(last_touch) >= MIC_TEST_WATCHDOG_MS {
+                break;
+            }
+            let mode = MicTestMode::from_u8(mode_atomic.load(Ordering::Acquire));
+            if mode == MicTestMode::Off {
+                break;
+            }
+            let cfg = test_meter.load_config();
+            let (in_db, out_db, vad, gate_open) =
+                sim_mic_test_sample(sim_tick, cfg, mode, test_gain.load(Ordering::Acquire));
+            test_meter.update_meter(
+                true,
+                mode == MicTestMode::Processed && cfg.any_processing_active(),
+                in_db,
+                out_db,
+                vad,
+                gate_open,
+            );
+            sim_tick = sim_tick.wrapping_add(1);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        active_flag.store(false, Ordering::Release);
+        mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
+        test_meter.reset_meter();
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run(
         system: bool,
@@ -2182,6 +2839,7 @@ mod imp {
         _clock: Arc<QpcClock>,
         _performance_mode: bool,
         privacy_gate: Arc<AtomicBool>,
+        _mic_test_active: Arc<AtomicBool>,
     ) {
         let frame_hns = 1024 * HNS_PER_SECOND / SAMPLE_RATE as i64;
         let mut pts = 0i64;
@@ -2439,5 +3097,96 @@ mod tests {
                 "unexpected false positive on non-router app: {bundle_id} / {exe}"
             );
         }
+    }
+
+    #[cfg(feature = "headless-sim")]
+    #[test]
+    fn mic_test_mode_lifecycle_updates_idle_meter_and_resets_cleanly() {
+        use crate::media::denoise::{MicDenoiseConfig, MicTestMode, METER_FLOOR_DB};
+        use crate::media::recorder::CaptureEngine;
+
+        let engine = CaptureEngine::new();
+        assert!(!engine.is_running(), "engine starts Idle");
+
+        let init = engine.mic_meter();
+        assert!(!init.active);
+        assert!(!init.test_active);
+        assert_eq!(init.test_mode, MicTestMode::Off);
+        assert!(init.test_error.is_none());
+
+        // Off -> Processed while engine is completely Idle.
+        let proc_snap = engine
+            .set_mic_test_mode(MicTestMode::Processed, 100)
+            .expect("set_mic_test_mode(Processed) should succeed in headless-sim");
+        assert!(proc_snap.active);
+        assert!(proc_snap.test_active);
+        assert_eq!(proc_snap.test_mode, MicTestMode::Processed);
+        assert!(proc_snap.denoise_active);
+        assert!(proc_snap.test_error.is_none());
+        assert!(proc_snap.input_db > METER_FLOOR_DB);
+
+        // Live A/B switch Processed -> Raw without stopping or reopening.
+        let raw_snap = engine
+            .set_mic_test_mode(MicTestMode::Raw, 100)
+            .expect("set_mic_test_mode(Raw) should succeed in headless-sim");
+        assert!(raw_snap.active);
+        assert!(raw_snap.test_active);
+        assert_eq!(raw_snap.test_mode, MicTestMode::Raw);
+        assert!(!raw_snap.denoise_active);
+        assert!(raw_snap.test_error.is_none());
+        assert!((raw_snap.output_db - raw_snap.input_db).abs() < 0.2);
+
+        // Verify simulated noise floor produces higher output_db in Raw than Processed.
+        let cfg = MicDenoiseConfig::default();
+        let (_, proc_noise_db, _, proc_gate) =
+            imp::sim_mic_test_sample(140, cfg, MicTestMode::Processed, 1000);
+        let (_, raw_noise_db, _, _) = imp::sim_mic_test_sample(140, cfg, MicTestMode::Raw, 1000);
+        assert!(!proc_gate);
+        assert!(
+            raw_noise_db > proc_noise_db + 15.0,
+            "Raw noise floor ({raw_noise_db:.1} dB) must be significantly louder than Processed ({proc_noise_db:.1} dB)"
+        );
+
+        // Raw -> Off cleans up thread and resets meter to idle.
+        let off_snap = engine
+            .set_mic_test_mode(MicTestMode::Off, 100)
+            .expect("set_mic_test_mode(Off) should succeed");
+        assert!(!off_snap.active);
+        assert!(!off_snap.test_active);
+        assert_eq!(off_snap.test_mode, MicTestMode::Off);
+        assert_eq!(off_snap.input_db, METER_FLOOR_DB);
+        assert_eq!(off_snap.output_db, METER_FLOOR_DB);
+        assert!(off_snap.test_error.is_none());
+    }
+
+    #[cfg(all(windows, not(feature = "headless-sim")))]
+    #[test]
+    fn windows_mic_test_controller_lifecycle_smoke() {
+        use crate::media::denoise::{MicTestMode, METER_FLOOR_DB};
+        use crate::media::recorder::CaptureEngine;
+
+        let engine = CaptureEngine::new();
+        let snap = engine
+            .set_mic_test_mode(MicTestMode::Processed, 100)
+            .expect("set_mic_test_mode should not panic on Windows");
+        if snap.test_active {
+            assert_eq!(snap.test_mode, MicTestMode::Processed);
+            let raw = engine
+                .set_mic_test_mode(MicTestMode::Raw, 100)
+                .expect("live switch to Raw should succeed");
+            assert!(raw.test_active);
+            assert_eq!(raw.test_mode, MicTestMode::Raw);
+        } else {
+            // Headless Windows runner without mic/speaker hardware must surface a clean error.
+            assert!(snap.test_error.is_some());
+            assert_eq!(snap.test_mode, MicTestMode::Off);
+        }
+        let off = engine
+            .set_mic_test_mode(MicTestMode::Off, 100)
+            .expect("stop mic test should always succeed");
+        assert!(!off.test_active);
+        assert_eq!(off.test_mode, MicTestMode::Off);
+        assert_eq!(off.input_db, METER_FLOOR_DB);
+        assert!(off.test_error.is_none());
     }
 }
