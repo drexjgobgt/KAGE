@@ -130,6 +130,8 @@ pub struct RecorderConfig {
     pub mic_volume: u32,
     pub mic_device_id: Option<String>,
     #[serde(default)]
+    pub mic_denoise: crate::media::denoise::MicDenoiseConfig,
+    #[serde(default)]
     pub audio_app_isolation: bool,
     #[serde(default)]
     pub audio_app_mode: crate::settings::AudioIsolationMode,
@@ -158,6 +160,7 @@ impl Default for RecorderConfig {
             game_volume: 100,
             mic_volume: 100,
             mic_device_id: None,
+            mic_denoise: crate::media::denoise::MicDenoiseConfig::default(),
             audio_app_isolation: false,
             audio_app_mode: crate::settings::AudioIsolationMode::Include,
             audio_app_targets: Vec::new(),
@@ -211,6 +214,14 @@ pub struct EngineStats {
     pub recording_seconds: f32,
     pub recording_bytes: u64,
     pub recording_path: Option<String>,
+    #[serde(default)]
+    pub mic_denoise_active: bool,
+    #[serde(default)]
+    pub mic_input_db: f32,
+    #[serde(default)]
+    pub mic_vad_prob: f32,
+    #[serde(default)]
+    pub mic_gate_open: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -856,6 +867,7 @@ pub struct CaptureEngine {
     game_gain: Arc<AtomicU32>,
     mic_gain: Arc<AtomicU32>,
     mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+    mic_denoise: Arc<crate::media::denoise::MicDenoiseShared>,
     audio_isolation: Arc<parking_lot::RwLock<crate::media::audio::AudioIsolationConfig>>,
     video_format: Arc<Mutex<Option<VideoFormatHeader>>>,
     flush_lock: Mutex<()>,
@@ -879,6 +891,7 @@ impl CaptureEngine {
     pub fn new() -> Self {
         let cfg = RecorderConfig::default();
         let mic_dev = cfg.mic_device_id.clone();
+        let mic_denoise = Arc::new(crate::media::denoise::MicDenoiseShared::new(cfg.mic_denoise));
         Self {
             shared: Arc::new(SharedState::new(&cfg)),
             config: RwLock::new(cfg),
@@ -888,6 +901,7 @@ impl CaptureEngine {
             game_gain: Arc::new(AtomicU32::new(1000)),
             mic_gain: Arc::new(AtomicU32::new(1000)),
             mic_device: Arc::new(parking_lot::RwLock::new(mic_dev)),
+            mic_denoise,
             audio_isolation: Arc::new(parking_lot::RwLock::new(
                 crate::media::audio::AudioIsolationConfig::default(),
             )),
@@ -939,6 +953,8 @@ impl CaptureEngine {
         } else {
             0.0
         };
+
+        let mic_meter = self.mic_denoise.snapshot_meter();
 
         EngineStats {
             state: *self.shared.state.read(),
@@ -994,6 +1010,10 @@ impl CaptureEngine {
             recording_seconds: rec_seconds,
             recording_bytes: self.shared.recording_bytes.load(Ordering::Relaxed),
             recording_path: self.shared.recording_path.read().clone(),
+            mic_denoise_active: mic_meter.denoise_active,
+            mic_input_db: mic_meter.input_db,
+            mic_vad_prob: mic_meter.vad_prob,
+            mic_gate_open: mic_meter.gate_open,
         }
     }
 
@@ -1062,6 +1082,10 @@ impl CaptureEngine {
         self.shared.set_state(EngineState::Starting);
 
         let clock = Arc::new(QpcClock::new());
+        self.mic_denoise.store_config(cfg.mic_denoise);
+        if !cfg.capture_microphone {
+            self.mic_denoise.reset_meter();
+        }
 
         if cfg.capture_system_audio || cfg.capture_microphone {
             *self.audio_error.lock() = None;
@@ -1086,6 +1110,7 @@ impl CaptureEngine {
                 Arc::clone(&self.game_gain),
                 Arc::clone(&self.mic_gain),
                 Arc::clone(&self.mic_device),
+                Arc::clone(&self.mic_denoise),
                 Arc::clone(&self.audio_isolation),
                 Arc::clone(&self.shared.ring),
                 Arc::clone(&self.shared.ring_enabled),
@@ -1368,6 +1393,7 @@ impl CaptureEngine {
         self.shared.ring_enabled.store(false, Ordering::Release);
         self.shared.set_state(EngineState::Idle);
         self.shared.ring.lock().clear_and_shrink();
+        self.mic_denoise.reset_meter();
         *self.shared.effective_target_fps.write() = 0;
         *self.shared.effective_bitrate_kbps.write() = 0;
         *self.shared.integrated_gpu.write() = false;
@@ -1406,6 +1432,16 @@ impl CaptureEngine {
 
     pub fn set_mic_device(&self, device_id: Option<String>) {
         *self.mic_device.write() = device_id;
+    }
+
+    pub fn set_mic_denoise(&self, cfg: crate::media::denoise::MicDenoiseConfig) {
+        let clamped = cfg.clamped();
+        self.config.write().mic_denoise = clamped;
+        self.mic_denoise.store_config(clamped);
+    }
+
+    pub fn mic_meter(&self) -> crate::media::denoise::MicMeterSnapshot {
+        self.mic_denoise.snapshot_meter()
     }
 
     pub fn set_audio_isolation(

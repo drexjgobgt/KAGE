@@ -16,6 +16,7 @@ import type {
   FitExportResult,
   ForegroundGame,
   MacPermissionsStatus,
+  MicMeterSnapshot,
   MonitorInfo,
   PowerState,
   ProfileMapEntry,
@@ -168,6 +169,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gameVolume: 100,
   micVolume: 100,
   micDeviceId: null,
+  micNoiseSuppression: true,
+  micSuppressionStrength: 90,
+  micVoiceGate: true,
+  micGateAuto: true,
+  micGateSensitivity: 55,
+  micGateThresholdDb: -45,
+  micGateHoldMs: 120,
+  micHighpassFilter: true,
   audioAppIsolation: false,
   audioAppMode: "include",
   audioAppTargets: [],
@@ -613,6 +622,14 @@ export const kage = {
     if (patch.performanceMode !== undefined) sim.performanceMode = patch.performanceMode;
     if (patch.captureSystemAudio !== undefined) sim.audioSystem = patch.captureSystemAudio;
     if (patch.captureMicrophone !== undefined) sim.audioMic = patch.captureMicrophone;
+    if (patch.micNoiseSuppression !== undefined) sim.micNoiseSuppression = patch.micNoiseSuppression;
+    if (patch.micSuppressionStrength !== undefined) sim.micSuppressionStrength = patch.micSuppressionStrength;
+    if (patch.micVoiceGate !== undefined) sim.micVoiceGate = patch.micVoiceGate;
+    if (patch.micGateAuto !== undefined) sim.micGateAuto = patch.micGateAuto;
+    if (patch.micGateSensitivity !== undefined) sim.micGateSensitivity = patch.micGateSensitivity;
+    if (patch.micGateThresholdDb !== undefined) sim.micGateThresholdDb = patch.micGateThresholdDb;
+    if (patch.micGateHoldMs !== undefined) sim.micGateHoldMs = patch.micGateHoldMs;
+    if (patch.micHighpassFilter !== undefined) sim.micHighpassFilter = patch.micHighpassFilter;
     if (patch.organizeByGame !== undefined) sim.organizeByGame = patch.organizeByGame;
     if (patch.privacyPauseWhenUnfocused === false) sim.setPrivacyGate(false);
     return browserSettings;
@@ -773,6 +790,12 @@ export const kage = {
       { id: "default", name: "Default (System Default)", isDefault: true },
       { id: "mock_realtek", name: "Microphone (Realtek Audio)", isDefault: false },
     ];
+  },
+
+  async getMicMeter(): Promise<MicMeterSnapshot> {
+    if (isTauri()) return invoke<MicMeterSnapshot>("get_mic_meter");
+    const sim = await getSim();
+    return sim.getMicMeter(browserSettings);
   },
 
   async getAudioSessions(): Promise<AudioSessionApp[]> {

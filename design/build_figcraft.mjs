@@ -1315,6 +1315,505 @@ function bezelCard(parent, name, x, y, width, height, opts = {}) {
   text({ name: "T5A-S3V", characters: "+0.8 ms · Game Mode ON", x: 18, y: 80, parent: s3, props: { fontFamily: "Inter", fontSize: 14, fill: C2.ok } });
 }
 
+// =========================================================================
+// PAGE 4: Voice AI Denoise v2.3
+// =========================================================================
+const voicePage = addPage("Voice AI Denoise v2.3", "#050504");
+
+function buildV23Shell(frameName, xOffset, activeNav, opts = {}) {
+  const root = createFrame({
+    name: frameName,
+    x: xOffset,
+    y: 0,
+    width: 1280,
+    height: 820,
+    parent: voicePage,
+    props: { fill: C2.bg, clip: true },
+  });
+
+  // 38px TitleBar
+  const titlebar = createFrame({
+    name: `${frameName}-TitleBar`,
+    x: 0,
+    y: 0,
+    width: 1280,
+    height: 38,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: `${frameName}-TbDiv`, x: 0, y: 37, width: 1280, height: 1, parent: titlebar, props: { fill: C2.divider } });
+  text({ name: `${frameName}-TbBrand`, characters: "KAGE STUDIO", x: 16, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary, letterSpacing: 2 } });
+
+  rect({
+    name: `${frameName}-TbPill`,
+    x: 124,
+    y: 7,
+    width: 128,
+    height: 24,
+    parent: titlebar,
+    props: { fill: C2.okBg, cornerRadius: 6, stroke: C2.ok, strokeWeight: 1 },
+  });
+  circle({ name: `${frameName}-TbDot`, x: 134, y: 16, size: 6, parent: titlebar, props: { fill: C2.ok } });
+  text({ name: `${frameName}-TbPillTxt`, characters: "Replay On · 58s", x: 146, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.ok } });
+
+  text({
+    name: `${frameName}-TbSpec`,
+    characters: "1920x1080 · 60 fps · 12 Mbps · Mic AI Denoise",
+    x: 266,
+    y: 12,
+    parent: titlebar,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted },
+  });
+
+  rect({
+    name: `${frameName}-TagBadge`,
+    x: 818,
+    y: 7,
+    width: 196,
+    height: 24,
+    parent: titlebar,
+    props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 },
+  });
+  text({
+    name: `${frameName}-TagTxt`,
+    characters: opts.tagLabel ?? "VOICE AI DENOISE v2.3",
+    x: 834,
+    y: 12,
+    parent: titlebar,
+    props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent, letterSpacing: 1 },
+  });
+
+  rect({ name: `${frameName}-TbFolder`, x: 1030, y: 6, width: 100, height: 26, parent: titlebar, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${frameName}-TbFolderTxt`, characters: "Clips Folder", x: 1048, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  text({ name: `${frameName}-TbWin`, characters: "_    []    x", x: 1188, y: 11, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // 204px Sidebar
+  const sidebar = createFrame({
+    name: `${frameName}-Sidebar`,
+    x: 0,
+    y: 38,
+    width: 204,
+    height: 714,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: `${frameName}-SbDiv`, x: 203, y: 0, width: 1, height: 714, parent: sidebar, props: { fill: C2.divider } });
+  rect({ name: `${frameName}-SbLogo`, x: 14, y: 16, width: 32, height: 32, parent: sidebar, props: { fill: C2.surface, cornerRadius: 7, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: `${frameName}-SbLogoK`, characters: "K", x: 25, y: 22, parent: sidebar, props: { fontFamily: "Playfair Display", fontSize: 18, fill: C2.accent } });
+  text({ name: `${frameName}-SbName`, characters: "KAGE", x: 56, y: 14, parent: sidebar, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: `${frameName}-SbSub`, characters: "INSTANT REPLAY", x: 56, y: 38, parent: sidebar, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.4 } });
+
+  const navs = ["Studio", "Library", "Profiles", "Telemetry", "Settings"];
+  navs.forEach((label, idx) => {
+    const ny = 72 + idx * 40;
+    const active = label === activeNav;
+    if (active) {
+      rect({
+        name: `${frameName}-NavAct-${label}`,
+        x: 12,
+        y: ny,
+        width: 180,
+        height: 34,
+        parent: sidebar,
+        props: { fill: C2.elevated, cornerRadius: 10, stroke: C2.borderControl, strokeWeight: 1 },
+      });
+    }
+    text({
+      name: `${frameName}-NavLbl-${label}`,
+      characters: label,
+      x: 28,
+      y: ny + 9,
+      parent: sidebar,
+      props: { fontFamily: "Inter", fontSize: 13, fill: active ? C2.text : C2.textSecondary },
+    });
+  });
+
+  // Active Config Card
+  const cfgCard = createFrame({
+    name: `${frameName}-SbCfg`,
+    x: 12,
+    y: 292,
+    width: 180,
+    height: 86,
+    parent: sidebar,
+    props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: `${frameName}-SbCfgK`, characters: "ACTIVE CONFIG", x: 12, y: 10, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.2 } });
+  text({ name: `${frameName}-SbCfgV`, characters: "Profile: Default", x: 12, y: 25, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 12, fill: C2.accent } });
+  text({ name: `${frameName}-SbCfgLive`, characters: "Live: 1080p · 60 fps · 12 Mbps", x: 12, y: 44, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: `${frameName}-SbCfgOk`, characters: "AI Denoise · Krisp Studio", x: 12, y: 62, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+
+  // Bottom Hardware Card
+  const hw = createFrame({
+    name: `${frameName}-SbHw`,
+    x: 12,
+    y: 590,
+    width: 180,
+    height: 112,
+    parent: sidebar,
+    props: { fill: C2.surface, cornerRadius: 12, stroke: C2.divider, strokeWeight: 1 },
+  });
+  [
+    ["Encoder", "NVIDIA NVENC", C2.text],
+    ["Buffer RAM", "88.2 MB", C2.textSecondary],
+    ["Mic DSP", "RNNoise ~0.1%", C2.ok],
+    ["Disk Free", "184.0 GB", C2.text],
+  ].forEach(([k, v, col], idx) => {
+    const ry = 12 + idx * 23;
+    text({ name: `${frameName}-HwK-${idx}`, characters: k, x: 12, y: ry, parent: hw, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+    text({ name: `${frameName}-HwV-${idx}`, characters: v, x: 88, y: ry, parent: hw, props: { fontFamily: "Inter", fontSize: 11, fill: col } });
+  });
+
+  // 68px Bottom TransportBar
+  const tb = createFrame({
+    name: `${frameName}-TransportBar`,
+    x: 0,
+    y: 752,
+    width: 1280,
+    height: 68,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: `${frameName}-TrDiv`, x: 0, y: 0, width: 1280, height: 1, parent: tb, props: { fill: C2.divider } });
+  circle({ name: `${frameName}-TrDot`, x: 18, y: 21, size: 8, parent: tb, props: { fill: C2.ok } });
+  text({ name: `${frameName}-TrMain`, characters: "Replay Buffer On · 58s / 60s (97%)", x: 34, y: 17, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: `${frameName}-TrSub`, characters: "60 fps · 12 Mbps · Mic AI Denoise On (Krisp Studio)", x: 34, y: 38, parent: tb, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  rect({ name: `${frameName}-TrSave`, x: 800, y: 16, width: 162, height: 36, parent: tb, props: { fill: C2.accent, cornerRadius: 18 } });
+  text({ name: `${frameName}-TrSaveTxt`, characters: "Save Replay  Alt+C", x: 820, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.bg } });
+  rect({ name: `${frameName}-TrRec`, x: 974, y: 16, width: 116, height: 36, parent: tb, props: { fill: "#1A1212", cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: `${frameName}-TrRecTxt`, characters: "REC  Alt+R", x: 996, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.recText } });
+  rect({ name: `${frameName}-TrTog`, x: 1102, y: 16, width: 162, height: 36, parent: tb, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${frameName}-TrTogTxt`, characters: "Buffer Off  Alt+Shift+C", x: 1116, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  const main = createFrame({
+    name: `${frameName}-Main`,
+    x: 204,
+    y: 38,
+    width: 1076,
+    height: 714,
+    parent: root,
+    props: { fill: C2.bg, clip: true },
+  });
+
+  return { root, main };
+}
+
+function togglePill(parent, name, x, y, on) {
+  rect({
+    name: `${name}-Bg`,
+    x,
+    y,
+    width: 68,
+    height: 26,
+    parent,
+    props: {
+      fill: on ? C2.okBg : C2.sidebar,
+      cornerRadius: 13,
+      stroke: on ? C2.ok : C2.borderControl,
+      strokeWeight: 1,
+    },
+  });
+  if (on) {
+    text({ name: `${name}-Txt`, characters: "ON", x: x + 12, y: y + 6, parent, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+    circle({ name: `${name}-Knob`, x: x + 46, y: y + 5, size: 16, parent, props: { fill: C2.ok } });
+  } else {
+    circle({ name: `${name}-Knob`, x: x + 6, y: y + 5, size: 16, parent, props: { fill: C2.borderControl } });
+    text({ name: `${name}-Txt`, characters: "OFF", x: x + 34, y: y + 6, parent, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  }
+}
+
+function sliderBar(parent, name, x, y, width, pct) {
+  rect({ name: `${name}-Track`, x, y: y + 5, width, height: 6, parent, props: { fill: C2.divider, cornerRadius: 3, stroke: C2.borderControl, strokeWeight: 1 } });
+  const fillW = Math.max(8, Math.round((width * pct) / 100));
+  rect({ name: `${name}-Fill`, x, y: y + 5, width: fillW, height: 6, parent, props: { fill: C2.accent, cornerRadius: 3 } });
+  circle({ name: `${name}-Thumb`, x: x + fillW - 8, y, size: 16, parent, props: { fill: C2.accent, stroke: C2.bg, strokeWeight: 2 } });
+}
+
+// =========================================================================
+// FRAME 1: 01-Settings-Voice-AI-Krisp (1280x820)
+// =========================================================================
+{
+  const { main } = buildV23Shell("01-Settings-Voice-AI-Krisp", 0, "Settings", {
+    tagLabel: "VOICE AI DENOISE v2.3",
+  });
+
+  text({ name: "V1-Title", characters: "Settings", x: 24, y: 18, parent: main, props: { fontFamily: "Playfair Display", fontSize: 34, fill: C2.text } });
+  rect({ name: "V1-CfgBadge", x: 166, y: 24, width: 214, height: 24, parent: main, props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "V1-CfgBadgeT", characters: "Active Config: Profile: Default", x: 178, y: 29, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  text({ name: "V1-Sub", characters: "Audio Routing & Voice Processing — Krisp-style neural RNNoise + Discord-style voice sensitivity gate.", x: 24, y: 58, parent: main, props: { fontFamily: "Inter", fontSize: 12, fill: C2.textSecondary } });
+
+  // Left Bezel Card: Audio & Voice Processing (640px wide)
+  const audioCard = bezelCard(main, "V1-AudioCard", 24, 86, 650, 608);
+  text({ name: "V1-AudioH", characters: "Audio Routing & Voice Processing", x: 20, y: 14, parent: audioCard, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+
+  // Mic capture toggle + device selector
+  text({ name: "V1-MicLbl", characters: "Capture Microphone", x: 20, y: 48, parent: audioCard, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "V1-MicHint", characters: "Records your selected microphone alongside game audio.", x: 20, y: 65, parent: audioCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  togglePill(audioCard, "V1-MicSw", 550, 50, true);
+
+  rect({ name: "V1-MicDev", x: 20, y: 88, width: 598, height: 34, parent: audioCard, props: { fill: C2.bg, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "V1-MicDevT", characters: "Shure MV7 USB Microphone (Default)", x: 32, y: 98, parent: audioCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-MicDevA", characters: "v", x: 598, y: 98, parent: audioCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  // Recessed Obsidian Voice AI Sub-panel
+  const aiPanel = createFrame({
+    name: "V1-VoiceAIPanel",
+    x: 20,
+    y: 134,
+    width: 598,
+    height: 446,
+    parent: audioCard,
+    props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+
+  // Header row: AI Noise Suppression + LIVE pill + Toggle ON
+  text({ name: "V1-AIHead", characters: "AI Noise Suppression (Krisp-style Neural RNNoise)", x: 16, y: 14, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+  rect({ name: "V1-LivePill", x: 16, y: 36, width: 174, height: 20, parent: aiPanel, props: { fill: C2.accentBg, cornerRadius: 5, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "V1-LivePillT", characters: "LIVE · ~0.1% CPU · OFFLINE", x: 24, y: 40, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 9, fill: C2.accent, letterSpacing: 0.8 } });
+  togglePill(aiPanel, "V1-AISw", 514, 16, true);
+  text({
+    name: "V1-AIDesc",
+    characters: "Neural RNNoise speech model removes keyboard clacks, mouse clicks, fan hum, and room noise offline.",
+    x: 16,
+    y: 62,
+    width: 566,
+    parent: aiPanel,
+    props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted },
+  });
+
+  // Quick Presets segmented bar
+  text({ name: "V1-PreLbl", characters: "VOICE PRESET", x: 16, y: 86, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.2 } });
+  const preBar = createFrame({
+    name: "V1-PreBar",
+    x: 16,
+    y: 102,
+    width: 566,
+    height: 36,
+    parent: aiPanel,
+    props: { fill: C2.bg, cornerRadius: 9, stroke: C2.borderControl, strokeWeight: 1 },
+  });
+  const presets = [
+    { label: "Natural", active: false, x: 4, w: 136 },
+    { label: "Krisp Studio", active: true, x: 144, w: 140 },
+    { label: "Esports Max", active: false, x: 288, w: 140 },
+    { label: "Custom", active: false, x: 432, w: 130, muted: true },
+  ];
+  presets.forEach((p, idx) => {
+    if (p.active) {
+      rect({ name: `V1-PreAct-${idx}`, x: p.x, y: 4, width: p.w, height: 28, parent: preBar, props: { fill: C2.accent, cornerRadius: 6 } });
+    }
+    text({
+      name: `V1-PreT-${idx}`,
+      characters: p.label,
+      x: p.x + Math.round((p.w - p.label.length * 6.5) / 2),
+      y: 11,
+      parent: preBar,
+      props: { fontFamily: "Inter", fontSize: 11, fill: p.active ? C2.bg : p.muted ? C2.textMuted : C2.textSecondary },
+    });
+  });
+
+  // Discord-Style Live Voice & Input Sensitivity Meter
+  const meterBox = createFrame({
+    name: "V1-MeterBox",
+    x: 16,
+    y: 148,
+    width: 566,
+    height: 82,
+    parent: aiPanel,
+    props: { fill: C2.bg, cornerRadius: 8, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "V1-MeterTitle", characters: "LIVE VOICE & INPUT SENSITIVITY", x: 12, y: 10, parent: meterBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.1 } });
+  rect({ name: "V1-VoiceBadge", x: 210, y: 7, width: 112, height: 18, parent: meterBox, props: { fill: C2.okBg, cornerRadius: 4, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "V1-VoiceBadgeT", characters: "VOICE DETECTED", x: 220, y: 10, parent: meterBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.ok } });
+  rect({ name: "V1-GateBadge", x: 328, y: 7, width: 88, height: 18, parent: meterBox, props: { fill: C2.surface, cornerRadius: 4, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "V1-GateBadgeT", characters: "NOISE GATED", x: 336, y: 10, parent: meterBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted } });
+  text({ name: "V1-VadReadout", characters: "Neural VAD 94% · -21 dB", x: 432, y: 10, parent: meterBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+
+  // Meter Bar (-70 dB to 0 dB) with brass/green fill & threshold tick
+  rect({ name: "V1-MeterBg", x: 12, y: 36, width: 542, height: 14, parent: meterBox, props: { fill: C2.elevated, cornerRadius: 7, stroke: C2.divider, strokeWeight: 1 } });
+  // Brass gated floor segment up to threshold (-45 dB => ~36%)
+  rect({ name: "V1-MeterFloor", x: 12, y: 36, width: 194, height: 14, parent: meterBox, props: { fill: "#6B5744", cornerRadius: 7 } });
+  // Active green voice fill (-21 dB => 70% = 380px)
+  rect({ name: "V1-MeterFill", x: 194, y: 36, width: 192, height: 14, parent: meterBox, props: { fill: C2.ok, cornerRadius: 4 } });
+  // Crisp threshold marker tick at -45 dB (~36% = x: 206)
+  rect({ name: "V1-MeterThreshTick", x: 205, y: 31, width: 3, height: 24, parent: meterBox, props: { fill: C2.accent, cornerRadius: 1 } });
+  text({ name: "V1-DbMin", characters: "-70 dB", x: 12, y: 58, parent: meterBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  text({ name: "V1-DbThresh", characters: "Threshold -45 dB", x: 168, y: 58, parent: meterBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  text({ name: "V1-DbMax", characters: "0 dB", x: 528, y: 58, parent: meterBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+
+  // Suppression Strength Slider (90%)
+  text({ name: "V1-StrLbl", characters: "Suppression Strength", x: 16, y: 244, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-StrVal", characters: "90%", x: 554, y: 244, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  sliderBar(aiPanel, "V1-StrSlider", 16, 263, 566, 90);
+
+  // Auto Input Sensitivity (Neural VAD) toggle + AI Voice Sensitivity (55%)
+  rect({ name: "V1-Div1", x: 16, y: 290, width: 566, height: 1, parent: aiPanel, props: { fill: C2.divider } });
+  text({ name: "V1-AutoLbl", characters: "Auto Input Sensitivity (Neural VAD)", x: 16, y: 300, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-AutoHint", characters: "Uses speech probability instead of fixed volume; switch off for manual -45 dB threshold.", x: 16, y: 316, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  togglePill(aiPanel, "V1-AutoSw", 514, 300, true);
+
+  text({ name: "V1-SensLbl", characters: "AI Voice Sensitivity (0% Lenient – 100% Strict)", x: 16, y: 342, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-SensVal", characters: "55% · Manual fallback -45 dB", x: 422, y: 342, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  sliderBar(aiPanel, "V1-SensSlider", 16, 361, 566, 55);
+
+  // Bottom Row: Voice Hold Time (120 ms) + 80 Hz Low-Cut Rumble Filter
+  rect({ name: "V1-Div2", x: 16, y: 388, width: 566, height: 1, parent: aiPanel, props: { fill: C2.divider } });
+  text({ name: "V1-HoldLbl", characters: "Voice Hold Time", x: 16, y: 398, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-HoldVal", characters: "120 ms", x: 244, y: 398, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  sliderBar(aiPanel, "V1-HoldSlider", 16, 417, 272, 28);
+
+  text({ name: "V1-HpLbl", characters: "80 Hz Low-Cut Rumble Filter", x: 312, y: 398, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-HpHint", characters: "Cuts desk thumps & fan hum", x: 312, y: 416, parent: aiPanel, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  togglePill(aiPanel, "V1-HpSw", 514, 402, true);
+
+  // Right Bezel Card: Preset Reference & Manual Threshold Comparison
+  const refCard = bezelCard(main, "V1-RefCard", 690, 86, 362, 608);
+  text({ name: "V1-RefH", characters: "Voice Profiles & Spec", x: 20, y: 14, parent: refCard, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "V1-RefSub", characters: "All 8 microphone DSP controls apply live with zero engine restart.", x: 20, y: 46, width: 310, parent: refCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  const presetSpecs = [
+    { name: "Natural", meta: "Strength 65% · Sens 35% · Hold 160 ms", desc: "Light room cleanup, preserves full vocal timbre.", active: false },
+    { name: "Krisp Studio (Default)", meta: "Strength 90% · Sens 55% · Hold 120 ms", desc: "Balanced neural suppression for desk mics & headsets.", active: true },
+    { name: "Esports Max", meta: "Strength 100% · Sens 78% · Hold 90 ms", desc: "Strict rejection for loud mechanical keyboards & clicks.", active: false },
+  ];
+  presetSpecs.forEach((ps, idx) => {
+    const py = 84 + idx * 92;
+    rect({
+      name: `V1-PS-${idx}`,
+      x: 20,
+      y: py,
+      width: 310,
+      height: 80,
+      parent: refCard,
+      props: {
+        fill: ps.active ? C2.accentBg : C2.sidebar,
+        cornerRadius: 10,
+        stroke: ps.active ? C2.accent : C2.divider,
+        strokeWeight: 1,
+      },
+    });
+    text({ name: `V1-PSN-${idx}`, characters: ps.name, x: 34, y: py + 12, parent: refCard, props: { fontFamily: "Inter", fontSize: 12, fill: ps.active ? C2.accent : C2.text } });
+    text({ name: `V1-PSM-${idx}`, characters: ps.meta, x: 34, y: py + 32, parent: refCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+    text({ name: `V1-PSD-${idx}`, characters: ps.desc, x: 34, y: py + 50, width: 282, parent: refCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  });
+
+  // Manual Threshold Mode Preview Card
+  const manBox = createFrame({
+    name: "V1-ManualBox",
+    x: 20,
+    y: 374,
+    width: 310,
+    height: 196,
+    parent: refCard,
+    props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "V1-ManK", characters: "MANUAL THRESHOLD MODE (AUTO OFF)", x: 14, y: 12, parent: manBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.accent, letterSpacing: 1 } });
+  text({ name: "V1-ManDesc", characters: "When Auto Sensitivity is OFF, a brass threshold marker snaps directly to your -70 dB .. -10 dB slider.", x: 14, y: 32, width: 282, parent: manBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  rect({ name: "V1-ManMeterBg", x: 14, y: 74, width: 282, height: 12, parent: manBox, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "V1-ManMeterFill", x: 14, y: 74, width: 82, height: 12, parent: manBox, props: { fill: "#6B5744", cornerRadius: 6 } });
+  rect({ name: "V1-ManTick", x: 114, y: 69, width: 3, height: 22, parent: manBox, props: { fill: C2.accent, cornerRadius: 1 } });
+  rect({ name: "V1-ManGated", x: 14, y: 98, width: 92, height: 18, parent: manBox, props: { fill: C2.warnBg, cornerRadius: 4, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "V1-ManGatedT", characters: "NOISE GATED", x: 24, y: 101, parent: manBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.warn } });
+  text({ name: "V1-ManDb", characters: "-52 dB < -45 dB", x: 204, y: 101, parent: manBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  text({ name: "V1-ManSliderL", characters: "Manual Input Threshold", x: 14, y: 130, parent: manBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "V1-ManSliderV", characters: "-45 dB", x: 256, y: 130, parent: manBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  sliderBar(manBox, "V1-ManSlider", 14, 152, 282, 42);
+}
+
+// =========================================================================
+// FRAME 2: 02-Studio-Mic-Denoise-Pill (1280x820)
+// =========================================================================
+{
+  const { main } = buildV23Shell("02-Studio-Mic-Denoise-Pill", 1360, "Studio", {
+    tagLabel: "STUDIO + TELEMETRY v2.3",
+  });
+
+  // Hero Deck
+  const hero = bezelCard(main, "V2-Hero", 24, 18, 1028, 294);
+  text({ name: "V2-Meta", characters: "NVIDIA NVENC H.264 · LIVE: 1920x1080 · 60 FPS · 12 MBPS", x: 24, y: 18, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent, letterSpacing: 1.4 } });
+  rect({ name: "V2-CfgPill", x: 468, y: 12, width: 136, height: 22, parent: hero, props: { fill: C2.accentBg, cornerRadius: 5, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "V2-CfgPillT", characters: "Profile: Default", x: 484, y: 17, parent: hero, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  rect({ name: "V2-GmPill", x: 614, y: 12, width: 106, height: 22, parent: hero, props: { fill: C2.okBg, cornerRadius: 5, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "V2-GmPillT", characters: "Game Mode On", x: 626, y: 17, parent: hero, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+
+  text({ name: "V2-Title", characters: "Replay Buffer On", x: 24, y: 46, parent: hero, props: { fontFamily: "Playfair Display", fontSize: 40, fill: C2.text } });
+  text({ name: "V2-Sub", characters: "Last 0:58 ready in memory (88.2 MB Buffer RAM at 60.0 fps). Press Alt+C to save an Instant Replay.", x: 24, y: 98, parent: hero, props: { fontFamily: "Inter", fontSize: 13, fill: C2.textSecondary } });
+
+  // Compact Replay + Record cards inside hero
+  rect({ name: "V2-C1", x: 24, y: 134, width: 478, height: 128, parent: hero, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "V2-C1T", characters: "Replay Buffer", x: 40, y: 148, parent: hero, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "V2-C1On", x: 132, y: 145, width: 34, height: 18, parent: hero, props: { fill: C2.okBg, cornerRadius: 4, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "V2-C1OnT", characters: "ON", x: 141, y: 148, parent: hero, props: { fontFamily: "Inter", fontSize: 9, fill: C2.ok } });
+  text({ name: "V2-C1V", characters: "0:58 / 1:00 (97%)", x: 374, y: 148, parent: hero, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "V2-Pbg", x: 40, y: 174, width: 446, height: 8, parent: hero, props: { fill: C2.elevated, cornerRadius: 4 } });
+  rect({ name: "V2-Pf", x: 40, y: 174, width: 428, height: 8, parent: hero, props: { fill: C2.accent, cornerRadius: 4 } });
+  rect({ name: "V2-Btn1", x: 40, y: 214, width: 142, height: 32, parent: hero, props: { fill: C2.accent, cornerRadius: 16 } });
+  text({ name: "V2-Btn1T", characters: "Save Replay  Alt+C", x: 54, y: 223, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  rect({ name: "V2-BtnOff", x: 404, y: 214, width: 82, height: 32, parent: hero, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "V2-BtnOffT", characters: "Turn Off", x: 422, y: 223, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  rect({ name: "V2-C2", x: 514, y: 134, width: 478, height: 128, parent: hero, props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "V2-C2T", characters: "Continuous Recording", x: 530, y: 148, parent: hero, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "V2-C2M", characters: "Saves straight to MP4 on disk without using Buffer RAM", x: 530, y: 174, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  rect({ name: "V2-Rec", x: 806, y: 214, width: 170, height: 32, parent: hero, props: { fill: "#1A1212", cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: "V2-RecT", characters: "Start Recording  Alt+R", x: 824, y: 223, parent: hero, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+
+  // Studio Audio Levels Card with quick clickable AI Denoise · On chip
+  const mix = bezelCard(main, "V2-AudioMix", 24, 326, 1028, 102, { outerStroke: C2.accent });
+  // Left: Game Audio
+  rect({ name: "V2-SpkIcon", x: 18, y: 26, width: 38, height: 38, parent: mix, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "V2-SpkT", characters: "SPK", x: 26, y: 39, parent: mix, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  text({ name: "V2-G1", characters: "Game Audio", x: 68, y: 22, parent: mix, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "V2-G1V", characters: "On · 100%", x: 420, y: 22, parent: mix, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  sliderBar(mix, "V2-G1S", 68, 46, 412, 100);
+
+  // Right: Microphone + Clickable AI Denoise · On pill
+  rect({ name: "V2-MicIcon", x: 516, y: 26, width: 38, height: 38, parent: mix, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "V2-MicT", characters: "MIC", x: 525, y: 39, parent: mix, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  text({ name: "V2-M1", characters: "Microphone", x: 566, y: 22, parent: mix, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  // Highlighted AI Denoise · On pill
+  rect({ name: "V2-DenoisePill", x: 648, y: 18, width: 122, height: 22, parent: mix, props: { fill: C2.accentBg, cornerRadius: 11, stroke: C2.accent, strokeWeight: 1 } });
+  circle({ name: "V2-DenoiseDot", x: 658, y: 26, size: 6, parent: mix, props: { fill: C2.accent } });
+  text({ name: "V2-DenoiseTxt", characters: "AI Denoise · On", x: 670, y: 23, parent: mix, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  text({ name: "V2-M1V", characters: "On · 100%", x: 928, y: 22, parent: mix, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  sliderBar(mix, "V2-M1S", 566, 46, 424, 100);
+
+  // Telemetry Stage 03 Preview Section
+  text({ name: "V2-TelHead", characters: "Telemetry Stage 03 Preview — Audio & Voice DSP Status", x: 24, y: 446, parent: main, props: { fontFamily: "Playfair Display", fontSize: 24, fill: C2.text } });
+
+  const stage3 = bezelCard(main, "V2-Stage3", 24, 482, 504, 210);
+  text({ name: "V2-S3K", characters: "STAGE 03 / AUDIO & SYNC", x: 18, y: 14, parent: stage3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent, letterSpacing: 1.5 } });
+  rect({ name: "V2-S3Chip", x: 296, y: 10, width: 176, height: 22, parent: stage3, props: { fill: C2.okBg, cornerRadius: 5, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "V2-S3ChipT", characters: "AI Denoise Active · VAD 94%", x: 306, y: 15, parent: stage3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+  text({ name: "V2-S3T", characters: "QPC Clock Alignment   +0.8 ms", x: 18, y: 42, parent: stage3, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+
+  const s3Rows = [
+    ["System Loopback", "Enabled", C2.ok],
+    ["Microphone Mix", "Enabled", C2.ok],
+    ["Voice AI Denoise", "Active · VAD 94% (Gate Open)", C2.ok],
+    ["Game Mode", "ON (1080p 60fps cap)", C2.textSecondary],
+  ];
+  s3Rows.forEach(([k, v, col], idx) => {
+    const ry = 84 + idx * 26;
+    text({ name: `V2-S3RK-${idx}`, characters: k, x: 18, y: ry, parent: stage3, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+    text({ name: `V2-S3RV-${idx}`, characters: v, x: 246, y: ry, parent: stage3, props: { fontFamily: "Inter", fontSize: 11, fill: col } });
+  });
+
+  // Pill States Reference Card (right side of bottom row)
+  const statesCard = bezelCard(main, "V2-States", 548, 482, 504, 210);
+  text({ name: "V2-StH", characters: "Studio Quick Chip States", x: 18, y: 14, parent: statesCard, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "V2-StSub", characters: "One-click live toggle right on the Microphone row — no engine restart.", x: 18, y: 46, parent: statesCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  rect({ name: "V2-StOn", x: 18, y: 82, width: 132, height: 28, parent: statesCard, props: { fill: C2.accentBg, cornerRadius: 14, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "V2-StOnT", characters: "AI Denoise: On", x: 38, y: 90, parent: statesCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  text({ name: "V2-StOnN", characters: "Warm brass #E6C29F accent · Tooltip names active preset", x: 164, y: 90, parent: statesCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  rect({ name: "V2-StOff", x: 18, y: 126, width: 132, height: 28, parent: statesCard, props: { fill: C2.sidebar, cornerRadius: 14, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "V2-StOffT", characters: "AI Denoise: Off", x: 36, y: 134, parent: statesCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  text({ name: "V2-StOffN", characters: "Muted obsidian chip · Click to re-enable live RNNoise", x: 164, y: 134, parent: statesCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+}
+
 const outPath = path.join(__dirname, "kage_commands.json");
 fs.writeFileSync(outPath, JSON.stringify(cmds, null, 2));
 console.log(`Wrote ${cmds.length} FigCraft commands (lastId=${nextId - 1}) to ${outPath}`);

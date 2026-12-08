@@ -3,7 +3,7 @@ import type { ActiveConfigSource, PendingRestartInfo } from "../lib/configState"
 import { formatBytes, formatDuration } from "../lib/format";
 import { isMacPlatform } from "../lib/platform";
 import { VENDOR_LABEL, type EngineStats } from "../lib/types";
-import { IconRefresh, IconShield } from "../components/Icons";
+import { IconRefresh, IconShield, IconVoiceWave } from "../components/Icons";
 import { RestartEngineBanner } from "../components/StatusBanners";
 
 interface TelemetryViewProps {
@@ -64,6 +64,8 @@ export function TelemetryView({
     : Math.abs(driftMs) > 35
       ? "warn"
       : "ok";
+  const micDenoiseActive = !idle && Boolean(stats.mic_denoise_active);
+  const micVadPct = Math.round(Math.max(0, Math.min(1, stats.mic_vad_prob ?? 0)) * 100);
 
   return (
     <div className="flex flex-col gap-5 p-6">
@@ -276,13 +278,21 @@ export function TelemetryView({
         <section aria-label="Stage 3 Audio Sync and Runtime" className="bezel-outer">
           <div className="bezel-inner flex h-full flex-col justify-between gap-4 p-5">
             <div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#E6C29F]">
                   Stage 03 / Audio & Sync
                 </span>
-                <span className="font-mono text-[10px] text-[#B5AA9F]">
-                  48 kHz AAC
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {micDenoiseActive && (
+                    <span className="inline-flex items-center gap-1 rounded border border-[#4ADE80]/35 bg-[#101A14] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#4ADE80]">
+                      <IconVoiceWave className="h-3 w-3" />
+                      <span>AI Denoise Active · VAD</span>
+                    </span>
+                  )}
+                  <span className="font-mono text-[10px] text-[#B5AA9F]">
+                    48 kHz AAC
+                  </span>
+                </div>
               </div>
               <h2 className="font-display mt-2 text-2xl text-[#F3ECE4]">
                 {mac ? "Host Clock Alignment" : "QPC Clock Alignment"}
@@ -331,6 +341,13 @@ export function TelemetryView({
                 value={stats.audio_mic ? "Enabled" : "Off"}
                 tone={stats.audio_mic ? "ok" : "default"}
               />
+              {micDenoiseActive && (
+                <StageStatRow
+                  label="Voice AI Denoise"
+                  value={`Active · VAD ${micVadPct}% (${stats.mic_gate_open ? "Open" : "Gated"})`}
+                  tone={stats.mic_gate_open ? "ok" : "default"}
+                />
+              )}
               <StageStatRow
                 label="Ring Packets"
                 value={stats.ring_enabled ? `${stats.ring_frames} pkts` : "0 (Direct Only)"}

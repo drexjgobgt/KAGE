@@ -123,6 +123,7 @@ impl AudioCapture {
         game_gain: Arc<AtomicU32>,
         mic_gain: Arc<AtomicU32>,
         mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        mic_denoise: Arc<crate::media::denoise::MicDenoiseShared>,
         isolation: Arc<parking_lot::RwLock<AudioIsolationConfig>>,
         ring: Arc<Mutex<RollingRingBuffer>>,
         ring_enabled: Arc<AtomicBool>,
@@ -142,6 +143,7 @@ impl AudioCapture {
             let gg_c = Arc::clone(&game_gain);
             let mg_c = Arc::clone(&mic_gain);
             let md_c = Arc::clone(&mic_device);
+            let denoise_c = Arc::clone(&mic_denoise);
             let iso_c = Arc::clone(&isolation);
             let ring_c = Arc::clone(&ring);
             let re_c = Arc::clone(&ring_enabled);
@@ -161,6 +163,7 @@ impl AudioCapture {
                         gg_c,
                         mg_c,
                         md_c,
+                        denoise_c,
                         iso_c,
                         stop_c,
                         ring_c,
@@ -176,6 +179,8 @@ impl AudioCapture {
                 })
                 .map_err(|e| RecorderError::Other(format!("audio thread: {e}")))?;
             handles.push(h);
+        } else {
+            mic_denoise.reset_meter();
         }
 
         Ok(Self { stop, handles })
@@ -1384,6 +1389,7 @@ mod imp {
         game_gain: Arc<AtomicU32>,
         mic_gain: Arc<AtomicU32>,
         mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        mic_denoise: Arc<crate::media::denoise::MicDenoiseShared>,
         isolation: Arc<parking_lot::RwLock<AudioIsolationConfig>>,
         stop: Arc<AtomicBool>,
         ring: Arc<Mutex<RollingRingBuffer>>,
@@ -1429,10 +1435,16 @@ mod imp {
 
             let mut sys_pending: Vec<f32> = Vec::with_capacity(FRAME_SAMPLES * 8);
             let mut mic_pending: Vec<f32> = Vec::with_capacity(FRAME_SAMPLES * 8);
+            let mut mic_capture_scratch: Vec<f32> = Vec::with_capacity(FRAME_SAMPLES * 4);
+            let mut mic_processor = crate::media::denoise::MicDenoiseProcessor::new();
             let mut mixed_pending: Vec<f32> = Vec::with_capacity(FRAME_SAMPLES * 8);
             let mut pcm = Vec::<i16>::with_capacity(FRAME_SAMPLES);
             let mut qpc_first: Option<i64> = None;
             let mut drift_tick: u32 = 0;
+
+            if !mic {
+                mic_denoise.reset_meter();
+            }
 
             let mut next_pts = clock.now_hns();
             let mut mic_next_pts = next_pts;
@@ -1444,6 +1456,7 @@ mod imp {
                     if let Some(ep) = microphone.take() {
                         let _ = ep.client.Stop();
                     }
+                    mic_processor.reset(&mic_denoise);
                     last_attempt = std::time::Instant::now() - std::time::Duration::from_secs(2);
                 }
 
@@ -1580,6 +1593,9 @@ mod imp {
                     || iso_active
                     || microphone.is_some();
                 if !has_any_source {
+                    if microphone.is_none() {
+                        mic_processor.reset(&mic_denoise);
+                    }
                     next_pts = clock.now_hns();
                     mic_next_pts = next_pts;
                     std::thread::sleep(std::time::Duration::from_millis(poll_ms));
@@ -1633,13 +1649,6 @@ mod imp {
                     }
                 }
 
-                let mic_start_idx = mic_pending.len();
-                if let Some(ep) = microphone.as_mut() {
-                    if !drain_endpoint(ep, &mut mic_pending, &mut qpc_first) {
-                        microphone = None;
-                    }
-                }
-
                 let gg = game_gain.load(Ordering::Acquire) as f32 * 0.001;
                 let mg = mic_gain.load(Ordering::Acquire) as f32 * 0.001;
                 if gg != 1.0 && sys_pending.len() > sys_start_idx {
@@ -1647,10 +1656,31 @@ mod imp {
                         *s = (*s * gg).clamp(-1.0, 1.0);
                     }
                 }
-                if mg != 1.0 && mic_pending.len() > mic_start_idx {
-                    for s in mic_pending.iter_mut().skip(mic_start_idx) {
-                        *s = (*s * mg).clamp(-1.0, 1.0);
+
+                if let Some(ep) = microphone.as_mut() {
+                    mic_capture_scratch.clear();
+                    if !drain_endpoint(ep, &mut mic_capture_scratch, &mut qpc_first) {
+                        microphone = None;
+                        mic_processor.reset(&mic_denoise);
+                    } else if !mic_capture_scratch.is_empty() {
+                        if mg == 0.0 {
+                            mic_processor.reset(&mic_denoise);
+                            mic_pending.resize(mic_pending.len() + mic_capture_scratch.len(), 0.0);
+                        } else {
+                            if mg != 1.0 {
+                                for s in &mut mic_capture_scratch {
+                                    *s = (*s * mg).clamp(-1.0, 1.0);
+                                }
+                            }
+                            mic_processor.process_stereo(
+                                &mic_capture_scratch,
+                                &mic_denoise,
+                                &mut mic_pending,
+                            );
+                        }
                     }
+                } else {
+                    mic_processor.reset(&mic_denoise);
                 }
 
                 if split_tracks {
@@ -1864,6 +1894,7 @@ mod imp {
             if let Some(ep) = microphone.as_ref() {
                 let _ = ep.client.Stop();
             }
+            mic_processor.reset(&mic_denoise);
             drop(encoder);
             drop(mic_encoder);
         }
@@ -1981,6 +2012,7 @@ mod imp {
         game_gain: Arc<AtomicU32>,
         mic_gain: Arc<AtomicU32>,
         mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        mic_denoise: Arc<crate::media::denoise::MicDenoiseShared>,
         isolation: Arc<parking_lot::RwLock<AudioIsolationConfig>>,
         stop: Arc<AtomicBool>,
         ring: Arc<Mutex<RollingRingBuffer>>,
@@ -2072,6 +2104,7 @@ mod imp {
         }
 
         drop(handle);
+        mic_denoise.reset_meter();
     }
 }
 
@@ -2135,8 +2168,9 @@ mod imp {
         mic: bool,
         separate_tracks: bool,
         _game_gain: Arc<AtomicU32>,
-        _mic_gain: Arc<AtomicU32>,
+        mic_gain: Arc<AtomicU32>,
         _mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        mic_denoise: Arc<crate::media::denoise::MicDenoiseShared>,
         _isolation: Arc<parking_lot::RwLock<AudioIsolationConfig>>,
         stop: Arc<AtomicBool>,
         ring: Arc<Mutex<RollingRingBuffer>>,
@@ -2151,10 +2185,67 @@ mod imp {
     ) {
         let frame_hns = 1024 * HNS_PER_SECOND / SAMPLE_RATE as i64;
         let mut pts = 0i64;
+        let mut sim_tick: u64 = 0;
         let split_tracks = separate_tracks && system && mic;
         drift_tenths_ms.store(12, Ordering::Relaxed); // 1.2 ms nominal simulated drift
+        if !mic {
+            mic_denoise.reset_meter();
+        }
         while !stop.load(Ordering::Acquire) {
-            if !privacy_gate.load(Ordering::Acquire) {
+            let privacy_blocked = privacy_gate.load(Ordering::Acquire);
+            if mic {
+                let mg = mic_gain.load(Ordering::Acquire);
+                if mg == 0 || privacy_blocked {
+                    mic_denoise.reset_meter();
+                } else {
+                    let cfg = mic_denoise.load_config();
+                    // Deterministic 4-second synthetic voice cycle (~190 ticks @ 21 ms):
+                    // 120 ticks speaking, 70 ticks quiet room floor.
+                    let phase = sim_tick % 190;
+                    let speaking = phase < 120;
+                    let ripple = ((sim_tick as f32 * 0.25).sin()) * 3.0;
+                    let input_db = if speaking {
+                        -22.0 + ripple
+                    } else {
+                        -56.0 + ripple * 0.5
+                    };
+                    let vad_prob = if speaking {
+                        (0.84 + 0.08 * (sim_tick as f32 * 0.2).cos()).clamp(0.0, 1.0)
+                    } else {
+                        0.06
+                    };
+                    let denoise_active = cfg.any_processing_active();
+                    let gate_open = if !cfg.voice_gate {
+                        true
+                    } else if cfg.gate_auto {
+                        let sens = cfg.gate_sensitivity as f32 * 0.01;
+                        let vad_open = 0.16 + sens * 0.64;
+                        let min_db = -62.0 + sens * 14.0;
+                        vad_prob >= vad_open && input_db >= min_db
+                    } else {
+                        input_db >= cfg.gate_threshold_db as f32
+                    };
+                    let output_db = if !gate_open {
+                        crate::media::denoise::METER_FLOOR_DB
+                    } else if cfg.enabled && !speaking {
+                        (input_db - (cfg.suppression_strength as f32 * 0.18))
+                            .max(crate::media::denoise::METER_FLOOR_DB)
+                    } else {
+                        input_db
+                    };
+                    mic_denoise.update_meter(
+                        true,
+                        denoise_active,
+                        input_db,
+                        output_db,
+                        if cfg.needs_rnn() { vad_prob } else { 0.0 },
+                        gate_open,
+                    );
+                }
+            }
+            sim_tick = sim_tick.wrapping_add(1);
+
+            if !privacy_blocked {
                 let use_ring = ring_enabled.load(Ordering::Acquire);
                 let direct_sender = direct_tx.lock().clone();
                 if use_ring || direct_sender.is_some() {
@@ -2190,6 +2281,7 @@ mod imp {
             pts += frame_hns;
             std::thread::sleep(std::time::Duration::from_millis(21));
         }
+        mic_denoise.reset_meter();
     }
 }
 

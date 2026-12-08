@@ -46,6 +46,9 @@ base64 = "0.22.1"
 # Thumbnail encoding only (JPEG for disk cache, PNG for lossless frame snapshots).
 image = { version = "0.25.5", default-features = false, features = ["png", "jpeg"] }
 
+# Pure-Rust RNNoise neural microphone denoiser (no CLI/WAV/resampler default features).
+nnnoiseless = { version = "0.5.2", default-features = false }
+
 # ------------------------------------------------- Windows Graphics / Media
 # Everything below is compiled only on Windows targets. The feature list is
 # deliberately narrow so link time and binary size stay minimal.
@@ -97,6 +100,55 @@ headless-sim = []
 
 [profile.dev]
 incremental = true
+
+# Keep neural audio denoising and its FFT backend fast during `tauri dev` and `cargo test`.
+[profile.dev.package.nnnoiseless]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3
+
+[profile.dev.package.realfft]
+opt-level = 3
+
+[profile.dev.package.easyfft]
+opt-level = 3
+
+[profile.dev.package.num-complex]
+opt-level = 3
+
+[profile.dev.package.transpose]
+opt-level = 3
+
+[profile.dev.package.strength_reduce]
+opt-level = 3
+
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 0
+
+[profile.test.package.nnnoiseless]
+opt-level = 3
+
+[profile.test.package.rustfft]
+opt-level = 3
+
+[profile.test.package.realfft]
+opt-level = 3
+
+[profile.test.package.easyfft]
+opt-level = 3
+
+[profile.test.package.num-complex]
+opt-level = 3
+
+[profile.test.package.transpose]
+opt-level = 3
+
+[profile.test.package.strength_reduce]
+opt-level = 3
 
 [profile.release]
 # Speed-optimised: the DXGI capture loop, colour converter and ring buffer

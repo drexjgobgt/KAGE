@@ -5,11 +5,13 @@
  */
 
 import type {
+  AppSettings,
   CaptureProfile,
   ClipMetadata,
   EngineStats,
   EngineStateName,
   ForegroundGame,
+  MicMeterSnapshot,
   ProfileMapEntry,
 } from "./types";
 
@@ -78,6 +80,14 @@ export class SimEngine {
   performanceMode = true;
   audioSystem = true;
   audioMic = false;
+  micNoiseSuppression = true;
+  micSuppressionStrength = 90;
+  micVoiceGate = true;
+  micGateAuto = true;
+  micGateSensitivity = 55;
+  micGateThresholdDb = -45;
+  micGateHoldMs = 120;
+  micHighpassFilter = true;
   organizeByGame = true;
 
   private liveTargetFps = FPS;
@@ -455,9 +465,97 @@ export class SimEngine {
     this.bufferSeconds = seconds;
   }
 
+  getMicMeter(
+    cfg?: Pick<
+      AppSettings,
+      | "captureMicrophone"
+      | "micNoiseSuppression"
+      | "micSuppressionStrength"
+      | "micVoiceGate"
+      | "micGateAuto"
+      | "micGateSensitivity"
+      | "micGateThresholdDb"
+      | "micGateHoldMs"
+      | "micHighpassFilter"
+    >,
+  ): MicMeterSnapshot {
+    const captureMic = cfg?.captureMicrophone ?? this.liveAudioMic;
+    const noiseSuppression = cfg?.micNoiseSuppression ?? this.micNoiseSuppression;
+    const suppressionStrength = cfg?.micSuppressionStrength ?? this.micSuppressionStrength;
+    const voiceGate = cfg?.micVoiceGate ?? this.micVoiceGate;
+    const gateAuto = cfg?.micGateAuto ?? this.micGateAuto;
+    const gateSensitivity = cfg?.micGateSensitivity ?? this.micGateSensitivity;
+    const gateThresholdDb = cfg?.micGateThresholdDb ?? this.micGateThresholdDb;
+    const highpassFilter = cfg?.micHighpassFilter ?? this.micHighpassFilter;
+
+    const active = this.running && captureMic && this.liveAudioMic;
+    const denoiseActive =
+      active && (noiseSuppression || voiceGate || highpassFilter);
+
+    if (!active) {
+      return {
+        active: false,
+        denoiseActive: false,
+        inputDb: -75,
+        outputDb: -75,
+        vadProb: 0,
+        gateOpen: false,
+      };
+    }
+
+    // Realistic cyclic Discord-style cadence: speech phrases interleaved with
+    // quiet room noise + occasional mechanical keyboard spikes.
+    const t = performance.now() / 1000;
+    const phraseCycle = t % 4.6;
+    const speaking = phraseCycle < 2.35;
+    const keyboardClick = !speaking && Math.sin(t * 23) > 0.88;
+
+    let rawDb: number;
+    let vadProb: number;
+    if (speaking) {
+      const syllable = 0.5 + 0.5 * Math.sin(t * 9.5) * Math.cos(t * 3.1);
+      rawDb = -29 + syllable * 17; // -29 .. -12 dB speech envelope
+      vadProb = Math.min(0.99, Math.max(0.55, 0.72 + syllable * 0.26));
+    } else if (keyboardClick) {
+      rawDb = -39 + Math.sin(t * 41) * 4; // transient clack around -39..-35 dB
+      vadProb = 0.14;
+    } else {
+      rawDb = -57 + Math.sin(t * 3.7) * 3; // ambient room / fan floor
+      vadProb = 0.04;
+    }
+
+    const inputDb = Math.max(-75, Math.min(0, Number(rawDb.toFixed(1))));
+    const vadThreshold = 0.12 + (Math.max(0, Math.min(100, gateSensitivity)) / 100) * 0.76;
+
+    let gateOpen = true;
+    if (voiceGate) {
+      gateOpen = gateAuto ? vadProb >= vadThreshold : inputDb >= gateThresholdDb;
+    }
+
+    const strengthFactor = noiseSuppression
+      ? Math.max(0, Math.min(100, suppressionStrength)) / 100
+      : 0;
+    let outputDb = inputDb;
+    if (!gateOpen) {
+      outputDb = -75;
+    } else if (!speaking && noiseSuppression) {
+      outputDb = Math.max(-75, inputDb - strengthFactor * 22);
+    }
+
+    return {
+      active: true,
+      denoiseActive,
+      inputDb,
+      outputDb: Number(outputDb.toFixed(1)),
+      vadProb: noiseSuppression || (voiceGate && gateAuto) ? Number(vadProb.toFixed(2)) : 0,
+      gateOpen,
+    };
+  }
+
   stats(): EngineStats {
     const buffered = this.bufferedSeconds();
     const jitter = (Math.sin(performance.now() / 900) + 1) * 0.35;
+    const micMeter = this.getMicMeter();
     return {
       state: this.state,
       encoder: {
@@ -489,6 +587,10 @@ export class SimEngine {
       audio_mic: this.liveAudioMic,
       audio_drift_ms: this.running ? Math.sin(performance.now() / 4200) * 1.4 : 0,
       audio_error: null,
+      mic_denoise_active: micMeter.denoiseActive,
+      mic_input_db: micMeter.inputDb,
+      mic_vad_prob: micMeter.vadProb,
+      mic_gate_open: micMeter.gateOpen,
       privacy_active: this.privacyGated,
       ring_enabled: this.ringEnabled,
       uptime_seconds: this.running ? (performance.now() - this.startedAt) / 1000 : 0,

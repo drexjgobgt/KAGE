@@ -6,10 +6,12 @@ import {
   formatCodecLabel,
   getEffectiveCaptureTargets,
   getIgpuRecommendation,
+  getMicDenoisePresetPatch,
   getPendingRestartInfo,
   getSaveReplayDisabledReason,
   normalizeCodec,
   resolveActiveConfigSource,
+  resolveMicDenoisePreset,
 } from "./configState";
 import type { AppSettings, EngineStats, MonitorInfo } from "./types";
 
@@ -44,6 +46,10 @@ function makeStats(overrides: Partial<EngineStats> = {}): EngineStats {
     audio_mic: false,
     audio_drift_ms: 0.5,
     audio_error: null,
+    mic_denoise_active: false,
+    mic_input_db: -75,
+    mic_vad_prob: 0,
+    mic_gate_open: false,
     privacy_active: false,
     ring_enabled: true,
     uptime_seconds: 60,
@@ -245,5 +251,65 @@ describe("configState", () => {
     expect(conflict.hotkeySave).toBe("Start / Stop Recording");
     expect(conflict.hotkeyRecord).toBe("Save Instant Replay");
     expect(conflict.hotkeyToggle).toBeNull();
+  });
+
+  it("resolves Krisp Studio preset for DEFAULT_SETTINGS and round-trips all named voice presets", () => {
+    expect(resolveMicDenoisePreset(DEFAULT_SETTINGS)).toBe("krisp");
+
+    for (const presetId of ["natural", "krisp", "esports"] as const) {
+      const patch = getMicDenoisePresetPatch(presetId);
+      const merged = makeSettings(patch);
+      expect(resolveMicDenoisePreset(merged)).toBe(presetId);
+    }
+
+    expect(getMicDenoisePresetPatch("natural")).toEqual({
+      micNoiseSuppression: true,
+      micSuppressionStrength: 65,
+      micVoiceGate: true,
+      micGateAuto: true,
+      micGateSensitivity: 35,
+      micGateThresholdDb: -50,
+      micGateHoldMs: 160,
+      micHighpassFilter: true,
+    });
+    expect(getMicDenoisePresetPatch("esports")).toEqual({
+      micNoiseSuppression: true,
+      micSuppressionStrength: 100,
+      micVoiceGate: true,
+      micGateAuto: true,
+      micGateSensitivity: 78,
+      micGateThresholdDb: -38,
+      micGateHoldMs: 90,
+      micHighpassFilter: true,
+    });
+  });
+
+  it("resolves Custom preset when any of the 8 mic denoise fields differs", () => {
+    expect(resolveMicDenoisePreset(makeSettings({ micNoiseSuppression: false }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micSuppressionStrength: 80 }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micVoiceGate: false }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micGateAuto: false }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micGateSensitivity: 60 }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micGateThresholdDb: -42 }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micGateHoldMs: 200 }))).toBe("custom");
+    expect(resolveMicDenoisePreset(makeSettings({ micHighpassFilter: false }))).toBe("custom");
+  });
+
+  it("never triggers pending engine restart when changing any of the 8 mic denoise fields", () => {
+    const runningWithMic = makeStats({ audio_system: true, audio_mic: true });
+    const modified = makeSettings({
+      captureMicrophone: true,
+      micNoiseSuppression: false,
+      micSuppressionStrength: 40,
+      micVoiceGate: false,
+      micGateAuto: false,
+      micGateSensitivity: 85,
+      micGateThresholdDb: -30,
+      micGateHoldMs: 260,
+      micHighpassFilter: false,
+    });
+    const info = getPendingRestartInfo(modified, runningWithMic);
+    expect(info.needsRestart).toBe(false);
+    expect(info.reasons).toEqual([]);
   });
 });

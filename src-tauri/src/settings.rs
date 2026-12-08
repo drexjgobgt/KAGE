@@ -99,6 +99,22 @@ pub struct Settings {
     pub eco_battery_threshold_pct: u32,
     #[serde(default = "default_4")]
     pub eco_ram_free_gbs: u32,
+    #[serde(default = "default_true")]
+    pub mic_noise_suppression: bool,
+    #[serde(default = "default_90")]
+    pub mic_suppression_strength: u32,
+    #[serde(default = "default_true")]
+    pub mic_voice_gate: bool,
+    #[serde(default = "default_true")]
+    pub mic_gate_auto: bool,
+    #[serde(default = "default_55")]
+    pub mic_gate_sensitivity: u32,
+    #[serde(default = "default_neg_45")]
+    pub mic_gate_threshold_db: i32,
+    #[serde(default = "default_120")]
+    pub mic_gate_hold_ms: u32,
+    #[serde(default = "default_true")]
+    pub mic_highpass_filter: bool,
 }
 
 fn default_hotkey_record() -> String {
@@ -119,6 +135,22 @@ fn default_100() -> u32 {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_90() -> u32 {
+    90
+}
+
+fn default_55() -> u32 {
+    55
+}
+
+fn default_neg_45() -> i32 {
+    -45
+}
+
+fn default_120() -> u32 {
+    120
 }
 
 impl Default for Settings {
@@ -159,6 +191,14 @@ impl Default for Settings {
             adaptive_eco: false,
             eco_battery_threshold_pct: 30,
             eco_ram_free_gbs: 4,
+            mic_noise_suppression: true,
+            mic_suppression_strength: 90,
+            mic_voice_gate: true,
+            mic_gate_auto: true,
+            mic_gate_sensitivity: 55,
+            mic_gate_threshold_db: -45,
+            mic_gate_hold_ms: 120,
+            mic_highpass_filter: true,
         }
     }
 }
@@ -233,6 +273,20 @@ impl Settings {
         cfg
     }
 
+    pub fn mic_denoise_config(&self) -> crate::media::denoise::MicDenoiseConfig {
+        crate::media::denoise::MicDenoiseConfig {
+            enabled: self.mic_noise_suppression,
+            suppression_strength: self.mic_suppression_strength,
+            voice_gate: self.mic_voice_gate,
+            gate_auto: self.mic_gate_auto,
+            gate_sensitivity: self.mic_gate_sensitivity,
+            gate_threshold_db: self.mic_gate_threshold_db,
+            gate_hold_ms: self.mic_gate_hold_ms,
+            highpass_filter: self.mic_highpass_filter,
+        }
+        .clamped()
+    }
+
     pub fn to_recorder_config(&self) -> RecorderConfig {
         let mut cfg = RecorderConfig {
             buffer_seconds: self.buffer_seconds.clamp(5, 600),
@@ -249,6 +303,7 @@ impl Settings {
             game_volume: self.game_volume.clamp(0, 100),
             mic_volume: self.mic_volume.clamp(0, 100),
             mic_device_id: self.mic_device_id.clone(),
+            mic_denoise: self.mic_denoise_config(),
             audio_app_isolation: self.audio_app_isolation,
             audio_app_mode: self.audio_app_mode,
             audio_app_targets: self.audio_app_targets.clone(),
@@ -368,6 +423,44 @@ mod tests {
     fn default_hotkey_record_is_alt_r() {
         let s = Settings::default();
         assert_eq!(s.hotkey_record, "Alt+R");
+    }
+
+    #[test]
+    fn mic_denoise_defaults_deserialize_and_map_to_recorder_config() {
+        // Legacy settings JSON without the 8 mic denoise fields must deserialize with defaults.
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        let obj = legacy.as_object_mut().unwrap();
+        for key in [
+            "micNoiseSuppression",
+            "micSuppressionStrength",
+            "micVoiceGate",
+            "micGateAuto",
+            "micGateSensitivity",
+            "micGateThresholdDb",
+            "micGateHoldMs",
+            "micHighpassFilter",
+        ] {
+            assert!(obj.remove(key).is_some(), "missing camelCase key {key}");
+        }
+
+        let parsed: Settings = serde_json::from_value(legacy).unwrap();
+        assert!(parsed.mic_noise_suppression);
+        assert_eq!(parsed.mic_suppression_strength, 90);
+        assert!(parsed.mic_voice_gate);
+        assert!(parsed.mic_gate_auto);
+        assert_eq!(parsed.mic_gate_sensitivity, 55);
+        assert_eq!(parsed.mic_gate_threshold_db, -45);
+        assert_eq!(parsed.mic_gate_hold_ms, 120);
+        assert!(parsed.mic_highpass_filter);
+
+        let mut custom = parsed;
+        custom.mic_suppression_strength = 200;
+        custom.mic_gate_threshold_db = -99;
+        custom.mic_gate_hold_ms = 5;
+        let cfg = custom.to_recorder_config();
+        assert_eq!(cfg.mic_denoise.suppression_strength, 100);
+        assert_eq!(cfg.mic_denoise.gate_threshold_db, -70);
+        assert_eq!(cfg.mic_denoise.gate_hold_ms, 20);
     }
 
     #[cfg(target_os = "macos")]

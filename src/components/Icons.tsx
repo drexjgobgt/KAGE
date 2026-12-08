@@ -287,3 +287,12 @@ export function IconMonitor({ className = "w-4 h-4", ...props }: IconProps) {
     </svg>
   );
 }
+
+export function IconVoiceWave({ className = "w-4 h-4", ...props }: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+      <path d="M3.5 10v2M6.5 7.5v5M9.5 5.5v9M12.5 8v4" />
+      <path d="M15.5 4.2 16.1 5.9 17.8 6.5 16.1 7.1 15.5 8.8 14.9 7.1 13.2 6.5 14.9 5.9 15.5 4.2Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

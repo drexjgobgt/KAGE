@@ -5,10 +5,14 @@ import {
   findHotkeyConflicts,
   formatCodecLabel,
   getEffectiveCaptureTargets,
+  getMicDenoisePresetPatch,
   HOTKEY_ACTION_LABELS,
+  MIC_DENOISE_PRESET_LABELS,
+  resolveMicDenoisePreset,
   type ActiveConfigSource,
   type HotkeyField,
   type IgpuRecommendation,
+  type NamedMicDenoisePresetId,
   type PendingRestartInfo,
 } from "../lib/configState";
 import { formatBytes } from "../lib/format";
@@ -25,11 +29,12 @@ import type {
   AudioSessionApp,
   EngineStats,
   MacPermissionsStatus,
+  MicMeterSnapshot,
   MonitorInfo,
   PowerState,
 } from "../lib/types";
 import { MacPermissionsBanner } from "./StudioView";
-import { IconFolder, IconMonitor, IconPlus, IconRefresh } from "../components/Icons";
+import { IconFolder, IconMonitor, IconPlus, IconRefresh, IconVoiceWave } from "../components/Icons";
 import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 
@@ -152,7 +157,16 @@ export function SettingsView({
   const [audioSessions, setAudioSessions] = useState<AudioSessionApp[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [customAppExe, setCustomAppExe] = useState("");
+  const [micMeter, setMicMeter] = useState<MicMeterSnapshot>({
+    active: false,
+    denoiseActive: false,
+    inputDb: -75,
+    outputDb: -75,
+    vadProb: 0,
+    gateOpen: false,
+  });
   const sessionsInFlightRef = useRef(false);
+  const micMeterInFlightRef = useRef(false);
   const mac = isMacPlatform();
 
   const refreshAudioSessions = useCallback(async () => {
@@ -226,6 +240,91 @@ export function SettingsView({
   }, [settings.audioAppIsolation, refreshAudioSessions]);
 
   useEffect(() => {
+    const canPollMic =
+      !mac &&
+      settings.captureMicrophone &&
+      stats.state !== "idle" &&
+      stats.audio_mic;
+
+    if (!canPollMic) {
+      setMicMeter({
+        active: false,
+        denoiseActive: false,
+        inputDb: -75,
+        outputDb: -75,
+        vadProb: 0,
+        gateOpen: false,
+      });
+      return;
+    }
+
+    let disposed = false;
+    let timer: number | null = null;
+    let unlistenHidden: (() => void) | null = null;
+
+    const pollOnce = async () => {
+      if (disposed || document.hidden || micMeterInFlightRef.current) return;
+      micMeterInFlightRef.current = true;
+      try {
+        const snap = await kage.getMicMeter();
+        if (!disposed) setMicMeter(snap);
+      } catch {
+        /* ignore transient IPC errors */
+      } finally {
+        micMeterInFlightRef.current = false;
+      }
+    };
+
+    const stopPolling = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (disposed || document.hidden) return;
+      void pollOnce();
+      if (timer === null) {
+        timer = window.setInterval(() => {
+          if (document.hidden) {
+            stopPolling();
+            return;
+          }
+          void pollOnce();
+        }, 110);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        startPolling();
+      }
+    };
+
+    startPolling();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", startPolling);
+    void kage.onDeckHidden(stopPolling).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenHidden = fn;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      stopPolling();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", startPolling);
+      unlistenHidden?.();
+    };
+  }, [mac, settings.captureMicrophone, stats.state, stats.audio_mic]);
+
+  useEffect(() => {
     if (settings.autoCleanupDays <= 0) setConfirmCleanup(false);
   }, [settings.autoCleanupDays]);
 
@@ -260,6 +359,18 @@ export function SettingsView({
   const hasStoredConflict = Object.values(hotkeyConflicts).some(Boolean);
 
   const engineRunning = stats.state !== "idle";
+  const micPreset = resolveMicDenoisePreset(settings);
+  const micMeterLive =
+    !mac && settings.captureMicrophone && engineRunning && stats.audio_mic && micMeter.active;
+  const micDbClamped = Math.max(-70, Math.min(0, micMeterLive ? micMeter.inputDb : -70));
+  const micLevelPct = ((micDbClamped + 70) / 70) * 100;
+  const manualThresholdPct = Math.max(
+    0,
+    Math.min(100, ((settings.micGateThresholdDb + 70) / 70) * 100),
+  );
+  const neuralVadModelActive =
+    settings.micNoiseSuppression || (settings.micVoiceGate && settings.micGateAuto);
+  const micVadPct = Math.round(Math.max(0, Math.min(1, micMeter.vadProb)) * 100);
   const liveSummary = engineRunning
     ? `${stats.buffer_seconds}s Replay Buffer · ${stats.width > 0 ? `${stats.width}x${stats.height} · ` : ""}${stats.target_fps} fps · ${(stats.bitrate_kbps / 1000).toFixed(0)} Mbps · ${formatCodecLabel(stats.encoder.codec)}`
     : null;
@@ -860,6 +971,404 @@ export function SettingsView({
                 </div>
               )}
             </label>
+
+            {/* Voice Noise Suppression & Sensitivity Sub-panel */}
+            <div
+              aria-label="Voice Noise Suppression and Sensitivity"
+              className="mt-2 flex flex-col gap-3 rounded-[10px] border border-[#282320] bg-[#0D0B0A] p-3.5"
+            >
+              {mac ? (
+                <div className="flex items-start gap-2.5">
+                  <IconVoiceWave className="mt-0.5 h-4 w-4 shrink-0 text-[#94897E]" />
+                  <div>
+                    <div className="text-xs font-medium text-[#F3ECE4]">
+                      AI Noise Suppression &amp; Voice Sensitivity
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#94897E]">
+                      Neural RNNoise suppression and the Voice Activity Gate run on the Windows WASAPI capture pipeline. macOS captures your selected microphone directly via ScreenCaptureKit.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Header: AI Noise Suppression Toggle + Status Badge */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <IconVoiceWave className="h-3.5 w-3.5 shrink-0 text-[#E6C29F]" />
+                        <span className="text-xs font-semibold text-[#F3ECE4]">
+                          AI Noise Suppression (Krisp-style)
+                        </span>
+                        <span className="rounded-[5px] border border-[#E6C29F]/40 bg-[#241D15] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#E6C29F]">
+                          LIVE · ~0.1% CPU · OFFLINE
+                        </span>
+                        <span
+                          className={`rounded-[5px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${
+                            !settings.captureMicrophone
+                              ? "border-[#282320] bg-[#141210] text-[#94897E]"
+                              : micMeterLive
+                                ? micMeter.gateOpen
+                                  ? "border-[#4ADE80]/45 bg-[#101A14] text-[#4ADE80]"
+                                  : "border-[#F5B971]/40 bg-[#1B1610] text-[#F5B971]"
+                                : "border-[#282320] bg-[#141210] text-[#B5AA9F]"
+                          }`}
+                        >
+                          {!settings.captureMicrophone
+                            ? "MIC OFF"
+                            : micMeterLive
+                              ? micMeter.gateOpen
+                                ? "VOICE ACTIVE"
+                                : "NOISE GATED"
+                              : "STANDBY"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#94897E]">
+                        Neural RNNoise speech model removes keyboard clacks, mouse clicks, fan hum, and background noise offline with ~0.1% CPU.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={settings.micNoiseSuppression}
+                      onChange={(v) => onPatchSettings({ micNoiseSuppression: v })}
+                      ariaLabel="AI Noise Suppression (Krisp-style)"
+                    />
+                  </div>
+
+                  {!settings.captureMicrophone && (
+                    <div className="rounded-[8px] border border-[#282320] bg-[#12100E] px-3 py-2 text-[11px] text-[#B5AA9F]">
+                      Turn on <span className="font-medium text-[#F3ECE4]">Capture Microphone</span> above to activate live voice denoising — your preset is saved and ready.
+                    </div>
+                  )}
+
+                  {/* Quick Preset Pills */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#94897E]">
+                        Voice Preset
+                      </span>
+                      {micPreset === "custom" && (
+                        <button
+                          type="button"
+                          onClick={() => onPatchSettings(getMicDenoisePresetPatch("krisp"))}
+                          title="Reset voice settings back to Krisp Studio defaults"
+                          className="font-mono text-[10px] font-medium text-[#E6C29F] hover:text-[#F0D2B4] underline-offset-2 hover:underline"
+                        >
+                          Reset to Krisp Studio
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Voice noise suppression presets"
+                      className="flex flex-wrap items-center gap-1.5 rounded-[9px] border border-[#282320] bg-[#0A0908] p-1"
+                    >
+                      {(
+                        [
+                          { id: "natural" as NamedMicDenoisePresetId, title: "Light cleanup (65% strength, 35% sensitivity)" },
+                          { id: "krisp" as NamedMicDenoisePresetId, title: "Balanced Krisp Studio default (90% strength, 55% sensitivity)" },
+                          { id: "esports" as NamedMicDenoisePresetId, title: "Maximum mechanical keyboard rejection (100% strength, 78% sensitivity)" },
+                        ] as const
+                      ).map(({ id, title }) => {
+                        const selected = micPreset === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={selected}
+                            title={title}
+                            onClick={() => onPatchSettings(getMicDenoisePresetPatch(id))}
+                            className={`flex-1 rounded-[6px] px-2.5 py-1.5 text-center text-[11px] font-medium transition-colors ${
+                              selected
+                                ? "bg-[#E6C29F] font-semibold text-[#0A0908]"
+                                : "text-[#B5AA9F] hover:bg-[#151210] hover:text-[#F3ECE4]"
+                            }`}
+                          >
+                            {MIC_DENOISE_PRESET_LABELS[id]}
+                          </button>
+                        );
+                      })}
+                      {micPreset === "custom" && (
+                        <span
+                          aria-label="Custom voice settings active"
+                          className="rounded-[6px] border border-[#E6C29F]/45 bg-[#241D15] px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[#E6C29F]"
+                        >
+                          Custom
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Live Discord-Style Voice & Input Sensitivity Meter */}
+                  <div className="flex flex-col gap-1.5 rounded-[8px] border border-[#282320] bg-[#0A0908] px-3 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-[#F3ECE4]">
+                        Live Input Level
+                      </span>
+                      <div className="flex items-center gap-2 font-mono tabular-nums text-[10px]">
+                        {neuralVadModelActive && (
+                          <span className="text-[#E6C29F]">
+                            Neural VAD {micMeterLive ? `${micVadPct}%` : "--"}
+                          </span>
+                        )}
+                        <span className="text-[#B5AA9F]">
+                          {micMeterLive ? `${Math.round(micMeter.inputDb)} dB` : "-- dB"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      role="meter"
+                      aria-label="Live microphone input level in decibels"
+                      aria-valuemin={-70}
+                      aria-valuemax={0}
+                      aria-valuenow={Math.round(micDbClamped)}
+                      className="relative h-3 w-full overflow-hidden rounded-full border border-[#282320] bg-[#161311]"
+                    >
+                      <div
+                        className={`h-full origin-left transition-[width,background-color] duration-100 ${
+                          micMeterLive
+                            ? micMeter.gateOpen
+                              ? "bg-[#4ADE80]"
+                              : "bg-[#8A7158]"
+                            : "bg-[#282320]"
+                        }`}
+                        style={{ width: `${micMeterLive ? Math.max(2, micLevelPct) : 0}%` }}
+                      />
+                      {!settings.micGateAuto && settings.micVoiceGate && (
+                        <div
+                          aria-hidden="true"
+                          title={`Manual gate threshold: ${settings.micGateThresholdDb} dB`}
+                          className="pointer-events-none absolute inset-y-0 w-[2.5px] -translate-x-1/2 bg-[#E6C29F] shadow-[0_0_6px_rgba(230,194,159,0.7)]"
+                          style={{ left: `${manualThresholdPct}%` }}
+                        />
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[#94897E]">
+                      <span>-70 dB</span>
+                      <span>
+                        {!settings.captureMicrophone
+                          ? "Mic capture disabled"
+                          : !engineRunning
+                            ? "Start Replay Buffer or Recording to preview live meter"
+                            : !stats.audio_mic
+                              ? "Restart engine to activate microphone input"
+                              : !settings.micGateAuto && settings.micVoiceGate
+                                ? `Threshold ${settings.micGateThresholdDb} dB`
+                                : settings.micVoiceGate
+                                  ? `Auto Neural VAD · Sensitivity ${settings.micGateSensitivity}%`
+                                  : "Voice gate bypassed"}
+                      </span>
+                      <span>0 dB</span>
+                    </div>
+                  </div>
+
+                  {/* Suppression Strength Slider */}
+                  <label className="flex flex-col gap-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={settings.micNoiseSuppression ? "font-medium text-[#F3ECE4]" : "font-medium text-[#94897E]"}>
+                        Suppression Strength
+                      </span>
+                      <span className="font-mono tabular-nums text-[#E6C29F]">
+                        {settings.micSuppressionStrength}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={settings.micSuppressionStrength}
+                      disabled={!settings.micNoiseSuppression}
+                      title={
+                        settings.micNoiseSuppression
+                          ? `AI noise suppression wet mix: ${settings.micSuppressionStrength}%`
+                          : "Turn on AI Noise Suppression above to adjust suppression strength"
+                      }
+                      style={{
+                        "--range-pct": `${Math.min(100, Math.max(0, settings.micSuppressionStrength))}%`,
+                      } as CSSProperties}
+                      onChange={(e) =>
+                        onPatchSettings({ micSuppressionStrength: Number(e.target.value) })
+                      }
+                      className="kage-range w-full"
+                    />
+                  </label>
+
+                  {/* Voice Activity Gate & Auto Sensitivity */}
+                  <div className="flex flex-col gap-2.5 border-t border-[#282320] pt-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium text-[#F3ECE4]">
+                          Voice Activity Gate (Input Sensitivity)
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#94897E]">
+                          Mutes your microphone automatically between phrases so idle room noise stays silent.
+                        </div>
+                      </div>
+                      <ToggleSwitch
+                        checked={settings.micVoiceGate}
+                        onChange={(v) => onPatchSettings({ micVoiceGate: v })}
+                        ariaLabel="Voice Activity Gate (Input Sensitivity)"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className={settings.micVoiceGate ? "text-xs font-medium text-[#F3ECE4]" : "text-xs font-medium text-[#94897E]"}>
+                          Auto Sensitivity (Neural VAD)
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#94897E]">
+                          {settings.micGateAuto
+                            ? "Opens the mic only when speech is detected instead of reacting to loud clicks."
+                            : "Manual decibel mode — opens whenever input crosses the brass threshold marker above."}
+                        </div>
+                      </div>
+                      <ToggleSwitch
+                        checked={settings.micGateAuto}
+                        disabled={!settings.micVoiceGate}
+                        title={
+                          settings.micVoiceGate
+                            ? "Switch between Neural VAD auto sensitivity and manual dB threshold"
+                            : "Turn on Voice Activity Gate above first"
+                        }
+                        onChange={(v) => onPatchSettings({ micGateAuto: v })}
+                        ariaLabel="Auto Sensitivity (Neural VAD)"
+                      />
+                    </div>
+
+                    {settings.micGateAuto ? (
+                      <label className="flex flex-col gap-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={settings.micVoiceGate ? "font-medium text-[#F3ECE4]" : "font-medium text-[#94897E]"}>
+                            AI Voice Sensitivity
+                          </span>
+                          <span className="font-mono tabular-nums text-[#E6C29F]">
+                            {settings.micGateSensitivity}%{" "}
+                            <span className="text-[#94897E]">
+                              ({settings.micGateSensitivity <= 35 ? "Lenient" : settings.micGateSensitivity >= 70 ? "Strict" : "Balanced"})
+                            </span>
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={settings.micGateSensitivity}
+                          disabled={!settings.micVoiceGate}
+                          title={
+                            settings.micVoiceGate
+                              ? "Higher values reject loud mechanical keyboards and coughs more aggressively"
+                              : "Turn on Voice Activity Gate above to adjust sensitivity"
+                          }
+                          style={{
+                            "--range-pct": `${Math.min(100, Math.max(0, settings.micGateSensitivity))}%`,
+                          } as CSSProperties}
+                          onChange={(e) =>
+                            onPatchSettings({ micGateSensitivity: Number(e.target.value) })
+                          }
+                          className="kage-range w-full"
+                        />
+                        <div className="flex items-center justify-between text-[10px] text-[#94897E]">
+                          <span>0% Lenient</span>
+                          <span>Higher values reject loud mechanical keyboards &amp; coughs</span>
+                          <span>100% Strict</span>
+                        </div>
+                      </label>
+                    ) : (
+                      <label className="flex flex-col gap-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={settings.micVoiceGate ? "font-medium text-[#F3ECE4]" : "font-medium text-[#94897E]"}>
+                            Manual Input Threshold
+                          </span>
+                          <span className="font-mono tabular-nums text-[#E6C29F]">
+                            {settings.micGateThresholdDb} dB
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-70}
+                          max={-10}
+                          step={1}
+                          value={settings.micGateThresholdDb}
+                          disabled={!settings.micVoiceGate}
+                          title={
+                            settings.micVoiceGate
+                              ? `Manual input gate threshold: ${settings.micGateThresholdDb} dB`
+                              : "Turn on Voice Activity Gate above to adjust threshold"
+                          }
+                          style={{
+                            "--range-pct": `${Math.min(100, Math.max(0, ((settings.micGateThresholdDb + 70) / 60) * 100))}%`,
+                          } as CSSProperties}
+                          onChange={(e) =>
+                            onPatchSettings({ micGateThresholdDb: Number(e.target.value) })
+                          }
+                          className="kage-range w-full"
+                        />
+                        <div className="flex items-center justify-between font-mono text-[10px] text-[#94897E]">
+                          <span>-70 dB (Most open)</span>
+                          <span>Matches brass marker on meter above</span>
+                          <span>-10 dB (Strictest)</span>
+                        </div>
+                      </label>
+                    )}
+                  </div>
+
+                  {/* Bottom Row: Voice Hold Time + 80 Hz Rumble Filter */}
+                  <div className="grid gap-3 border-t border-[#282320] pt-2.5 sm:grid-cols-2 sm:items-center">
+                    <label className="flex flex-col gap-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={settings.micVoiceGate ? "font-medium text-[#F3ECE4]" : "font-medium text-[#94897E]"}>
+                          Voice Hold Time
+                        </span>
+                        <span className="font-mono tabular-nums text-[#E6C29F]">
+                          {settings.micGateHoldMs} ms
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={40}
+                        max={400}
+                        step={10}
+                        value={Math.min(400, Math.max(40, settings.micGateHoldMs))}
+                        disabled={!settings.micVoiceGate}
+                        title={
+                          settings.micVoiceGate
+                            ? "Keeps gate open briefly between words so sentence endings aren't clipped"
+                            : "Turn on Voice Activity Gate above to adjust hold time"
+                        }
+                        style={{
+                          "--range-pct": `${Math.min(100, Math.max(0, ((settings.micGateHoldMs - 40) / (400 - 40)) * 100))}%`,
+                        } as CSSProperties}
+                        onChange={(e) =>
+                          onPatchSettings({ micGateHoldMs: Number(e.target.value) })
+                        }
+                        className="kage-range w-full"
+                      />
+                      <span className="text-[10px] leading-snug text-[#94897E]">
+                        Keeps gate open briefly between words so sentence endings aren&apos;t clipped.
+                      </span>
+                    </label>
+
+                    <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[#282320] bg-[#0A0908] px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[#F3ECE4]">
+                          80 Hz Rumble Filter
+                        </div>
+                        <div className="text-[10px] leading-snug text-[#94897E]">
+                          Cuts desk thumps and low fan rumble.
+                        </div>
+                      </div>
+                      <ToggleSwitch
+                        checked={settings.micHighpassFilter}
+                        onChange={(v) => onPatchSettings({ micHighpassFilter: v })}
+                        ariaLabel="80 Hz Rumble Filter"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </section>
 

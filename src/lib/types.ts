@@ -51,6 +51,10 @@ export interface EngineStats {
   audio_mic: boolean;
   audio_drift_ms: number;
   audio_error: string | null;
+  mic_denoise_active?: boolean;
+  mic_input_db?: number;
+  mic_vad_prob?: number;
+  mic_gate_open?: boolean;
   privacy_active: boolean;
   ring_enabled: boolean;
   uptime_seconds: number;
@@ -141,6 +145,15 @@ export interface AudioSessionApp {
   hasAudioSession?: boolean;
 }
 
+export interface MicMeterSnapshot {
+  active: boolean;
+  denoiseActive: boolean;
+  inputDb: number;
+  outputDb: number;
+  vadProb: number;
+  gateOpen: boolean;
+}
+
 export interface AppSettings {
   bufferSeconds: number;
   targetFps: number;
@@ -170,6 +183,14 @@ export interface AppSettings {
   gameVolume: number;
   micVolume: number;
   micDeviceId?: string | null;
+  micNoiseSuppression: boolean;
+  micSuppressionStrength: number;
+  micVoiceGate: boolean;
+  micGateAuto: boolean;
+  micGateSensitivity: number;
+  micGateThresholdDb: number;
+  micGateHoldMs: number;
+  micHighpassFilter: boolean;
   audioAppIsolation: boolean;
   audioAppMode: AudioIsolationMode;
   audioAppTargets: string[];

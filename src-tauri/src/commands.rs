@@ -28,8 +28,10 @@ impl AppState {
         let mut settings = Settings::load();
         settings.seed_default_profiles();
         let _ = settings.save();
+        let engine = Arc::new(CaptureEngine::new());
+        engine.set_mic_denoise(settings.mic_denoise_config());
         Self {
-            engine: Arc::new(CaptureEngine::new()),
+            engine,
             settings: RwLock::new(settings),
             clip_meta: Mutex::new(ClipMetaStore::load()),
             imported_videos: RwLock::new(std::collections::HashSet::new()),
@@ -185,6 +187,11 @@ pub async fn toggle_recording(
 #[tauri::command]
 pub fn get_engine_stats(state: State<'_, AppState>) -> Result<EngineStats, String> {
     Ok(state.engine.stats())
+}
+
+#[tauri::command]
+pub fn get_mic_meter(state: State<'_, AppState>) -> crate::media::denoise::MicMeterSnapshot {
+    state.engine.mic_meter()
 }
 
 #[tauri::command]
@@ -1044,6 +1051,14 @@ pub struct SettingsPatch {
     pub adaptive_eco: Option<bool>,
     pub eco_battery_threshold_pct: Option<u32>,
     pub eco_ram_free_gbs: Option<u32>,
+    pub mic_noise_suppression: Option<bool>,
+    pub mic_suppression_strength: Option<u32>,
+    pub mic_voice_gate: Option<bool>,
+    pub mic_gate_auto: Option<bool>,
+    pub mic_gate_sensitivity: Option<u32>,
+    pub mic_gate_threshold_db: Option<i32>,
+    pub mic_gate_hold_ms: Option<u32>,
+    pub mic_highpass_filter: Option<bool>,
 }
 
 #[tauri::command]
@@ -1169,6 +1184,30 @@ pub fn update_settings(
     }
     if let Some(v) = patch.eco_ram_free_gbs {
         s.eco_ram_free_gbs = v.clamp(1, 32);
+    }
+    if let Some(v) = patch.mic_noise_suppression {
+        s.mic_noise_suppression = v;
+    }
+    if let Some(v) = patch.mic_suppression_strength {
+        s.mic_suppression_strength = v.clamp(0, 100);
+    }
+    if let Some(v) = patch.mic_voice_gate {
+        s.mic_voice_gate = v;
+    }
+    if let Some(v) = patch.mic_gate_auto {
+        s.mic_gate_auto = v;
+    }
+    if let Some(v) = patch.mic_gate_sensitivity {
+        s.mic_gate_sensitivity = v.clamp(0, 100);
+    }
+    if let Some(v) = patch.mic_gate_threshold_db {
+        s.mic_gate_threshold_db = v.clamp(-70, -10);
+    }
+    if let Some(v) = patch.mic_gate_hold_ms {
+        s.mic_gate_hold_ms = v.clamp(20, 500);
+    }
+    if let Some(v) = patch.mic_highpass_filter {
+        s.mic_highpass_filter = v;
     }
 
     // Rebind changed hotkeys swap-safely (unregister changed old combos first,
@@ -1303,6 +1342,17 @@ pub fn update_settings(
             s.audio_app_mode,
             s.audio_app_targets.clone(),
         );
+    }
+    if patch.mic_noise_suppression.is_some()
+        || patch.mic_suppression_strength.is_some()
+        || patch.mic_voice_gate.is_some()
+        || patch.mic_gate_auto.is_some()
+        || patch.mic_gate_sensitivity.is_some()
+        || patch.mic_gate_threshold_db.is_some()
+        || patch.mic_gate_hold_ms.is_some()
+        || patch.mic_highpass_filter.is_some()
+    {
+        state.engine.set_mic_denoise(s.mic_denoise_config());
     }
 
     *state.settings.write() = s.clone();

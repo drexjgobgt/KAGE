@@ -304,3 +304,98 @@ export function findHotkeyConflicts(
   }
   return result;
 }
+
+export type MicDenoisePresetId = "natural" | "krisp" | "esports" | "custom";
+export type NamedMicDenoisePresetId = Exclude<MicDenoisePresetId, "custom">;
+
+export type MicDenoiseSettingsSlice = Pick<
+  AppSettings,
+  | "micNoiseSuppression"
+  | "micSuppressionStrength"
+  | "micVoiceGate"
+  | "micGateAuto"
+  | "micGateSensitivity"
+  | "micGateThresholdDb"
+  | "micGateHoldMs"
+  | "micHighpassFilter"
+>;
+
+export const MIC_DENOISE_PRESET_LABELS: Record<MicDenoisePresetId, string> = {
+  natural: "Natural",
+  krisp: "Krisp Studio",
+  esports: "Esports Max",
+  custom: "Custom",
+};
+
+const MIC_DENOISE_PRESETS: Record<NamedMicDenoisePresetId, MicDenoiseSettingsSlice> = {
+  natural: {
+    micNoiseSuppression: true,
+    micSuppressionStrength: 65,
+    micVoiceGate: true,
+    micGateAuto: true,
+    micGateSensitivity: 35,
+    micGateThresholdDb: -50,
+    micGateHoldMs: 160,
+    micHighpassFilter: true,
+  },
+  krisp: {
+    micNoiseSuppression: true,
+    micSuppressionStrength: 90,
+    micVoiceGate: true,
+    micGateAuto: true,
+    micGateSensitivity: 55,
+    micGateThresholdDb: -45,
+    micGateHoldMs: 120,
+    micHighpassFilter: true,
+  },
+  esports: {
+    micNoiseSuppression: true,
+    micSuppressionStrength: 100,
+    micVoiceGate: true,
+    micGateAuto: true,
+    micGateSensitivity: 78,
+    micGateThresholdDb: -38,
+    micGateHoldMs: 90,
+    micHighpassFilter: true,
+  },
+};
+
+function matchesMicPreset(
+  settings: MicDenoiseSettingsSlice,
+  preset: MicDenoiseSettingsSlice,
+): boolean {
+  return (
+    settings.micNoiseSuppression === preset.micNoiseSuppression &&
+    Math.round(settings.micSuppressionStrength) === preset.micSuppressionStrength &&
+    settings.micVoiceGate === preset.micVoiceGate &&
+    settings.micGateAuto === preset.micGateAuto &&
+    Math.round(settings.micGateSensitivity) === preset.micGateSensitivity &&
+    Math.round(settings.micGateThresholdDb) === preset.micGateThresholdDb &&
+    Math.round(settings.micGateHoldMs) === preset.micGateHoldMs &&
+    settings.micHighpassFilter === preset.micHighpassFilter
+  );
+}
+
+/**
+ * Resolves which named voice AI denoise preset matches the current settings,
+ * or `"custom"` when any slider/toggle differs.
+ */
+export function resolveMicDenoisePreset(
+  settings: MicDenoiseSettingsSlice,
+): MicDenoisePresetId {
+  for (const id of ["natural", "krisp", "esports"] as const) {
+    if (matchesMicPreset(settings, MIC_DENOISE_PRESETS[id])) {
+      return id;
+    }
+  }
+  return "custom";
+}
+
+/**
+ * Returns a fresh settings patch for the requested named voice AI denoise preset.
+ */
+export function getMicDenoisePresetPatch(
+  presetId: NamedMicDenoisePresetId,
+): MicDenoiseSettingsSlice {
+  return { ...MIC_DENOISE_PRESETS[presetId] };
+}

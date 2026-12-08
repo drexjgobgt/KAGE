@@ -1,6 +1,8 @@
 import type { CSSProperties } from "react";
 import {
   getSaveReplayDisabledReason,
+  MIC_DENOISE_PRESET_LABELS,
+  resolveMicDenoisePreset,
   type ActiveConfigSource,
   type IgpuRecommendation,
   type PendingRestartInfo,
@@ -27,6 +29,7 @@ import {
   IconScissors,
   IconShield,
   IconStopSquare,
+  IconVoiceWave,
   IconVolume,
 } from "../components/Icons";
 import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
@@ -306,6 +309,7 @@ export function StudioView({
 
   const gameGainPct = Math.min(100, Math.max(0, Math.round(settings.gameVolume)));
   const micGainPct = Math.min(100, Math.max(0, Math.round(settings.micVolume)));
+  const micPresetLabel = MIC_DENOISE_PRESET_LABELS[resolveMicDenoisePreset(settings)];
   const recentClips = clips.slice(0, 4);
   const showScreenBanner = needsScreenPermissionBanner(mac, macPermissions);
   const showMicBanner =
@@ -671,8 +675,32 @@ export function StudioView({
               <IconMic muted={!settings.captureMicrophone} />
             </button>
             <div className="flex-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#F3ECE4]">Microphone</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-[#F3ECE4]">Microphone</span>
+                  {!mac && (
+                    <button
+                      type="button"
+                      aria-pressed={settings.micNoiseSuppression}
+                      onClick={() =>
+                        onPatchSettings({ micNoiseSuppression: !settings.micNoiseSuppression })
+                      }
+                      title={
+                        settings.micNoiseSuppression
+                          ? `${micPresetLabel} noise suppression active — click to toggle`
+                          : "AI noise suppression is off — click to turn on"
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors ${
+                        settings.micNoiseSuppression
+                          ? "border-[#E6C29F]/65 bg-[#241D15] text-[#E6C29F] hover:border-[#E6C29F]"
+                          : "border-[#282320] bg-[#0D0B0A] text-[#94897E] hover:border-[#6E655E] hover:text-[#F3ECE4]"
+                      }`}
+                    >
+                      <IconVoiceWave className="h-3 w-3" />
+                      <span>AI Denoise: {settings.micNoiseSuppression ? "On" : "Off"}</span>
+                    </button>
+                  )}
+                </div>
                 <span className="font-mono tabular-nums text-[#B5AA9F]">
                   {settings.captureMicrophone ? `On · ${micGainPct}%` : "Off (click icon to enable)"}
                 </span>

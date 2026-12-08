@@ -205,6 +205,7 @@ pub fn run() {
             commands::stop_recording,
             commands::toggle_recording,
             commands::get_engine_stats,
+            commands::get_mic_meter,
             commands::get_disk_free_bytes,
             commands::set_buffer_seconds,
             commands::save_instant_replay,
