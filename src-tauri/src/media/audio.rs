@@ -206,6 +206,8 @@ impl AudioCapture {
 }
 
 /// Auto-stop safety watchdog duration for live microphone monitoring (60 seconds).
+/// The native macOS mic test runs its own watchdog, so the constant is unused there.
+#[cfg_attr(all(target_os = "macos", not(feature = "headless-sim")), allow(dead_code))]
 const MIC_TEST_WATCHDOG_MS: u64 = 60_000;
 
 struct RunningMicTest {
