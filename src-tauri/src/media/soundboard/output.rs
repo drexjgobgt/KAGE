@@ -147,6 +147,23 @@ pub fn detect_cable() -> CableInfo {
     imp::detect_cable()
 }
 
+/// Ranks a render endpoint's friendly name as the VB-Cable input (lower is better).
+/// Windows often renames "CABLE Input" to e.g. "Speakers (2- VB-Audio Virtual Cable)",
+/// so the driver name is accepted too; the 16-channel endpoint is only a last resort.
+pub fn cable_rank(friendly_name: &str) -> Option<u8> {
+    let n = friendly_name.to_ascii_lowercase();
+    let sixteen = n.contains("16ch") || n.contains("16 ch");
+    if n.contains("cable input") {
+        Some(0)
+    } else if n.contains("vb-audio virtual cable") && !sixteen {
+        Some(1)
+    } else if n.contains("cable in") && sixteen {
+        Some(2)
+    } else {
+        None
+    }
+}
+
 /// Thread body. Loops until stop: capture mic -> processor.process_stereo -> + mixer (gain friends) -> render to cable.
 /// On device loss: status Error/NoCable/MicMissing, sleep next_backoff_ms, retry.
 pub fn run_virtual_mic(
@@ -232,6 +249,7 @@ mod imp {
             };
 
             let count = collection.GetCount().unwrap_or(0);
+            let mut best: Option<(u8, Option<String>)> = None;
             for i in 0..count {
                 let Ok(device) = collection.Item(i) else {
                     continue;
@@ -242,25 +260,32 @@ mod imp {
                     .and_then(|store| store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME).ok())
                     .map(|pv| pv.to_string())
                     .unwrap_or_default();
-                if name.to_ascii_lowercase().contains("cable input") {
-                    let id = device
-                        .GetId()
-                        .ok()
-                        .map(|pw| {
-                            let _g = CoTaskPtr(pw.0);
-                            pw.to_string().unwrap_or_default()
-                        })
-                        .filter(|s| !s.is_empty());
-                    let is_default_output = match (&default_id, &id) {
-                        (Some(def), Some(cid)) => def == cid,
-                        _ => false,
-                    };
-                    return CableInfo {
-                        detected: true,
-                        device_id: id,
-                        is_default_output,
-                    };
+                let Some(rank) = cable_rank(&name) else {
+                    continue;
+                };
+                if best.as_ref().is_some_and(|(r, _)| *r <= rank) {
+                    continue;
                 }
+                let id = device
+                    .GetId()
+                    .ok()
+                    .map(|pw| {
+                        let _g = CoTaskPtr(pw.0);
+                        pw.to_string().unwrap_or_default()
+                    })
+                    .filter(|s| !s.is_empty());
+                best = Some((rank, id));
+            }
+            if let Some((_, id)) = best {
+                let is_default_output = match (&default_id, &id) {
+                    (Some(def), Some(cid)) => def == cid,
+                    _ => false,
+                };
+                return CableInfo {
+                    detected: true,
+                    device_id: id,
+                    is_default_output,
+                };
             }
         }
 
@@ -766,6 +791,15 @@ mod tests {
             is_default_output: false,
         };
         assert_eq!(status_for(&cable, true), VirtualMicStatus::Starting);
+    }
+
+    #[test]
+    fn cable_rank_accepts_renamed_endpoint_and_prefers_cable_input() {
+        assert_eq!(cable_rank("CABLE Input (VB-Audio Virtual Cable)"), Some(0));
+        assert_eq!(cable_rank("Speakers (2- VB-Audio Virtual Cable)"), Some(1));
+        assert_eq!(cable_rank("CABLE In 16 Ch (2- VB-Audio Virtual Cable)"), Some(2));
+        assert_eq!(cable_rank("CABLE In 16ch (VB-Audio Virtual Cable)"), Some(2));
+        assert_eq!(cable_rank("Speakers (Realtek(R) Audio)"), None);
     }
 
     #[test]
