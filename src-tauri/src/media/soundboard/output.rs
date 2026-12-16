@@ -1,13 +1,13 @@
 //! Virtual Mic and Monitor audio outputs (WASAPI on Windows, fake impl otherwise / headless-sim).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde::Serialize;
 
-use super::mixer::MixCmd;
+use super::mixer::{MixCmd, Mixer};
 use crate::media::denoise::MicDenoiseShared;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -63,6 +63,11 @@ pub struct OutputShared {
     pub last_error: Mutex<Option<String>>,
     pub stop: AtomicBool,
     pub playing: AtomicUsize,
+    /// Set (under `exit_gate`) once the thread has committed to exiting.
+    pub exited: AtomicBool,
+    /// Serialises "engine sends a command" against "idle thread decides to exit",
+    /// so a Play sent right at the idle timeout is never lost.
+    exit_gate: Mutex<()>,
 }
 
 impl Default for OutputShared {
@@ -78,7 +83,41 @@ impl OutputShared {
             last_error: Mutex::new(None),
             stop: AtomicBool::new(false),
             playing: AtomicUsize::new(0),
+            exited: AtomicBool::new(false),
+            exit_gate: Mutex::new(()),
         }
+    }
+
+    /// Engine side: sends `cmd` unless the thread already committed to exit.
+    /// Returns the command back when the thread is gone so the caller can respawn.
+    pub fn send_if_alive(&self, tx: &SyncSender<MixCmd>, cmd: MixCmd) -> Result<(), MixCmd> {
+        let _g = self.exit_gate.lock();
+        if self.exited.load(Ordering::Acquire) {
+            return Err(cmd);
+        }
+        let _ = tx.try_send(cmd);
+        Ok(())
+    }
+
+    /// Thread side: called when idle long enough to exit. Applies any command that
+    /// raced in; returns `true` (and marks `exited`) only if none arrived.
+    pub fn try_retire(&self, cmds: &Receiver<MixCmd>, mixer: &mut Mixer) -> bool {
+        let _g = self.exit_gate.lock();
+        let mut got = false;
+        while let Ok(cmd) = cmds.try_recv() {
+            mixer.apply(cmd);
+            got = true;
+        }
+        if !got {
+            self.exited.store(true, Ordering::Release);
+        }
+        !got
+    }
+
+    /// Thread side: marks the thread gone on any exit path.
+    pub fn mark_exited(&self) {
+        let _g = self.exit_gate.lock();
+        self.exited.store(true, Ordering::Release);
     }
 
     #[inline]
@@ -126,7 +165,8 @@ pub fn run_monitor(
     monitor_gain: Arc<AtomicU32>,
     shared: Arc<OutputShared>,
 ) {
-    imp::run_monitor(cmds, monitor_gain, shared);
+    imp::run_monitor(cmds, monitor_gain, Arc::clone(&shared));
+    shared.mark_exited();
 }
 
 #[cfg(all(windows, not(feature = "headless-sim")))]
@@ -494,7 +534,11 @@ mod imp {
                     }
                     let since = *idle_since.get_or_insert_with(Instant::now);
                     if since.elapsed() >= MONITOR_IDLE_RELEASE {
-                        break;
+                        if shared.try_retire(&cmds, &mut mixer) {
+                            break;
+                        }
+                        idle_since = None;
+                        continue;
                     }
                 } else {
                     idle_since = None;
@@ -658,7 +702,11 @@ mod imp {
                 }
                 let since = *idle_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= MONITOR_IDLE_RELEASE {
-                    break;
+                    if shared.try_retire(&cmds, &mut mixer) {
+                        break;
+                    }
+                    idle_since = None;
+                    continue;
                 }
             } else {
                 idle_since = None;
@@ -718,5 +766,27 @@ mod tests {
             is_default_output: false,
         };
         assert_eq!(status_for(&cable, true), VirtualMicStatus::Starting);
+    }
+
+    #[test]
+    fn idle_retire_never_drops_a_raced_play() {
+        let shared = OutputShared::new();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<MixCmd>(4);
+        let mut mixer = Mixer::new();
+        let pcm: crate::media::soundboard::sounds::Pcm = Arc::from(vec![0.5_f32; 8]);
+
+        // A play that lands before the retire check keeps the thread alive and is applied.
+        assert!(shared
+            .send_if_alive(&tx, MixCmd::Play { slot: 1, pcm: Arc::clone(&pcm), gain: 1.0 })
+            .is_ok());
+        assert!(!shared.try_retire(&rx, &mut mixer));
+        assert_eq!(mixer.active_voices(), 1);
+
+        // Once retired, the engine gets the command back to respawn with it.
+        mixer.apply(MixCmd::StopAll);
+        assert!(shared.try_retire(&rx, &mut mixer));
+        assert!(shared
+            .send_if_alive(&tx, MixCmd::Play { slot: 1, pcm, gain: 1.0 })
+            .is_err());
     }
 }

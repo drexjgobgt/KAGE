@@ -100,13 +100,18 @@ impl SoundboardEngine {
 
         if monitor_on {
             let mut mon_guard = self.monitor.lock();
-            if let Some(existing) = mon_guard.as_ref() {
-                if existing.handle.is_finished() {
-                    if let Some(finished) = mon_guard.take() {
-                        drop(finished.tx);
-                        let _ = finished.handle.join();
-                    }
+            let mut cmd = MixCmd::Play { slot: key, pcm, gain };
+            // Fast path: monitor alive → send under its exit gate (never lost to the idle exit).
+            if let Some(mon) = mon_guard.as_ref() {
+                match mon.shared.send_if_alive(&mon.tx, cmd) {
+                    Ok(()) => return,
+                    Err(back) => cmd = back,
                 }
+            }
+            // Monitor absent or retired: reap it, then spawn a fresh one below.
+            if let Some(finished) = mon_guard.take() {
+                drop(finished.tx);
+                let _ = finished.handle.join();
             }
             if mon_guard.is_none() {
                 let (tx, rx) = std::sync::mpsc::sync_channel::<MixCmd>(32);
@@ -127,11 +132,7 @@ impl SoundboardEngine {
                 }
             }
             if let Some(mon) = mon_guard.as_ref() {
-                let _ = mon.tx.try_send(MixCmd::Play {
-                    slot: key,
-                    pcm,
-                    gain,
-                });
+                let _ = mon.shared.send_if_alive(&mon.tx, cmd);
             }
         }
     }
