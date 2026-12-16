@@ -6,12 +6,19 @@ import {
   IconLibrary,
   IconProfiles,
   IconSettings,
+  IconSoundboard,
   IconStudio,
   IconTelemetry,
   KageLogo,
 } from "./Icons";
 
-export type AppTab = "studio" | "library" | "profiles" | "telemetry" | "settings";
+export type AppTab =
+  | "studio"
+  | "library"
+  | "profiles"
+  | "soundboard"
+  | "telemetry"
+  | "settings";
 
 interface SidebarProps {
   tab: AppTab;
@@ -32,6 +39,7 @@ const NAV_ITEMS: Array<{
   { id: "studio", label: "Studio", Icon: IconStudio },
   { id: "library", label: "Library", Icon: IconLibrary },
   { id: "profiles", label: "Profiles", Icon: IconProfiles },
+  { id: "soundboard", label: "Soundboard", Icon: IconSoundboard },
   { id: "telemetry", label: "Telemetry", Icon: IconTelemetry },
   { id: "settings", label: "Settings", Icon: IconSettings },
 ];
@@ -82,7 +90,7 @@ export function Sidebar({
 
         {/* Navigation Rail */}
         <nav aria-label="Main sections" className="flex flex-col gap-1">
-          {NAV_ITEMS.map(({ id, label, Icon }) => {
+          {NAV_ITEMS.filter(({ id }) => !(mac && id === "soundboard")).map(({ id, label, Icon }) => {
             const active = tab === id;
             return (
               <button

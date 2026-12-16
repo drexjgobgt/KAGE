@@ -35,6 +35,7 @@ import type {
   PowerState,
 } from "../lib/types";
 import { MacPermissionsBanner } from "./StudioView";
+import { HotkeyField as HotkeyCaptureField } from "../components/HotkeyField";
 import {
   IconFolder,
   IconMic,
@@ -69,39 +70,6 @@ interface SettingsViewProps {
   onRequestPermission: (kind: "screen" | "microphone") => void;
   onOpenPrivacySettings: (kind: "screen" | "microphone") => void;
   onRefreshPermissions: () => void;
-}
-
-type KeyCaptureResult =
-  | { kind: "combo"; value: string }
-  | { kind: "missing-modifier" }
-  | { kind: "modifier-only" };
-
-function parseKeyEvent(e: React.KeyboardEvent): KeyCaptureResult {
-  if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) {
-    return { kind: "modifier-only" };
-  }
-  const mods: string[] = [];
-  if (e.ctrlKey) mods.push("Ctrl");
-  if (e.altKey) mods.push("Alt");
-  if (e.shiftKey) mods.push("Shift");
-  if (e.metaKey) mods.push("Win");
-  if (mods.length === 0) {
-    return { kind: "missing-modifier" };
-  }
-
-  let main: string;
-  if (/^Key[A-Z]$/.test(e.code)) {
-    main = e.code.slice(3);
-  } else if (/^Digit[0-9]$/.test(e.code)) {
-    main = e.code.slice(5);
-  } else if (e.code === "Space") {
-    main = "Space";
-  } else if (/^F\d{1,2}$/.test(e.code)) {
-    main = e.code;
-  } else {
-    main = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-  }
-  return { kind: "combo", value: [...mods, main].join("+") };
 }
 
 function ToggleRow({
@@ -648,43 +616,26 @@ export function SettingsView({
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <HotkeyCaptureField
+                    value={settings[field]}
+                    capturing={active}
+                    hasError={Boolean(conflictWith)}
+                    mac={mac}
+                    onToggleCapture={() => {
                       setHotkeyError(null);
                       setCapturing(active ? null : field);
                     }}
-                    onKeyDown={(e) => {
-                      if (!active) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (e.key === "Escape") {
-                        setCapturing(null);
-                        setHotkeyError(null);
-                        return;
-                      }
-                      const parsed = parseKeyEvent(e);
-                      if (parsed.kind === "modifier-only") return;
-                      if (parsed.kind === "missing-modifier") {
-                        setHotkeyError(
-                          `Include at least one modifier key (${mac ? "Option, Cmd, Ctrl, or Shift" : "Alt, Ctrl, or Shift"}), e.g. ${formatHotkeyLabel("Alt+C", mac)}.`,
-                        );
-                        return;
-                      }
-                      assignHotkey(field, parsed.value);
+                    onCancel={() => {
+                      setCapturing(null);
+                      setHotkeyError(null);
                     }}
-                    className={`rounded-[8px] border px-3 py-1.5 font-mono text-xs font-semibold transition-colors ${
-                      active
-                        ? "border-[#E6C29F] bg-[#241D15] text-[#E6C29F]"
-                        : conflictWith
-                          ? "border-[#FF6B6F]/70 bg-[#241112] text-[#FF6B6F]"
-                          : "border-[#6E655E] bg-[#1A1715] text-[#F3ECE4] hover:border-[#E6C29F]"
-                    }`}
-                  >
-                    {active
-                      ? "Press modifier + key (Esc to cancel)"
-                      : formatHotkeyLabel(settings[field], mac)}
-                  </button>
+                    onMissingModifier={() => {
+                      setHotkeyError(
+                        `Include at least one modifier key (${mac ? "Option, Cmd, Ctrl, or Shift" : "Alt, Ctrl, or Shift"}), e.g. ${formatHotkeyLabel("Alt+C", mac)}.`,
+                      );
+                    }}
+                    onCapture={(combo) => assignHotkey(field, combo)}
+                  />
                 </div>
               );
             })}

@@ -40,6 +40,7 @@ import type {
 import { LibraryView } from "./views/LibraryView";
 import { ProfilesView } from "./views/ProfilesView";
 import { SettingsView } from "./views/SettingsView";
+import { SoundboardView } from "./views/SoundboardView";
 import { StudioView } from "./views/StudioView";
 import { TelemetryView } from "./views/TelemetryView";
 
@@ -538,6 +539,19 @@ export default function App() {
         e.preventDefault();
         kage.emitLocalHotkey(s.hotkeyToggle);
         void handleToggleBuffer();
+      } else if (s.soundboardEnabled) {
+        if (s.soundboardStopAllHotkey && matchesShortcut(e, s.soundboardStopAllHotkey)) {
+          e.preventDefault();
+          void kage.soundboard.stopAll();
+          return;
+        }
+        const matchedSlot = s.soundboardSlots.find(
+          (slot) => slot.hotkey && matchesShortcut(e, slot.hotkey),
+        );
+        if (matchedSlot) {
+          e.preventDefault();
+          void kage.soundboard.play(matchedSlot.id);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1150,6 +1164,15 @@ export default function App() {
                   .then(setForeground)
                   .catch((e) => pushToast("err", "Foreground query failed", String(e)))
               }
+            />
+          )}
+
+          {!mac && tab === "soundboard" && (
+            <SoundboardView
+              settings={settings}
+              audioDevices={audioDevices}
+              onSettingsChange={setSettings}
+              onToast={pushToast}
             />
           )}
 

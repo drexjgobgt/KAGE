@@ -296,3 +296,14 @@ export function IconVoiceWave({ className = "w-4 h-4", ...props }: IconProps) {
     </svg>
   );
 }
+
+export function IconSoundboard({ className = "w-4 h-4", ...props }: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+      <rect x="3" y="3.5" width="5.5" height="5.5" rx="1.2" />
+      <rect x="11.5" y="3.5" width="5.5" height="5.5" rx="1.2" />
+      <rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2" />
+      <path d="M12.2 14.25v0M14.25 12.2v4.1M16.5 13.1v2.3" />
+    </svg>
+  );
+}
