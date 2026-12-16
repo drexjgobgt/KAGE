@@ -1991,6 +1991,721 @@ function sliderBar(parent, name, x, y, width, pct) {
   });
 }
 
+// =========================================================================
+// PAGE 5: Soundboard v2.4
+// =========================================================================
+const soundboardPage = addPage("Soundboard v2.4", "#050504");
+
+function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
+  const root = createFrame({
+    name: frameName,
+    x: xOffset,
+    y: 0,
+    width: 1280,
+    height: 800,
+    parent: soundboardPage,
+    props: { fill: C2.bg, clip: true },
+  });
+
+  // 38px TitleBar
+  const titlebar = createFrame({
+    name: `${frameName}-TitleBar`,
+    x: 0,
+    y: 0,
+    width: 1280,
+    height: 38,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: `${frameName}-TbDiv`, x: 0, y: 37, width: 1280, height: 1, parent: titlebar, props: { fill: C2.divider } });
+  text({ name: `${frameName}-TbBrand`, characters: "KAGE STUDIO", x: 16, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary, letterSpacing: 2 } });
+
+  rect({
+    name: `${frameName}-TbPill`,
+    x: 124,
+    y: 7,
+    width: 128,
+    height: 24,
+    parent: titlebar,
+    props: { fill: C2.okBg, cornerRadius: 6, stroke: C2.ok, strokeWeight: 1 },
+  });
+  circle({ name: `${frameName}-TbDot`, x: 134, y: 16, size: 6, parent: titlebar, props: { fill: C2.ok } });
+  text({ name: `${frameName}-TbPillTxt`, characters: "Replay On · 58s", x: 146, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.ok } });
+
+  text({
+    name: `${frameName}-TbSpec`,
+    characters: opts.specText ?? "1920x1080 · 60 fps · 12 Mbps",
+    x: 266,
+    y: 12,
+    parent: titlebar,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted },
+  });
+
+  rect({
+    name: `${frameName}-TagBadge`,
+    x: 802,
+    y: 7,
+    width: 212,
+    height: 24,
+    parent: titlebar,
+    props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 },
+  });
+  text({
+    name: `${frameName}-TagTxt`,
+    characters: opts.tagLabel ?? "SOUNDBOARD v2.4",
+    x: 818,
+    y: 12,
+    parent: titlebar,
+    props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent, letterSpacing: 1 },
+  });
+
+  rect({ name: `${frameName}-TbFolder`, x: 1030, y: 6, width: 100, height: 26, parent: titlebar, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${frameName}-TbFolderTxt`, characters: "Clips Folder", x: 1048, y: 12, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  text({ name: `${frameName}-TbWin`, characters: "_    []    x", x: 1188, y: 11, parent: titlebar, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // 204px Sidebar (height 694)
+  const sidebar = createFrame({
+    name: `${frameName}-Sidebar`,
+    x: 0,
+    y: 38,
+    width: 204,
+    height: 694,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: `${frameName}-SbDiv`, x: 203, y: 0, width: 1, height: 694, parent: sidebar, props: { fill: C2.divider } });
+  rect({ name: `${frameName}-SbLogo`, x: 14, y: 16, width: 32, height: 32, parent: sidebar, props: { fill: C2.surface, cornerRadius: 7, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: `${frameName}-SbLogoK`, characters: "K", x: 25, y: 22, parent: sidebar, props: { fontFamily: "Playfair Display", fontSize: 18, fill: C2.accent } });
+  text({ name: `${frameName}-SbName`, characters: "KAGE", x: 56, y: 14, parent: sidebar, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: `${frameName}-SbSub`, characters: "INSTANT REPLAY", x: 56, y: 38, parent: sidebar, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.4 } });
+
+  const navs = ["Studio", "Library", "Profiles", "Soundboard", "Telemetry", "Settings"];
+  navs.forEach((label, idx) => {
+    const ny = 68 + idx * 36;
+    const active = label === activeNav;
+    if (active) {
+      rect({
+        name: `${frameName}-NavAct-${label}`,
+        x: 12,
+        y: ny,
+        width: 180,
+        height: 32,
+        parent: sidebar,
+        props: { fill: C2.elevated, cornerRadius: 10, stroke: C2.borderControl, strokeWeight: 1 },
+      });
+    }
+    text({
+      name: `${frameName}-NavLbl-${label}`,
+      characters: label,
+      x: 28,
+      y: ny + 8,
+      parent: sidebar,
+      props: { fontFamily: "Inter", fontSize: 13, fill: active ? C2.text : C2.textSecondary },
+    });
+    if (label === "Library") {
+      rect({ name: `${frameName}-NavBadge`, x: 158, y: ny + 6, width: 24, height: 20, parent: sidebar, props: { fill: C2.surface, cornerRadius: 5, stroke: C2.divider, strokeWeight: 1 } });
+      text({ name: `${frameName}-NavBadgeTxt`, characters: "4", x: 167, y: ny + 9, parent: sidebar, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+    }
+  });
+
+  // Active Config Card
+  const cfgCard = createFrame({
+    name: `${frameName}-SbCfg`,
+    x: 12,
+    y: 298,
+    width: 180,
+    height: 82,
+    parent: sidebar,
+    props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: `${frameName}-SbCfgK`, characters: "ACTIVE CONFIG", x: 12, y: 10, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1.2 } });
+  text({ name: `${frameName}-SbCfgV`, characters: "Profile: Default", x: 12, y: 25, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 12, fill: C2.accent } });
+  text({ name: `${frameName}-SbCfgLive`, characters: "Live: 1080p · 60 fps · 12 Mbps", x: 12, y: 44, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: `${frameName}-SbCfgOk`, characters: opts.vmicSidebarLabel ?? "Virtual Mic: Off", x: 12, y: 61, parent: cfgCard, props: { fontFamily: "Inter", fontSize: 10, fill: opts.vmicSidebarColor ?? C2.textMuted } });
+
+  // Bottom Hardware Card
+  const hw = createFrame({
+    name: `${frameName}-SbHw`,
+    x: 12,
+    y: 570,
+    width: 180,
+    height: 112,
+    parent: sidebar,
+    props: { fill: C2.surface, cornerRadius: 12, stroke: C2.divider, strokeWeight: 1 },
+  });
+  [
+    ["Encoder", "NVIDIA NVENC", C2.text],
+    ["Buffer RAM", "88.2 MB", C2.textSecondary],
+    ["App RAM", "36.4 MB", C2.textSecondary],
+    ["Disk Free", "184.0 GB", C2.text],
+  ].forEach(([k, v, col], idx) => {
+    const ry = 12 + idx * 23;
+    text({ name: `${frameName}-HwK-${idx}`, characters: k, x: 12, y: ry, parent: hw, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+    text({ name: `${frameName}-HwV-${idx}`, characters: v, x: 90, y: ry, parent: hw, props: { fontFamily: "Inter", fontSize: 11, fill: col } });
+  });
+
+  // 68px Bottom TransportBar
+  const tb = createFrame({
+    name: `${frameName}-TransportBar`,
+    x: 0,
+    y: 732,
+    width: 1280,
+    height: 68,
+    parent: root,
+    props: { fill: C2.sidebar },
+  });
+  rect({ name: `${frameName}-TrDiv`, x: 0, y: 0, width: 1280, height: 1, parent: tb, props: { fill: C2.divider } });
+  circle({ name: `${frameName}-TrDot`, x: 18, y: 21, size: 8, parent: tb, props: { fill: C2.ok } });
+  text({ name: `${frameName}-TrMain`, characters: "Replay Buffer On · 58s / 60s (97%)", x: 34, y: 17, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: `${frameName}-TrSub`, characters: opts.transportSub ?? "60 fps · 12 Mbps · Buffer RAM 88.2 MB", x: 34, y: 38, parent: tb, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  rect({ name: `${frameName}-TrSave`, x: 800, y: 16, width: 162, height: 36, parent: tb, props: { fill: C2.accent, cornerRadius: 18 } });
+  text({ name: `${frameName}-TrSaveTxt`, characters: "Save Replay  Alt+C", x: 820, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.bg } });
+  rect({ name: `${frameName}-TrRec`, x: 974, y: 16, width: 116, height: 36, parent: tb, props: { fill: "#1A1212", cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: `${frameName}-TrRecTxt`, characters: "REC  Alt+R", x: 996, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 12, fill: C2.recText } });
+  rect({ name: `${frameName}-TrTog`, x: 1102, y: 16, width: 162, height: 36, parent: tb, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${frameName}-TrTogTxt`, characters: "Buffer Off  Alt+Shift+C", x: 1116, y: 26, parent: tb, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  const main = createFrame({
+    name: `${frameName}-Main`,
+    x: 204,
+    y: 38,
+    width: 1076,
+    height: 694,
+    parent: root,
+    props: { fill: C2.bg, clip: true },
+  });
+
+  return { root, main };
+}
+
+// =========================================================================
+// SB-01-Empty-Setup (1280x800)
+// =========================================================================
+{
+  const { main } = buildV24Shell("SB-01-Empty-Setup", 0, "Soundboard", {
+    tagLabel: "SOUNDBOARD v2.4 · SETUP",
+    vmicSidebarLabel: "Virtual Mic: Off",
+    vmicSidebarColor: C2.textMuted,
+  });
+
+  text({ name: "SB-01-Title", characters: "Soundboard", x: 24, y: 12, parent: main, props: { fontFamily: "Playfair Display", fontSize: 32, fill: C2.text } });
+  text({ name: "SB-01-Sub", characters: "Play sounds to Discord, Valorant, and your headphones. Zero CPU or RAM when off.", x: 24, y: 50, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // Top-right master switches strip (both Off)
+  const swBar = createFrame({
+    name: "SB-01-MasterBar",
+    x: 644,
+    y: 14,
+    width: 408,
+    height: 44,
+    parent: main,
+    props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "SB-01-SbLbl", characters: "Soundboard", x: 16, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  togglePill(swBar, "SB-01-SbSw", 104, 9, false);
+  rect({ name: "SB-01-SwDiv", x: 192, y: 10, width: 1, height: 24, parent: swBar, props: { fill: C2.divider } });
+  text({ name: "SB-01-VmLbl", characters: "Virtual Mic", x: 210, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  togglePill(swBar, "SB-01-VmSw", 292, 9, false);
+  rect({ name: "SB-01-IdleBadge", x: 370, y: 13, width: 28, height: 18, parent: swBar, props: { fill: C2.sidebar, cornerRadius: 4, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: "SB-01-IdleBadgeT", characters: "Off", x: 376, y: 16, parent: swBar, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted } });
+
+  // Expanded Setup Guide Card
+  const guideCard = bezelCard(main, "SB-01-GuideCard", 24, 74, 1028, 424);
+  text({ name: "SB-01-GuideH", characters: "Setup Guide", x: 18, y: 10, parent: guideCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  rect({ name: "SB-01-GuidePill", x: 136, y: 13, width: 92, height: 20, parent: guideCard, props: { fill: C2.warnBg, cornerRadius: 5, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "SB-01-GuidePillT", characters: "Setup needed", x: 146, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  text({ name: "SB-01-GuideSub", characters: "Follow these 6 steps once so friends hear your voice and sounds.", x: 242, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "SB-01-HideBtn", x: 914, y: 10, width: 84, height: 26, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 7, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-HideBtnT", characters: "Hide guide", x: 929, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+
+  // Left Column: Steps 1, 2, 3
+  // Step 1
+  const st1 = createFrame({ name: "SB-01-Step1", x: 18, y: 46, width: 482, height: 84, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-01-St1NumBg", x: 12, y: 12, width: 22, height: 22, parent: st1, props: { fill: C2.accentBg, cornerRadius: 11, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-01-St1Num", characters: "1", x: 20, y: 16, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  text({ name: "SB-01-St1Title", characters: "Install VB-Audio Virtual Cable", x: 42, y: 14, parent: st1, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "SB-01-St1Desc", characters: "Download and install the free driver, then restart Windows if the installer asks.", x: 42, y: 36, width: 286, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  rect({ name: "SB-01-St1Btn", x: 340, y: 26, width: 130, height: 30, parent: st1, props: { fill: C2.accentBg, cornerRadius: 7, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-01-St1BtnT", characters: "Download VB-Cable", x: 355, y: 35, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+
+  // Step 2
+  const st2 = createFrame({ name: "SB-01-Step2", x: 18, y: 140, width: 482, height: 84, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-01-St2NumBg", x: 12, y: 12, width: 22, height: 22, parent: st2, props: { fill: C2.warnBg, cornerRadius: 11, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "SB-01-St2Num", characters: "2", x: 20, y: 16, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  text({ name: "SB-01-St2Title", characters: "Check VB-Cable detection", x: 42, y: 14, parent: st2, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "SB-01-St2Stat", x: 42, y: 42, width: 158, height: 26, parent: st2, props: { fill: C2.warnBg, cornerRadius: 6, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "SB-01-St2StatT", characters: "VB-Cable not detected", x: 54, y: 49, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  rect({ name: "SB-01-St2Btn", x: 210, y: 42, width: 82, height: 26, parent: st2, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-St2BtnT", characters: "Re-check", x: 227, y: 49, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.text } });
+
+  // Step 3
+  const st3 = createFrame({ name: "SB-01-Step3", x: 18, y: 234, width: 482, height: 92, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-01-St3NumBg", x: 12, y: 12, width: 22, height: 22, parent: st3, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-St3Num", characters: "3", x: 20, y: 16, parent: st3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: "SB-01-St3Title", characters: "Turn on Virtual Mic in KAGE", x: 42, y: 14, parent: st3, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "SB-01-St3Desc", characters: "Pick your real microphone and turn Virtual Mic on. Your AI Denoise settings from Settings apply automatically.", x: 42, y: 36, width: 424, parent: st3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+
+  // Right Column: Steps 4, 5, 6
+  // Step 4 (Discord)
+  const st4 = createFrame({ name: "SB-01-Step4", x: 514, y: 46, width: 484, height: 104, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-01-St4NumBg", x: 12, y: 12, width: 22, height: 22, parent: st4, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-St4Num", characters: "4", x: 19, y: 16, parent: st4, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: "SB-01-St4Title", characters: "Discord: Input = CABLE Output (VB-Audio Virtual Cable)", x: 42, y: 14, parent: st4, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({
+    name: "SB-01-St4Desc",
+    characters: "Settings -> Voice -> Input Device. Required: set Input Mode to Voice Activity and turn off Discord Krisp (KAGE AI Denoise already cleans your mic; Krisp would filter sounds out).",
+    x: 42,
+    y: 36,
+    width: 428,
+    parent: st4,
+    props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary },
+  });
+
+  // Step 5 (Valorant)
+  const st5 = createFrame({ name: "SB-01-Step5", x: 514, y: 160, width: 484, height: 102, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-01-St5NumBg", x: 12, y: 12, width: 22, height: 22, parent: st5, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-St5Num", characters: "5", x: 19, y: 16, parent: st5, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: "SB-01-St5Title", characters: "Valorant: Voice Chat Input = CABLE Output", x: 42, y: 14, parent: st5, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({
+    name: "SB-01-St5Desc",
+    characters: "Required for teammates to hear sounds: use open mic / voice activation instead of push-to-talk. With push-to-talk, sounds only go through while the talk key is held — KAGE cannot change that.",
+    x: 42,
+    y: 36,
+    width: 428,
+    parent: st5,
+    props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary },
+  });
+
+  // Step 6 (Test chime)
+  const st6 = createFrame({ name: "SB-01-Step6", x: 514, y: 272, width: 484, height: 54, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-01-St6NumBg", x: 12, y: 15, width: 22, height: 22, parent: st6, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-St6Num", characters: "6", x: 19, y: 19, parent: st6, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: "SB-01-St6Title", characters: "Test your sound", x: 42, y: 10, parent: st6, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "SB-01-St6Desc", characters: "Plays a short chime into Virtual Mic and headphones.", x: 42, y: 28, parent: st6, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  rect({ name: "SB-01-St6Btn", x: 392, y: 13, width: 78, height: 28, parent: st6, props: { fill: C2.accentBg, cornerRadius: 7, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-01-St6BtnT", characters: "Test", x: 419, y: 21, parent: st6, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+
+  // Warning box about silence
+  const warnBox = createFrame({
+    name: "SB-01-SilenceWarn",
+    x: 18,
+    y: 338,
+    width: 980,
+    height: 58,
+    parent: guideCard,
+    props: { fill: C2.warnBg, cornerRadius: 8, stroke: C2.warn, strokeWeight: 1 },
+  });
+  text({ name: "SB-01-WarnK", characters: "IMPORTANT", x: 14, y: 10, parent: warnBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.warn, letterSpacing: 1.2 } });
+  text({
+    name: "SB-01-WarnT",
+    characters: "If KAGE is closed or Virtual Mic is off, your friends will hear silence. Switch Discord back to your real mic, or keep KAGE running.",
+    x: 14,
+    y: 28,
+    width: 952,
+    parent: warnBox,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.text },
+  });
+
+  // Empty Slot Grid Card
+  const emptyCard = bezelCard(main, "SB-01-SlotsCard", 24, 510, 1028, 172);
+  text({ name: "SB-01-SlotsH", characters: "Sound Slots", x: 18, y: 10, parent: emptyCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  text({ name: "SB-01-SlotsCount", characters: "0 sounds", x: 140, y: 16, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  text({ name: "SB-01-StopLbl", characters: "Stop all hotkey", x: 670, y: 16, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "SB-01-StopKey", x: 762, y: 10, width: 70, height: 26, parent: emptyCard, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-01-StopKeyT", characters: "Alt+0", x: 781, y: 17, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  rect({ name: "SB-01-AddTopBtn", x: 846, y: 10, width: 152, height: 28, parent: emptyCard, props: { fill: C2.accent, cornerRadius: 14 } });
+  text({ name: "SB-01-AddTopBtnT", characters: "+ Add sound", x: 884, y: 18, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+
+  const emptyBox = createFrame({
+    name: "SB-01-EmptyBox",
+    x: 18,
+    y: 48,
+    width: 980,
+    height: 98,
+    parent: emptyCard,
+    props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "SB-01-EmptyTitle", characters: "No sounds added yet", x: 422, y: 16, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+  text({ name: "SB-01-EmptyHint", characters: "Add WAV, MP3, OGG, or FLAC sounds up to 15 seconds and pick a hotkey with Alt, Ctrl, or Win.", x: 222, y: 38, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  rect({ name: "SB-01-EmptyBtn", x: 428, y: 60, width: 124, height: 28, parent: emptyBox, props: { fill: C2.accent, cornerRadius: 14 } });
+  text({ name: "SB-01-EmptyBtnT", characters: "Add sound", x: 460, y: 68, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+}
+
+// =========================================================================
+// SB-02-Ready (1280x800)
+// =========================================================================
+{
+  const { main } = buildV24Shell("SB-02-Ready", 1360, "Soundboard", {
+    tagLabel: "SOUNDBOARD v2.4 · READY",
+    specText: "1920x1080 · 60 fps · 12 Mbps · Virtual Mic Running",
+    vmicSidebarLabel: "Virtual Mic: Running",
+    vmicSidebarColor: C2.ok,
+    transportSub: "60 fps · 12 Mbps · Virtual Mic Running · 6 sounds",
+  });
+
+  text({ name: "SB-02-Title", characters: "Soundboard", x: 24, y: 12, parent: main, props: { fontFamily: "Playfair Display", fontSize: 32, fill: C2.text } });
+  text({ name: "SB-02-Sub", characters: "Press a slot hotkey in-game to play sounds to Discord, Valorant, and your headphones.", x: 24, y: 48, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // Top-right master switches strip (both On)
+  const swBar = createFrame({
+    name: "SB-02-MasterBar",
+    x: 616,
+    y: 14,
+    width: 436,
+    height: 44,
+    parent: main,
+    props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "SB-02-SbLbl", characters: "Soundboard", x: 16, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  togglePill(swBar, "SB-02-SbSw", 104, 9, true);
+  rect({ name: "SB-02-SwDiv", x: 192, y: 10, width: 1, height: 24, parent: swBar, props: { fill: C2.divider } });
+  text({ name: "SB-02-VmLbl", characters: "Virtual Mic", x: 210, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  togglePill(swBar, "SB-02-VmSw", 292, 9, true);
+  rect({ name: "SB-02-RunPill", x: 370, y: 12, width: 54, height: 20, parent: swBar, props: { fill: C2.okBg, cornerRadius: 5, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "SB-02-RunPillT", characters: "Live", x: 386, y: 16, parent: swBar, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+
+  // Collapsed Setup Guide bar with "Setup complete"
+  const guideCollapsed = createFrame({
+    name: "SB-02-GuideCollapsed",
+    x: 24,
+    y: 70,
+    width: 1028,
+    height: 42,
+    parent: main,
+    props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+  });
+  rect({ name: "SB-02-CompletePill", x: 14, y: 10, width: 112, height: 22, parent: guideCollapsed, props: { fill: C2.okBg, cornerRadius: 5, stroke: C2.ok, strokeWeight: 1 } });
+  circle({ name: "SB-02-CompleteDot", x: 24, y: 18, size: 6, parent: guideCollapsed, props: { fill: C2.ok } });
+  text({ name: "SB-02-CompleteT", characters: "Setup complete", x: 36, y: 15, parent: guideCollapsed, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+  text({ name: "SB-02-CompleteInfo", characters: "VB-Cable detected · Virtual Mic running · Discord & Valorant receive voice + sounds.", x: 140, y: 15, parent: guideCollapsed, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "SB-02-TestBtn", x: 842, y: 8, width: 72, height: 26, parent: guideCollapsed, props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-02-TestBtnT", characters: "Test", x: 866, y: 15, parent: guideCollapsed, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  rect({ name: "SB-02-ShowGuideBtn", x: 924, y: 8, width: 90, height: 26, parent: guideCollapsed, props: { fill: C2.sidebar, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-02-ShowGuideT", characters: "Show guide", x: 938, y: 15, parent: guideCollapsed, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+
+  // Left Middle Card: Virtual Mic (Running)
+  const vmCard = bezelCard(main, "SB-02-VirtualMicCard", 24, 122, 504, 176);
+  text({ name: "SB-02-VmH", characters: "Virtual Mic", x: 16, y: 10, parent: vmCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  rect({ name: "SB-02-VmStat", x: 124, y: 13, width: 70, height: 20, parent: vmCard, props: { fill: C2.okBg, cornerRadius: 5, stroke: C2.ok, strokeWeight: 1 } });
+  circle({ name: "SB-02-VmStatDot", x: 133, y: 20, size: 6, parent: vmCard, props: { fill: C2.ok } });
+  text({ name: "SB-02-VmStatT", characters: "Running", x: 144, y: 17, parent: vmCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.ok } });
+  togglePill(vmCard, "SB-02-VmCardSw", 408, 10, true);
+
+  rect({ name: "SB-02-MicSel", x: 16, y: 46, width: 460, height: 30, parent: vmCard, props: { fill: C2.bg, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-02-MicSelT", characters: "Shure MV7 USB Microphone (Default)", x: 28, y: 54, parent: vmCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "SB-02-MicSelArr", characters: "v", x: 458, y: 54, parent: vmCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  const meterBox = createFrame({
+    name: "SB-02-MeterBox",
+    x: 16,
+    y: 86,
+    width: 460,
+    height: 64,
+    parent: vmCard,
+    props: { fill: C2.bg, cornerRadius: 8, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "SB-02-MeterK", characters: "MIC LEVEL · AI DENOISE ON", x: 12, y: 9, parent: meterBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1 } });
+  rect({ name: "SB-02-MeterVoice", x: 176, y: 7, width: 84, height: 16, parent: meterBox, props: { fill: C2.okBg, cornerRadius: 4, stroke: C2.ok, strokeWeight: 1 } });
+  text({ name: "SB-02-MeterVoiceT", characters: "VOICE ACTIVE", x: 184, y: 10, parent: meterBox, props: { fontFamily: "Inter", fontSize: 8, fill: C2.ok } });
+  text({ name: "SB-02-MeterDb", characters: "-22 dB", x: 410, y: 9, parent: meterBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  rect({ name: "SB-02-MeterBg", x: 12, y: 30, width: 436, height: 10, parent: meterBox, props: { fill: C2.elevated, cornerRadius: 5, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: "SB-02-MeterFloor", x: 12, y: 30, width: 152, height: 10, parent: meterBox, props: { fill: "#6B5744", cornerRadius: 5 } });
+  rect({ name: "SB-02-MeterOut", x: 12, y: 30, width: 286, height: 10, parent: meterBox, props: { fill: C2.ok, cornerRadius: 5 } });
+  text({ name: "SB-02-MeterHint", characters: "Sent to CABLE Input · Restores automatically when KAGE launches", x: 12, y: 46, parent: meterBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted } });
+
+  // Right Middle Card: Audio & Monitor
+  const audCard = bezelCard(main, "SB-02-AudioCard", 548, 122, 504, 176);
+  text({ name: "SB-02-MonLbl", characters: "Hear sounds myself", x: 16, y: 12, parent: audCard, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+  text({ name: "SB-02-MonHint", characters: "Plays to your headphones (monitored sounds also appear in saved clips).", x: 16, y: 31, width: 376, parent: audCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  togglePill(audCard, "SB-02-MonSw", 408, 10, true);
+
+  rect({ name: "SB-02-AudDiv", x: 16, y: 52, width: 460, height: 1, parent: audCard, props: { fill: C2.divider } });
+
+  text({ name: "SB-02-VolMeLbl", characters: "Volume for me", x: 16, y: 62, parent: audCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "SB-02-VolMeVal", characters: "80%", x: 448, y: 62, parent: audCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  sliderBar(audCard, "SB-02-VolMeSlider", 16, 80, 460, 80);
+
+  text({ name: "SB-02-VolFrLbl", characters: "Volume to friends", x: 16, y: 108, parent: audCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+  text({ name: "SB-02-VolFrVal", characters: "80%", x: 448, y: 108, parent: audCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  sliderBar(audCard, "SB-02-VolFrSlider", 16, 126, 460, 80);
+
+  // Bottom Sound Slots Grid Card (6 slot cards)
+  const slotsCard = bezelCard(main, "SB-02-SlotsCard", 24, 308, 1028, 374);
+  text({ name: "SB-02-SlotsH", characters: "Sound Slots", x: 18, y: 10, parent: slotsCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  text({ name: "SB-02-SlotsMeta", characters: "6 sounds", x: 140, y: 16, parent: slotsCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  text({ name: "SB-02-StopLbl", characters: "Stop all hotkey", x: 590, y: 16, parent: slotsCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "SB-02-StopChip", x: 682, y: 10, width: 70, height: 26, parent: slotsCard, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-02-StopChipT", characters: "Alt+0", x: 701, y: 17, parent: slotsCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  rect({ name: "SB-02-StopBtn", x: 762, y: 10, width: 88, height: 26, parent: slotsCard, props: { fill: C2.recBg, cornerRadius: 6, stroke: C2.rec, strokeWeight: 1 } });
+  text({ name: "SB-02-StopBtnT", characters: "Stop all", x: 785, y: 17, parent: slotsCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+  rect({ name: "SB-02-AddBtn", x: 860, y: 9, width: 138, height: 28, parent: slotsCard, props: { fill: C2.accent, cornerRadius: 14 } });
+  text({ name: "SB-02-AddBtnT", characters: "+ Add sound", x: 891, y: 17, parent: slotsCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+
+  const sampleSlots = [
+    { name: "Airhorn", file: "airhorn.wav · 0:03", key: "Alt+1", vol: 100, playing: true },
+    { name: "Clutch Bell", file: "clutch_bell.mp3 · 0:02", key: "Alt+2", vol: 85, playing: false },
+    { name: "Vine Boom", file: "vine_boom.ogg · 0:01", key: "Alt+3", vol: 90, playing: false },
+    { name: "Sad Trombone", file: "sad_trombone.wav · 0:04", key: "Alt+4", vol: 75, playing: false },
+    { name: "Victory Horn", file: "victory_horn.flac · 0:05", key: "Alt+5", vol: 100, playing: false },
+    { name: "Bruh", file: "bruh.mp3 · 0:01", key: "Alt+6", vol: 80, playing: false },
+  ];
+
+  sampleSlots.forEach((slot, idx) => {
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const sx = 18 + col * 331;
+    const sy = 50 + row * 154;
+    const card = createFrame({
+      name: `SB-02-Slot-${idx}`,
+      x: sx,
+      y: sy,
+      width: 318,
+      height: 142,
+      parent: slotsCard,
+      props: {
+        fill: C2.sidebar,
+        cornerRadius: 10,
+        stroke: slot.playing ? C2.accent : C2.divider,
+        strokeWeight: 1,
+      },
+    });
+    text({ name: `SB-02-SlotN-${idx}`, characters: slot.name, x: 14, y: 12, parent: card, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+    rect({
+      name: `SB-02-SlotK-${idx}`,
+      x: 234,
+      y: 10,
+      width: 70,
+      height: 24,
+      parent: card,
+      props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 },
+    });
+    text({ name: `SB-02-SlotKT-${idx}`, characters: slot.key, x: 251, y: 16, parent: card, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+    text({ name: `SB-02-SlotF-${idx}`, characters: slot.file, x: 14, y: 34, parent: card, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+
+    text({ name: `SB-02-SlotVL-${idx}`, characters: "Volume", x: 14, y: 56, parent: card, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+    text({ name: `SB-02-SlotVV-${idx}`, characters: `${slot.vol}%`, x: 274, y: 56, parent: card, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+    sliderBar(card, `SB-02-SlotVS-${idx}`, 14, 72, 282, slot.vol);
+
+    rect({
+      name: `SB-02-SlotPlay-${idx}`,
+      x: 14,
+      y: 100,
+      width: 196,
+      height: 28,
+      parent: card,
+      props: {
+        fill: slot.playing ? C2.accentBg : C2.elevated,
+        cornerRadius: 7,
+        stroke: slot.playing ? C2.accent : C2.borderControl,
+        strokeWeight: 1,
+      },
+    });
+    text({
+      name: `SB-02-SlotPlayT-${idx}`,
+      characters: slot.playing ? "Playing..." : "Play",
+      x: slot.playing ? 86 : 99,
+      y: 108,
+      parent: card,
+      props: { fontFamily: "Inter", fontSize: 11, fill: slot.playing ? C2.accent : C2.text },
+    });
+    rect({
+      name: `SB-02-SlotDel-${idx}`,
+      x: 220,
+      y: 100,
+      width: 84,
+      height: 28,
+      parent: card,
+      props: { fill: C2.surface, cornerRadius: 7, stroke: C2.divider, strokeWeight: 1 },
+    });
+    text({ name: `SB-02-SlotDelT-${idx}`, characters: "Delete", x: 244, y: 108, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  });
+}
+
+// =========================================================================
+// SB-03-States (1280x800)
+// =========================================================================
+{
+  const { main } = buildV24Shell("SB-03-States", 2720, "Soundboard", {
+    tagLabel: "SOUNDBOARD v2.4 · STATES",
+    vmicSidebarLabel: "Virtual Mic: Attention",
+    vmicSidebarColor: C2.warn,
+  });
+
+  text({ name: "SB-03-Title", characters: "Soundboard States & Errors", x: 24, y: 12, parent: main, props: { fontFamily: "Playfair Display", fontSize: 32, fill: C2.text } });
+  text({ name: "SB-03-Sub", characters: "Plain-language status badges, hotkey conflict feedback, silence notices, and file validation.", x: 24, y: 48, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  // Top Card: Virtual Mic Card States (4 states)
+  const vmStatesCard = bezelCard(main, "SB-03-VmStatesCard", 24, 72, 1028, 264);
+  text({ name: "SB-03-VmStatesH", characters: "Virtual Mic Card States", x: 18, y: 10, parent: vmStatesCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  text({ name: "SB-03-VmStatesSub", characters: "Clear recovery guidance whenever VB-Cable, the microphone, or Windows speaker output needs attention.", x: 236, y: 16, parent: vmStatesCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  const vmStates = [
+    {
+      title: "Virtual Mic",
+      badge: "VB-Cable not found",
+      badgeW: 132,
+      bg: C2.warnBg,
+      col: C2.warn,
+      desc: "Install VB-Audio Virtual Cable, then click Re-check so Discord and Valorant can use it.",
+      action: "Download VB-Cable",
+      x: 18,
+      y: 44,
+    },
+    {
+      title: "Virtual Mic",
+      badge: "Microphone not found",
+      badgeW: 146,
+      bg: C2.warnBg,
+      col: C2.warn,
+      desc: "Your selected microphone was unplugged or disabled. Reconnect it or choose another mic.",
+      action: "Pick microphone",
+      x: 516,
+      y: 44,
+    },
+    {
+      title: "Virtual Mic",
+      badge: "CABLE Input is set as your speakers",
+      badgeW: 222,
+      bg: C2.recBg,
+      col: C2.recText,
+      desc: "Virtual Mic stopped to prevent echo. Set Windows default playback back to your headphones.",
+      action: "Re-check",
+      x: 18,
+      y: 148,
+    },
+    {
+      title: "Virtual Mic",
+      badge: "Error",
+      badgeW: 54,
+      bg: C2.recBg,
+      col: C2.recText,
+      desc: "Audio device disconnected unexpectedly. Retrying automatically in a few seconds.",
+      action: "Retry now",
+      x: 516,
+      y: 148,
+    },
+  ];
+
+  vmStates.forEach((st, idx) => {
+    const box = createFrame({
+      name: `SB-03-VmBox-${idx}`,
+      x: st.x,
+      y: st.y,
+      width: 482,
+      height: 92,
+      parent: vmStatesCard,
+      props: { fill: C2.sidebar, cornerRadius: 9, stroke: st.col, strokeWeight: 1 },
+    });
+    text({ name: `SB-03-VmT-${idx}`, characters: st.title, x: 14, y: 12, parent: box, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+    rect({ name: `SB-03-VmP-${idx}`, x: 92, y: 9, width: st.badgeW, height: 22, parent: box, props: { fill: st.bg, cornerRadius: 5, stroke: st.col, strokeWeight: 1 } });
+    text({ name: `SB-03-VmPT-${idx}`, characters: st.badge, x: 102, y: 14, parent: box, props: { fontFamily: "Inter", fontSize: 10, fill: st.col } });
+    text({ name: `SB-03-VmD-${idx}`, characters: st.desc, x: 14, y: 38, width: 326, parent: box, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+    rect({ name: `SB-03-VmA-${idx}`, x: 350, y: 52, width: 118, height: 26, parent: box, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+    const actTextX = 350 + Math.max(10, Math.round((118 - st.action.length * 5.6) / 2));
+    text({ name: `SB-03-VmAT-${idx}`, characters: st.action, x: actTextX, y: 59, parent: box, props: { fontFamily: "Inter", fontSize: 10, fill: C2.text } });
+  });
+
+  // Bottom Left Card: Hotkey Conflict & Shift-Only Guard
+  const conflictCard = bezelCard(main, "SB-03-ConflictCard", 24, 348, 504, 334);
+  text({ name: "SB-03-ConfH", characters: "Hotkey Conflicts & Rules", x: 18, y: 10, parent: conflictCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+
+  const confSlot = createFrame({
+    name: "SB-03-ConfSlot",
+    x: 18,
+    y: 44,
+    width: 456,
+    height: 142,
+    parent: conflictCard,
+    props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.recText, strokeWeight: 1 },
+  });
+  text({ name: "SB-03-CSName", characters: "Airhorn", x: 14, y: 12, parent: confSlot, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+  rect({ name: "SB-03-CSBadge", x: 74, y: 11, width: 68, height: 18, parent: confSlot, props: { fill: C2.recBg, cornerRadius: 4, stroke: C2.recText, strokeWeight: 1 } });
+  text({ name: "SB-03-CSBadgeT", characters: "CONFLICT", x: 82, y: 14, parent: confSlot, props: { fontFamily: "Inter", fontSize: 9, fill: C2.recText } });
+  rect({ name: "SB-03-CSKey", x: 368, y: 10, width: 74, height: 26, parent: confSlot, props: { fill: C2.recBg, cornerRadius: 6, stroke: C2.recText, strokeWeight: 1 } });
+  text({ name: "SB-03-CSKeyT", characters: "Alt+C", x: 388, y: 17, parent: confSlot, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+  text({ name: "SB-03-CSFile", characters: "airhorn.wav · 0:03", x: 14, y: 34, parent: confSlot, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  rect({ name: "SB-03-CSErr", x: 14, y: 58, width: 428, height: 34, parent: confSlot, props: { fill: C2.recBg, cornerRadius: 7, stroke: C2.recText, strokeWeight: 1 } });
+  text({ name: "SB-03-CSErrT", characters: "Conflicts with Save replay", x: 26, y: 69, parent: confSlot, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+  text({ name: "SB-03-CSNote", characters: "Previous binding is kept automatically until you pick an unused hotkey.", x: 14, y: 106, parent: confSlot, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+
+  const shiftBox = createFrame({
+    name: "SB-03-ShiftBox",
+    x: 18,
+    y: 198,
+    width: 456,
+    height: 110,
+    parent: conflictCard,
+    props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.warn, strokeWeight: 1 },
+  });
+  text({ name: "SB-03-ShLbl", characters: "Modifier required (Alt, Ctrl, or Win)", x: 14, y: 12, parent: shiftBox, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "SB-03-ShChip", x: 368, y: 10, width: 74, height: 24, parent: shiftBox, props: { fill: C2.warnBg, cornerRadius: 6, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: "SB-03-ShChipT", characters: "Shift+1", x: 384, y: 16, parent: shiftBox, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  rect({ name: "SB-03-ShErr", x: 14, y: 44, width: 428, height: 50, parent: shiftBox, props: { fill: C2.warnBg, cornerRadius: 7, stroke: C2.warn, strokeWeight: 1 } });
+  text({
+    name: "SB-03-ShErrT",
+    characters: "Add Alt, Ctrl or Win to this hotkey (Shift alone is used for walking in games).",
+    x: 26,
+    y: 54,
+    width: 404,
+    parent: shiftBox,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.warn },
+  });
+
+  // Bottom Right Card: Notices & File Errors
+  const noticeCard = bezelCard(main, "SB-03-NoticeCard", 548, 348, 504, 334);
+  text({ name: "SB-03-NotH", characters: "Notices & File Errors", x: 18, y: 10, parent: noticeCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+
+  const offNotice = createFrame({
+    name: "SB-03-OffNotice",
+    x: 18,
+    y: 44,
+    width: 456,
+    height: 82,
+    parent: noticeCard,
+    props: { fill: C2.warnBg, cornerRadius: 10, stroke: C2.warn, strokeWeight: 1 },
+  });
+  text({ name: "SB-03-OffK", characters: "VIRTUAL MIC OFF", x: 14, y: 10, parent: offNotice, props: { fontFamily: "Inter", fontSize: 9, fill: C2.warn, letterSpacing: 1 } });
+  text({ name: "SB-03-OffT", characters: "Friends can't hear this — Virtual Mic is off", x: 14, y: 28, parent: offNotice, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: "SB-03-OffSub", characters: "Hotkeys still play to your headphones while Virtual Mic is off.", x: 14, y: 50, parent: offNotice, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+
+  const tooLongBox = createFrame({
+    name: "SB-03-TooLong",
+    x: 18,
+    y: 138,
+    width: 456,
+    height: 82,
+    parent: noticeCard,
+    props: { fill: C2.recBg, cornerRadius: 10, stroke: C2.recText, strokeWeight: 1 },
+  });
+  text({ name: "SB-03-LongK", characters: "SOUND TOO LONG (MAX 15 SECONDS)", x: 14, y: 10, parent: tooLongBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.recText, letterSpacing: 1 } });
+  text({
+    name: "SB-03-LongT",
+    characters: "This sound is longer than 15 seconds. Trim it first, then add it again.",
+    x: 14,
+    y: 30,
+    width: 428,
+    parent: tooLongBox,
+    props: { fontFamily: "Inter", fontSize: 11, fill: C2.text },
+  });
+
+  const missingBox = createFrame({
+    name: "SB-03-Missing",
+    x: 18,
+    y: 232,
+    width: 456,
+    height: 76,
+    parent: noticeCard,
+    props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.recText, strokeWeight: 1 },
+  });
+  text({ name: "SB-03-MissN", characters: "Victory Horn", x: 14, y: 12, parent: missingBox, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: "SB-03-MissTag", x: 104, y: 11, width: 64, height: 18, parent: missingBox, props: { fill: C2.recBg, cornerRadius: 4, stroke: C2.recText, strokeWeight: 1 } });
+  text({ name: "SB-03-MissTagT", characters: "MISSING", x: 114, y: 14, parent: missingBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.recText } });
+  text({ name: "SB-03-MissT", characters: "Sound file is missing. Add it again.", x: 14, y: 40, parent: missingBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
+}
+
 const outPath = path.join(__dirname, "kage_commands.json");
 fs.writeFileSync(outPath, JSON.stringify(cmds, null, 2));
 console.log(`Wrote ${cmds.length} FigCraft commands (lastId=${nextId - 1}) to ${outPath}`);

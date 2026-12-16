@@ -22250,5 +22250,7258 @@
         "fill": "#B5AA9F"
       }
     }
+  },
+  {
+    "command": "page.add",
+    "params": {
+      "name": "Soundboard v2.4"
+    }
+  },
+  {
+    "command": "page.setBackground",
+    "params": {
+      "id": 1443,
+      "color": "#050504"
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "parent": 1443,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TitleBar",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 38,
+      "parent": 1444,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbDiv",
+      "x": 0,
+      "y": 37,
+      "width": 1280,
+      "height": 1,
+      "parent": 1445,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbBrand",
+      "characters": "KAGE STUDIO",
+      "x": 16,
+      "y": 12,
+      "parent": 1445,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F",
+        "letterSpacing": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbPill",
+      "x": 124,
+      "y": 7,
+      "width": 128,
+      "height": 24,
+      "parent": 1445,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbDot",
+      "x": 134,
+      "y": 16,
+      "width": 6,
+      "height": 6,
+      "parent": 1445,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbPillTxt",
+      "characters": "Replay On · 58s",
+      "x": 146,
+      "y": 12,
+      "parent": 1445,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbSpec",
+      "characters": "1920x1080 · 60 fps · 12 Mbps",
+      "x": 266,
+      "y": 12,
+      "parent": 1445,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TagBadge",
+      "x": 802,
+      "y": 7,
+      "width": 212,
+      "height": 24,
+      "parent": 1445,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TagTxt",
+      "characters": "SOUNDBOARD v2.4 · SETUP",
+      "x": 818,
+      "y": 12,
+      "parent": 1445,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbFolder",
+      "x": 1030,
+      "y": 6,
+      "width": 100,
+      "height": 26,
+      "parent": 1445,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbFolderTxt",
+      "characters": "Clips Folder",
+      "x": 1048,
+      "y": 12,
+      "parent": 1445,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TbWin",
+      "characters": "_    []    x",
+      "x": 1188,
+      "y": 11,
+      "parent": 1445,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-Sidebar",
+      "x": 0,
+      "y": 38,
+      "width": 204,
+      "height": 694,
+      "parent": 1444,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbDiv",
+      "x": 203,
+      "y": 0,
+      "width": 1,
+      "height": 694,
+      "parent": 1457,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbLogo",
+      "x": 14,
+      "y": 16,
+      "width": 32,
+      "height": 32,
+      "parent": 1457,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbLogoK",
+      "characters": "K",
+      "x": 25,
+      "y": 22,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 18,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbName",
+      "characters": "KAGE",
+      "x": 56,
+      "y": 14,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbSub",
+      "characters": "INSTANT REPLAY",
+      "x": 56,
+      "y": 38,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.4
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavLbl-Studio",
+      "characters": "Studio",
+      "x": 28,
+      "y": 76,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavLbl-Library",
+      "characters": "Library",
+      "x": 28,
+      "y": 112,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavBadge",
+      "x": 158,
+      "y": 110,
+      "width": 24,
+      "height": 20,
+      "parent": 1457,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 5,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavBadgeTxt",
+      "characters": "4",
+      "x": 167,
+      "y": 113,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavLbl-Profiles",
+      "characters": "Profiles",
+      "x": 28,
+      "y": 148,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavAct-Soundboard",
+      "x": 12,
+      "y": 176,
+      "width": 180,
+      "height": 32,
+      "parent": 1457,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 10,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavLbl-Soundboard",
+      "characters": "Soundboard",
+      "x": 28,
+      "y": 184,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavLbl-Telemetry",
+      "characters": "Telemetry",
+      "x": 28,
+      "y": 220,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-NavLbl-Settings",
+      "characters": "Settings",
+      "x": 28,
+      "y": 256,
+      "parent": 1457,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbCfg",
+      "x": 12,
+      "y": 298,
+      "width": 180,
+      "height": 82,
+      "parent": 1457,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbCfgK",
+      "characters": "ACTIVE CONFIG",
+      "x": 12,
+      "y": 10,
+      "parent": 1472,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbCfgV",
+      "characters": "Profile: Default",
+      "x": 12,
+      "y": 25,
+      "parent": 1472,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbCfgLive",
+      "characters": "Live: 1080p · 60 fps · 12 Mbps",
+      "x": 12,
+      "y": 44,
+      "parent": 1472,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbCfgOk",
+      "characters": "Virtual Mic: Off",
+      "x": 12,
+      "y": 61,
+      "parent": 1472,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-SbHw",
+      "x": 12,
+      "y": 570,
+      "width": 180,
+      "height": 112,
+      "parent": 1457,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwK-0",
+      "characters": "Encoder",
+      "x": 12,
+      "y": 12,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwV-0",
+      "characters": "NVIDIA NVENC",
+      "x": 90,
+      "y": 12,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwK-1",
+      "characters": "Buffer RAM",
+      "x": 12,
+      "y": 35,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwV-1",
+      "characters": "88.2 MB",
+      "x": 90,
+      "y": 35,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwK-2",
+      "characters": "App RAM",
+      "x": 12,
+      "y": 58,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwV-2",
+      "characters": "36.4 MB",
+      "x": 90,
+      "y": 58,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwK-3",
+      "characters": "Disk Free",
+      "x": 12,
+      "y": 81,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-HwV-3",
+      "characters": "184.0 GB",
+      "x": 90,
+      "y": 81,
+      "parent": 1477,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TransportBar",
+      "x": 0,
+      "y": 732,
+      "width": 1280,
+      "height": 68,
+      "parent": 1444,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrDiv",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 1,
+      "parent": 1486,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrDot",
+      "x": 18,
+      "y": 21,
+      "width": 8,
+      "height": 8,
+      "parent": 1486,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrMain",
+      "characters": "Replay Buffer On · 58s / 60s (97%)",
+      "x": 34,
+      "y": 17,
+      "parent": 1486,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrSub",
+      "characters": "60 fps · 12 Mbps · Buffer RAM 88.2 MB",
+      "x": 34,
+      "y": 38,
+      "parent": 1486,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrSave",
+      "x": 800,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1486,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 18
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrSaveTxt",
+      "characters": "Save Replay  Alt+C",
+      "x": 820,
+      "y": 26,
+      "parent": 1486,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrRec",
+      "x": 974,
+      "y": 16,
+      "width": 116,
+      "height": 36,
+      "parent": 1486,
+      "props": {
+        "fill": "#1A1212",
+        "cornerRadius": 6,
+        "stroke": "#C92A32",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrRecTxt",
+      "characters": "REC  Alt+R",
+      "x": 996,
+      "y": 26,
+      "parent": 1486,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrTog",
+      "x": 1102,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1486,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-TrTogTxt",
+      "characters": "Buffer Off  Alt+Shift+C",
+      "x": 1116,
+      "y": 26,
+      "parent": 1486,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Empty-Setup-Main",
+      "x": 204,
+      "y": 38,
+      "width": 1076,
+      "height": 694,
+      "parent": 1444,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Title",
+      "characters": "Soundboard",
+      "x": 24,
+      "y": 12,
+      "parent": 1497,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 32,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-Sub",
+      "characters": "Play sounds to Discord, Valorant, and your headphones. Zero CPU or RAM when off.",
+      "x": 24,
+      "y": 50,
+      "parent": 1497,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-MasterBar",
+      "x": 644,
+      "y": 14,
+      "width": 408,
+      "height": 44,
+      "parent": 1497,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-SbLbl",
+      "characters": "Soundboard",
+      "x": 16,
+      "y": 15,
+      "parent": 1500,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-SbSw-Bg",
+      "x": 104,
+      "y": 9,
+      "width": 68,
+      "height": 26,
+      "parent": 1500,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 13,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-01-SbSw-Knob",
+      "x": 110,
+      "y": 14,
+      "width": 16,
+      "height": 16,
+      "parent": 1500,
+      "props": {
+        "fill": "#6E655E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-SbSw-Txt",
+      "characters": "OFF",
+      "x": 138,
+      "y": 15,
+      "parent": 1500,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-SwDiv",
+      "x": 192,
+      "y": 10,
+      "width": 1,
+      "height": 24,
+      "parent": 1500,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-VmLbl",
+      "characters": "Virtual Mic",
+      "x": 210,
+      "y": 15,
+      "parent": 1500,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-VmSw-Bg",
+      "x": 292,
+      "y": 9,
+      "width": 68,
+      "height": 26,
+      "parent": 1500,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 13,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-01-VmSw-Knob",
+      "x": 298,
+      "y": 14,
+      "width": 16,
+      "height": 16,
+      "parent": 1500,
+      "props": {
+        "fill": "#6E655E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-VmSw-Txt",
+      "characters": "OFF",
+      "x": 326,
+      "y": 15,
+      "parent": 1500,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-IdleBadge",
+      "x": 370,
+      "y": 13,
+      "width": 28,
+      "height": 18,
+      "parent": 1500,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 4,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-IdleBadgeT",
+      "characters": "Off",
+      "x": 376,
+      "y": 16,
+      "parent": 1500,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-GuideCard-Outer",
+      "x": 24,
+      "y": 74,
+      "width": 1028,
+      "height": 424,
+      "parent": 1497,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-GuideCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 1016,
+      "height": 412,
+      "parent": 1512,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-GuideH",
+      "characters": "Setup Guide",
+      "x": 18,
+      "y": 10,
+      "parent": 1513,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-GuidePill",
+      "x": 136,
+      "y": 13,
+      "width": 92,
+      "height": 20,
+      "parent": 1513,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 5,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-GuidePillT",
+      "characters": "Setup needed",
+      "x": 146,
+      "y": 17,
+      "parent": 1513,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-GuideSub",
+      "characters": "Follow these 6 steps once so friends hear your voice and sounds.",
+      "x": 242,
+      "y": 17,
+      "parent": 1513,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-HideBtn",
+      "x": 914,
+      "y": 10,
+      "width": 84,
+      "height": 26,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-HideBtnT",
+      "characters": "Hide guide",
+      "x": 929,
+      "y": 17,
+      "parent": 1513,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Step1",
+      "x": 18,
+      "y": 46,
+      "width": 482,
+      "height": 84,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St1NumBg",
+      "x": 12,
+      "y": 12,
+      "width": 22,
+      "height": 22,
+      "parent": 1520,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 11,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St1Num",
+      "characters": "1",
+      "x": 20,
+      "y": 16,
+      "parent": 1520,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St1Title",
+      "characters": "Install VB-Audio Virtual Cable",
+      "x": 42,
+      "y": 14,
+      "parent": 1520,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St1Desc",
+      "characters": "Download and install the free driver, then restart Windows if the installer asks.",
+      "x": 42,
+      "y": 36,
+      "width": 286,
+      "parent": 1520,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St1Btn",
+      "x": 340,
+      "y": 26,
+      "width": 130,
+      "height": 30,
+      "parent": 1520,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 7,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St1BtnT",
+      "characters": "Download VB-Cable",
+      "x": 355,
+      "y": 35,
+      "parent": 1520,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Step2",
+      "x": 18,
+      "y": 140,
+      "width": 482,
+      "height": 84,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St2NumBg",
+      "x": 12,
+      "y": 12,
+      "width": 22,
+      "height": 22,
+      "parent": 1527,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 11,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St2Num",
+      "characters": "2",
+      "x": 20,
+      "y": 16,
+      "parent": 1527,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St2Title",
+      "characters": "Check VB-Cable detection",
+      "x": 42,
+      "y": 14,
+      "parent": 1527,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St2Stat",
+      "x": 42,
+      "y": 42,
+      "width": 158,
+      "height": 26,
+      "parent": 1527,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 6,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St2StatT",
+      "characters": "VB-Cable not detected",
+      "x": 54,
+      "y": 49,
+      "parent": 1527,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St2Btn",
+      "x": 210,
+      "y": 42,
+      "width": 82,
+      "height": 26,
+      "parent": 1527,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St2BtnT",
+      "characters": "Re-check",
+      "x": 227,
+      "y": 49,
+      "parent": 1527,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Step3",
+      "x": 18,
+      "y": 234,
+      "width": 482,
+      "height": 92,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St3NumBg",
+      "x": 12,
+      "y": 12,
+      "width": 22,
+      "height": 22,
+      "parent": 1535,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 11,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St3Num",
+      "characters": "3",
+      "x": 20,
+      "y": 16,
+      "parent": 1535,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St3Title",
+      "characters": "Turn on Virtual Mic in KAGE",
+      "x": 42,
+      "y": 14,
+      "parent": 1535,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St3Desc",
+      "characters": "Pick your real microphone and turn Virtual Mic on. Your AI Denoise settings from Settings apply automatically.",
+      "x": 42,
+      "y": 36,
+      "width": 424,
+      "parent": 1535,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Step4",
+      "x": 514,
+      "y": 46,
+      "width": 484,
+      "height": 104,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St4NumBg",
+      "x": 12,
+      "y": 12,
+      "width": 22,
+      "height": 22,
+      "parent": 1540,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 11,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St4Num",
+      "characters": "4",
+      "x": 19,
+      "y": 16,
+      "parent": 1540,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St4Title",
+      "characters": "Discord: Input = CABLE Output (VB-Audio Virtual Cable)",
+      "x": 42,
+      "y": 14,
+      "parent": 1540,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St4Desc",
+      "characters": "Settings -> Voice -> Input Device. Required: set Input Mode to Voice Activity and turn off Discord Krisp (KAGE AI Denoise already cleans your mic; Krisp would filter sounds out).",
+      "x": 42,
+      "y": 36,
+      "width": 428,
+      "parent": 1540,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Step5",
+      "x": 514,
+      "y": 160,
+      "width": 484,
+      "height": 102,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St5NumBg",
+      "x": 12,
+      "y": 12,
+      "width": 22,
+      "height": 22,
+      "parent": 1545,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 11,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St5Num",
+      "characters": "5",
+      "x": 19,
+      "y": 16,
+      "parent": 1545,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St5Title",
+      "characters": "Valorant: Voice Chat Input = CABLE Output",
+      "x": 42,
+      "y": 14,
+      "parent": 1545,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St5Desc",
+      "characters": "Required for teammates to hear sounds: use open mic / voice activation instead of push-to-talk. With push-to-talk, sounds only go through while the talk key is held — KAGE cannot change that.",
+      "x": 42,
+      "y": 36,
+      "width": 428,
+      "parent": 1545,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-Step6",
+      "x": 514,
+      "y": 272,
+      "width": 484,
+      "height": 54,
+      "parent": 1513,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St6NumBg",
+      "x": 12,
+      "y": 15,
+      "width": 22,
+      "height": 22,
+      "parent": 1550,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 11,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St6Num",
+      "characters": "6",
+      "x": 19,
+      "y": 19,
+      "parent": 1550,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St6Title",
+      "characters": "Test your sound",
+      "x": 42,
+      "y": 10,
+      "parent": 1550,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St6Desc",
+      "characters": "Plays a short chime into Virtual Mic and headphones.",
+      "x": 42,
+      "y": 28,
+      "parent": 1550,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-St6Btn",
+      "x": 392,
+      "y": 13,
+      "width": 78,
+      "height": 28,
+      "parent": 1550,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 7,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-St6BtnT",
+      "characters": "Test",
+      "x": 419,
+      "y": 21,
+      "parent": 1550,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-SilenceWarn",
+      "x": 18,
+      "y": 338,
+      "width": 980,
+      "height": 58,
+      "parent": 1513,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 8,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-WarnK",
+      "characters": "IMPORTANT",
+      "x": 14,
+      "y": 10,
+      "parent": 1557,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#F5B971",
+        "letterSpacing": 1.2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-WarnT",
+      "characters": "If KAGE is closed or Virtual Mic is off, your friends will hear silence. Switch Discord back to your real mic, or keep KAGE running.",
+      "x": 14,
+      "y": 28,
+      "width": 952,
+      "parent": 1557,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-SlotsCard-Outer",
+      "x": 24,
+      "y": 510,
+      "width": 1028,
+      "height": 172,
+      "parent": 1497,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-SlotsCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 1016,
+      "height": 160,
+      "parent": 1560,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-SlotsH",
+      "characters": "Sound Slots",
+      "x": 18,
+      "y": 10,
+      "parent": 1561,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-SlotsCount",
+      "characters": "0 sounds",
+      "x": 140,
+      "y": 16,
+      "parent": 1561,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-StopLbl",
+      "characters": "Stop all hotkey",
+      "x": 670,
+      "y": 16,
+      "parent": 1561,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-StopKey",
+      "x": 762,
+      "y": 10,
+      "width": 70,
+      "height": 26,
+      "parent": 1561,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-StopKeyT",
+      "characters": "Alt+0",
+      "x": 781,
+      "y": 17,
+      "parent": 1561,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-AddTopBtn",
+      "x": 846,
+      "y": 10,
+      "width": 152,
+      "height": 28,
+      "parent": 1561,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 14
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-AddTopBtnT",
+      "characters": "+ Add sound",
+      "x": 884,
+      "y": 18,
+      "parent": 1561,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-01-EmptyBox",
+      "x": 18,
+      "y": 48,
+      "width": 980,
+      "height": 98,
+      "parent": 1561,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-EmptyTitle",
+      "characters": "No sounds added yet",
+      "x": 422,
+      "y": 16,
+      "parent": 1569,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-EmptyHint",
+      "characters": "Add WAV, MP3, OGG, or FLAC sounds up to 15 seconds and pick a hotkey with Alt, Ctrl, or Win.",
+      "x": 222,
+      "y": 38,
+      "parent": 1569,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-01-EmptyBtn",
+      "x": 428,
+      "y": 60,
+      "width": 124,
+      "height": 28,
+      "parent": 1569,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 14
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-01-EmptyBtnT",
+      "characters": "Add sound",
+      "x": 460,
+      "y": 68,
+      "parent": 1569,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready",
+      "x": 1360,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "parent": 1443,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready-TitleBar",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 38,
+      "parent": 1574,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TbDiv",
+      "x": 0,
+      "y": 37,
+      "width": 1280,
+      "height": 1,
+      "parent": 1575,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TbBrand",
+      "characters": "KAGE STUDIO",
+      "x": 16,
+      "y": 12,
+      "parent": 1575,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F",
+        "letterSpacing": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TbPill",
+      "x": 124,
+      "y": 7,
+      "width": 128,
+      "height": 24,
+      "parent": 1575,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-Ready-TbDot",
+      "x": 134,
+      "y": 16,
+      "width": 6,
+      "height": 6,
+      "parent": 1575,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TbPillTxt",
+      "characters": "Replay On · 58s",
+      "x": 146,
+      "y": 12,
+      "parent": 1575,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TbSpec",
+      "characters": "1920x1080 · 60 fps · 12 Mbps · Virtual Mic Running",
+      "x": 266,
+      "y": 12,
+      "parent": 1575,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TagBadge",
+      "x": 802,
+      "y": 7,
+      "width": 212,
+      "height": 24,
+      "parent": 1575,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TagTxt",
+      "characters": "SOUNDBOARD v2.4 · READY",
+      "x": 818,
+      "y": 12,
+      "parent": 1575,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TbFolder",
+      "x": 1030,
+      "y": 6,
+      "width": 100,
+      "height": 26,
+      "parent": 1575,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TbFolderTxt",
+      "characters": "Clips Folder",
+      "x": 1048,
+      "y": 12,
+      "parent": 1575,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TbWin",
+      "characters": "_    []    x",
+      "x": 1188,
+      "y": 11,
+      "parent": 1575,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready-Sidebar",
+      "x": 0,
+      "y": 38,
+      "width": 204,
+      "height": 694,
+      "parent": 1574,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-SbDiv",
+      "x": 203,
+      "y": 0,
+      "width": 1,
+      "height": 694,
+      "parent": 1587,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-SbLogo",
+      "x": 14,
+      "y": 16,
+      "width": 32,
+      "height": 32,
+      "parent": 1587,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbLogoK",
+      "characters": "K",
+      "x": 25,
+      "y": 22,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 18,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbName",
+      "characters": "KAGE",
+      "x": 56,
+      "y": 14,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbSub",
+      "characters": "INSTANT REPLAY",
+      "x": 56,
+      "y": 38,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.4
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavLbl-Studio",
+      "characters": "Studio",
+      "x": 28,
+      "y": 76,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavLbl-Library",
+      "characters": "Library",
+      "x": 28,
+      "y": 112,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-NavBadge",
+      "x": 158,
+      "y": 110,
+      "width": 24,
+      "height": 20,
+      "parent": 1587,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 5,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavBadgeTxt",
+      "characters": "4",
+      "x": 167,
+      "y": 113,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavLbl-Profiles",
+      "characters": "Profiles",
+      "x": 28,
+      "y": 148,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-NavAct-Soundboard",
+      "x": 12,
+      "y": 176,
+      "width": 180,
+      "height": 32,
+      "parent": 1587,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 10,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavLbl-Soundboard",
+      "characters": "Soundboard",
+      "x": 28,
+      "y": 184,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavLbl-Telemetry",
+      "characters": "Telemetry",
+      "x": 28,
+      "y": 220,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-NavLbl-Settings",
+      "characters": "Settings",
+      "x": 28,
+      "y": 256,
+      "parent": 1587,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready-SbCfg",
+      "x": 12,
+      "y": 298,
+      "width": 180,
+      "height": 82,
+      "parent": 1587,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbCfgK",
+      "characters": "ACTIVE CONFIG",
+      "x": 12,
+      "y": 10,
+      "parent": 1602,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbCfgV",
+      "characters": "Profile: Default",
+      "x": 12,
+      "y": 25,
+      "parent": 1602,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbCfgLive",
+      "characters": "Live: 1080p · 60 fps · 12 Mbps",
+      "x": 12,
+      "y": 44,
+      "parent": 1602,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-SbCfgOk",
+      "characters": "Virtual Mic: Running",
+      "x": 12,
+      "y": 61,
+      "parent": 1602,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready-SbHw",
+      "x": 12,
+      "y": 570,
+      "width": 180,
+      "height": 112,
+      "parent": 1587,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwK-0",
+      "characters": "Encoder",
+      "x": 12,
+      "y": 12,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwV-0",
+      "characters": "NVIDIA NVENC",
+      "x": 90,
+      "y": 12,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwK-1",
+      "characters": "Buffer RAM",
+      "x": 12,
+      "y": 35,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwV-1",
+      "characters": "88.2 MB",
+      "x": 90,
+      "y": 35,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwK-2",
+      "characters": "App RAM",
+      "x": 12,
+      "y": 58,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwV-2",
+      "characters": "36.4 MB",
+      "x": 90,
+      "y": 58,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwK-3",
+      "characters": "Disk Free",
+      "x": 12,
+      "y": 81,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-HwV-3",
+      "characters": "184.0 GB",
+      "x": 90,
+      "y": 81,
+      "parent": 1607,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready-TransportBar",
+      "x": 0,
+      "y": 732,
+      "width": 1280,
+      "height": 68,
+      "parent": 1574,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TrDiv",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 1,
+      "parent": 1616,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-Ready-TrDot",
+      "x": 18,
+      "y": 21,
+      "width": 8,
+      "height": 8,
+      "parent": 1616,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TrMain",
+      "characters": "Replay Buffer On · 58s / 60s (97%)",
+      "x": 34,
+      "y": 17,
+      "parent": 1616,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TrSub",
+      "characters": "60 fps · 12 Mbps · Virtual Mic Running · 6 sounds",
+      "x": 34,
+      "y": 38,
+      "parent": 1616,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TrSave",
+      "x": 800,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1616,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 18
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TrSaveTxt",
+      "characters": "Save Replay  Alt+C",
+      "x": 820,
+      "y": 26,
+      "parent": 1616,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TrRec",
+      "x": 974,
+      "y": 16,
+      "width": 116,
+      "height": 36,
+      "parent": 1616,
+      "props": {
+        "fill": "#1A1212",
+        "cornerRadius": 6,
+        "stroke": "#C92A32",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TrRecTxt",
+      "characters": "REC  Alt+R",
+      "x": 996,
+      "y": 26,
+      "parent": 1616,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-Ready-TrTog",
+      "x": 1102,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1616,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Ready-TrTogTxt",
+      "characters": "Buffer Off  Alt+Shift+C",
+      "x": 1116,
+      "y": 26,
+      "parent": 1616,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Ready-Main",
+      "x": 204,
+      "y": 38,
+      "width": 1076,
+      "height": 694,
+      "parent": 1574,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Title",
+      "characters": "Soundboard",
+      "x": 24,
+      "y": 12,
+      "parent": 1627,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 32,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-Sub",
+      "characters": "Press a slot hotkey in-game to play sounds to Discord, Valorant, and your headphones.",
+      "x": 24,
+      "y": 48,
+      "parent": 1627,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-MasterBar",
+      "x": 616,
+      "y": 14,
+      "width": 436,
+      "height": 44,
+      "parent": 1627,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SbLbl",
+      "characters": "Soundboard",
+      "x": 16,
+      "y": 15,
+      "parent": 1630,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SbSw-Bg",
+      "x": 104,
+      "y": 9,
+      "width": 68,
+      "height": 26,
+      "parent": 1630,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 13,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SbSw-Txt",
+      "characters": "ON",
+      "x": 116,
+      "y": 15,
+      "parent": 1630,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SbSw-Knob",
+      "x": 150,
+      "y": 14,
+      "width": 16,
+      "height": 16,
+      "parent": 1630,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SwDiv",
+      "x": 192,
+      "y": 10,
+      "width": 1,
+      "height": 24,
+      "parent": 1630,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VmLbl",
+      "characters": "Virtual Mic",
+      "x": 210,
+      "y": 15,
+      "parent": 1630,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VmSw-Bg",
+      "x": 292,
+      "y": 9,
+      "width": 68,
+      "height": 26,
+      "parent": 1630,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 13,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VmSw-Txt",
+      "characters": "ON",
+      "x": 304,
+      "y": 15,
+      "parent": 1630,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-VmSw-Knob",
+      "x": 338,
+      "y": 14,
+      "width": 16,
+      "height": 16,
+      "parent": 1630,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-RunPill",
+      "x": 370,
+      "y": 12,
+      "width": 54,
+      "height": 20,
+      "parent": 1630,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 5,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-RunPillT",
+      "characters": "Live",
+      "x": 386,
+      "y": 16,
+      "parent": 1630,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-GuideCollapsed",
+      "x": 24,
+      "y": 70,
+      "width": 1028,
+      "height": 42,
+      "parent": 1627,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-CompletePill",
+      "x": 14,
+      "y": 10,
+      "width": 112,
+      "height": 22,
+      "parent": 1642,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 5,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-CompleteDot",
+      "x": 24,
+      "y": 18,
+      "width": 6,
+      "height": 6,
+      "parent": 1642,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-CompleteT",
+      "characters": "Setup complete",
+      "x": 36,
+      "y": 15,
+      "parent": 1642,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-CompleteInfo",
+      "characters": "VB-Cable detected · Virtual Mic running · Discord & Valorant receive voice + sounds.",
+      "x": 140,
+      "y": 15,
+      "parent": 1642,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-TestBtn",
+      "x": 842,
+      "y": 8,
+      "width": 72,
+      "height": 26,
+      "parent": 1642,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-TestBtnT",
+      "characters": "Test",
+      "x": 866,
+      "y": 15,
+      "parent": 1642,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-ShowGuideBtn",
+      "x": 924,
+      "y": 8,
+      "width": 90,
+      "height": 26,
+      "parent": 1642,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-ShowGuideT",
+      "characters": "Show guide",
+      "x": 938,
+      "y": 15,
+      "parent": 1642,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-VirtualMicCard-Outer",
+      "x": 24,
+      "y": 122,
+      "width": 504,
+      "height": 176,
+      "parent": 1627,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-VirtualMicCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 492,
+      "height": 164,
+      "parent": 1651,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VmH",
+      "characters": "Virtual Mic",
+      "x": 16,
+      "y": 10,
+      "parent": 1652,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VmStat",
+      "x": 124,
+      "y": 13,
+      "width": 70,
+      "height": 20,
+      "parent": 1652,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 5,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-VmStatDot",
+      "x": 133,
+      "y": 20,
+      "width": 6,
+      "height": 6,
+      "parent": 1652,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VmStatT",
+      "characters": "Running",
+      "x": 144,
+      "y": 17,
+      "parent": 1652,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VmCardSw-Bg",
+      "x": 408,
+      "y": 10,
+      "width": 68,
+      "height": 26,
+      "parent": 1652,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 13,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VmCardSw-Txt",
+      "characters": "ON",
+      "x": 420,
+      "y": 16,
+      "parent": 1652,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-VmCardSw-Knob",
+      "x": 454,
+      "y": 15,
+      "width": 16,
+      "height": 16,
+      "parent": 1652,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-MicSel",
+      "x": 16,
+      "y": 46,
+      "width": 460,
+      "height": 30,
+      "parent": 1652,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MicSelT",
+      "characters": "Shure MV7 USB Microphone (Default)",
+      "x": 28,
+      "y": 54,
+      "parent": 1652,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MicSelArr",
+      "characters": "v",
+      "x": 458,
+      "y": 54,
+      "parent": 1652,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-MeterBox",
+      "x": 16,
+      "y": 86,
+      "width": 460,
+      "height": 64,
+      "parent": 1652,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MeterK",
+      "characters": "MIC LEVEL · AI DENOISE ON",
+      "x": 12,
+      "y": 9,
+      "parent": 1663,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-MeterVoice",
+      "x": 176,
+      "y": 7,
+      "width": 84,
+      "height": 16,
+      "parent": 1663,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 4,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MeterVoiceT",
+      "characters": "VOICE ACTIVE",
+      "x": 184,
+      "y": 10,
+      "parent": 1663,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 8,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MeterDb",
+      "characters": "-22 dB",
+      "x": 410,
+      "y": 9,
+      "parent": 1663,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-MeterBg",
+      "x": 12,
+      "y": 30,
+      "width": 436,
+      "height": 10,
+      "parent": 1663,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 5,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-MeterFloor",
+      "x": 12,
+      "y": 30,
+      "width": 152,
+      "height": 10,
+      "parent": 1663,
+      "props": {
+        "fill": "#6B5744",
+        "cornerRadius": 5
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-MeterOut",
+      "x": 12,
+      "y": 30,
+      "width": 286,
+      "height": 10,
+      "parent": 1663,
+      "props": {
+        "fill": "#4ADE80",
+        "cornerRadius": 5
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MeterHint",
+      "characters": "Sent to CABLE Input · Restores automatically when KAGE launches",
+      "x": 12,
+      "y": 46,
+      "parent": 1663,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-AudioCard-Outer",
+      "x": 548,
+      "y": 122,
+      "width": 504,
+      "height": 176,
+      "parent": 1627,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-AudioCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 492,
+      "height": 164,
+      "parent": 1672,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MonLbl",
+      "characters": "Hear sounds myself",
+      "x": 16,
+      "y": 12,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MonHint",
+      "characters": "Plays to your headphones (monitored sounds also appear in saved clips).",
+      "x": 16,
+      "y": 31,
+      "width": 376,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-MonSw-Bg",
+      "x": 408,
+      "y": 10,
+      "width": 68,
+      "height": 26,
+      "parent": 1673,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 13,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-MonSw-Txt",
+      "characters": "ON",
+      "x": 420,
+      "y": 16,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-MonSw-Knob",
+      "x": 454,
+      "y": 15,
+      "width": 16,
+      "height": 16,
+      "parent": 1673,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-AudDiv",
+      "x": 16,
+      "y": 52,
+      "width": 460,
+      "height": 1,
+      "parent": 1673,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VolMeLbl",
+      "characters": "Volume for me",
+      "x": 16,
+      "y": 62,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VolMeVal",
+      "characters": "80%",
+      "x": 448,
+      "y": 62,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VolMeSlider-Track",
+      "x": 16,
+      "y": 85,
+      "width": 460,
+      "height": 6,
+      "parent": 1673,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VolMeSlider-Fill",
+      "x": 16,
+      "y": 85,
+      "width": 368,
+      "height": 6,
+      "parent": 1673,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-VolMeSlider-Thumb",
+      "x": 376,
+      "y": 80,
+      "width": 16,
+      "height": 16,
+      "parent": 1673,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VolFrLbl",
+      "characters": "Volume to friends",
+      "x": 16,
+      "y": 108,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-VolFrVal",
+      "characters": "80%",
+      "x": 448,
+      "y": 108,
+      "parent": 1673,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VolFrSlider-Track",
+      "x": 16,
+      "y": 131,
+      "width": 460,
+      "height": 6,
+      "parent": 1673,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-VolFrSlider-Fill",
+      "x": 16,
+      "y": 131,
+      "width": 368,
+      "height": 6,
+      "parent": 1673,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-VolFrSlider-Thumb",
+      "x": 376,
+      "y": 126,
+      "width": 16,
+      "height": 16,
+      "parent": 1673,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-SlotsCard-Outer",
+      "x": 24,
+      "y": 308,
+      "width": 1028,
+      "height": 374,
+      "parent": 1627,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-SlotsCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 1016,
+      "height": 362,
+      "parent": 1690,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotsH",
+      "characters": "Sound Slots",
+      "x": 18,
+      "y": 10,
+      "parent": 1691,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotsMeta",
+      "characters": "6 sounds",
+      "x": 140,
+      "y": 16,
+      "parent": 1691,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-StopLbl",
+      "characters": "Stop all hotkey",
+      "x": 590,
+      "y": 16,
+      "parent": 1691,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-StopChip",
+      "x": 682,
+      "y": 10,
+      "width": 70,
+      "height": 26,
+      "parent": 1691,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-StopChipT",
+      "characters": "Alt+0",
+      "x": 701,
+      "y": 17,
+      "parent": 1691,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-StopBtn",
+      "x": 762,
+      "y": 10,
+      "width": 88,
+      "height": 26,
+      "parent": 1691,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 6,
+        "stroke": "#C92A32",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-StopBtnT",
+      "characters": "Stop all",
+      "x": 785,
+      "y": 17,
+      "parent": 1691,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-AddBtn",
+      "x": 860,
+      "y": 9,
+      "width": 138,
+      "height": 28,
+      "parent": 1691,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 14
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-AddBtnT",
+      "characters": "+ Add sound",
+      "x": 891,
+      "y": 17,
+      "parent": 1691,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Slot-0",
+      "x": 18,
+      "y": 50,
+      "width": 318,
+      "height": 142,
+      "parent": 1691,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotN-0",
+      "characters": "Airhorn",
+      "x": 14,
+      "y": 12,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotK-0",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1701,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotKT-0",
+      "characters": "Alt+1",
+      "x": 251,
+      "y": 16,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotF-0",
+      "characters": "airhorn.wav · 0:03",
+      "x": 14,
+      "y": 34,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVL-0",
+      "characters": "Volume",
+      "x": 14,
+      "y": 56,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVV-0",
+      "characters": "100%",
+      "x": 274,
+      "y": 56,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-0-Track",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1701,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-0-Fill",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1701,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SlotVS-0-Thumb",
+      "x": 288,
+      "y": 72,
+      "width": 16,
+      "height": 16,
+      "parent": 1701,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotPlay-0",
+      "x": 14,
+      "y": 100,
+      "width": 196,
+      "height": 28,
+      "parent": 1701,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 7,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotPlayT-0",
+      "characters": "Playing...",
+      "x": 86,
+      "y": 108,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotDel-0",
+      "x": 220,
+      "y": 100,
+      "width": 84,
+      "height": 28,
+      "parent": 1701,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotDelT-0",
+      "characters": "Delete",
+      "x": 244,
+      "y": 108,
+      "parent": 1701,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Slot-1",
+      "x": 349,
+      "y": 50,
+      "width": 318,
+      "height": 142,
+      "parent": 1691,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotN-1",
+      "characters": "Clutch Bell",
+      "x": 14,
+      "y": 12,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotK-1",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1715,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotKT-1",
+      "characters": "Alt+2",
+      "x": 251,
+      "y": 16,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotF-1",
+      "characters": "clutch_bell.mp3 · 0:02",
+      "x": 14,
+      "y": 34,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVL-1",
+      "characters": "Volume",
+      "x": 14,
+      "y": 56,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVV-1",
+      "characters": "85%",
+      "x": 274,
+      "y": 56,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-1-Track",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1715,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-1-Fill",
+      "x": 14,
+      "y": 77,
+      "width": 240,
+      "height": 6,
+      "parent": 1715,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SlotVS-1-Thumb",
+      "x": 246,
+      "y": 72,
+      "width": 16,
+      "height": 16,
+      "parent": 1715,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotPlay-1",
+      "x": 14,
+      "y": 100,
+      "width": 196,
+      "height": 28,
+      "parent": 1715,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotPlayT-1",
+      "characters": "Play",
+      "x": 99,
+      "y": 108,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotDel-1",
+      "x": 220,
+      "y": 100,
+      "width": 84,
+      "height": 28,
+      "parent": 1715,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotDelT-1",
+      "characters": "Delete",
+      "x": 244,
+      "y": 108,
+      "parent": 1715,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Slot-2",
+      "x": 680,
+      "y": 50,
+      "width": 318,
+      "height": 142,
+      "parent": 1691,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotN-2",
+      "characters": "Vine Boom",
+      "x": 14,
+      "y": 12,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotK-2",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1729,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotKT-2",
+      "characters": "Alt+3",
+      "x": 251,
+      "y": 16,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotF-2",
+      "characters": "vine_boom.ogg · 0:01",
+      "x": 14,
+      "y": 34,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVL-2",
+      "characters": "Volume",
+      "x": 14,
+      "y": 56,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVV-2",
+      "characters": "90%",
+      "x": 274,
+      "y": 56,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-2-Track",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1729,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-2-Fill",
+      "x": 14,
+      "y": 77,
+      "width": 254,
+      "height": 6,
+      "parent": 1729,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SlotVS-2-Thumb",
+      "x": 260,
+      "y": 72,
+      "width": 16,
+      "height": 16,
+      "parent": 1729,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotPlay-2",
+      "x": 14,
+      "y": 100,
+      "width": 196,
+      "height": 28,
+      "parent": 1729,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotPlayT-2",
+      "characters": "Play",
+      "x": 99,
+      "y": 108,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotDel-2",
+      "x": 220,
+      "y": 100,
+      "width": 84,
+      "height": 28,
+      "parent": 1729,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotDelT-2",
+      "characters": "Delete",
+      "x": 244,
+      "y": 108,
+      "parent": 1729,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Slot-3",
+      "x": 18,
+      "y": 204,
+      "width": 318,
+      "height": 142,
+      "parent": 1691,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotN-3",
+      "characters": "Sad Trombone",
+      "x": 14,
+      "y": 12,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotK-3",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1743,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotKT-3",
+      "characters": "Alt+4",
+      "x": 251,
+      "y": 16,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotF-3",
+      "characters": "sad_trombone.wav · 0:04",
+      "x": 14,
+      "y": 34,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVL-3",
+      "characters": "Volume",
+      "x": 14,
+      "y": 56,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVV-3",
+      "characters": "75%",
+      "x": 274,
+      "y": 56,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-3-Track",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1743,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-3-Fill",
+      "x": 14,
+      "y": 77,
+      "width": 212,
+      "height": 6,
+      "parent": 1743,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SlotVS-3-Thumb",
+      "x": 218,
+      "y": 72,
+      "width": 16,
+      "height": 16,
+      "parent": 1743,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotPlay-3",
+      "x": 14,
+      "y": 100,
+      "width": 196,
+      "height": 28,
+      "parent": 1743,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotPlayT-3",
+      "characters": "Play",
+      "x": 99,
+      "y": 108,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotDel-3",
+      "x": 220,
+      "y": 100,
+      "width": 84,
+      "height": 28,
+      "parent": 1743,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotDelT-3",
+      "characters": "Delete",
+      "x": 244,
+      "y": 108,
+      "parent": 1743,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Slot-4",
+      "x": 349,
+      "y": 204,
+      "width": 318,
+      "height": 142,
+      "parent": 1691,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotN-4",
+      "characters": "Victory Horn",
+      "x": 14,
+      "y": 12,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotK-4",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1757,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotKT-4",
+      "characters": "Alt+5",
+      "x": 251,
+      "y": 16,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotF-4",
+      "characters": "victory_horn.flac · 0:05",
+      "x": 14,
+      "y": 34,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVL-4",
+      "characters": "Volume",
+      "x": 14,
+      "y": 56,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVV-4",
+      "characters": "100%",
+      "x": 274,
+      "y": 56,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-4-Track",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1757,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-4-Fill",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1757,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SlotVS-4-Thumb",
+      "x": 288,
+      "y": 72,
+      "width": 16,
+      "height": 16,
+      "parent": 1757,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotPlay-4",
+      "x": 14,
+      "y": 100,
+      "width": 196,
+      "height": 28,
+      "parent": 1757,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotPlayT-4",
+      "characters": "Play",
+      "x": 99,
+      "y": 108,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotDel-4",
+      "x": 220,
+      "y": 100,
+      "width": 84,
+      "height": 28,
+      "parent": 1757,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotDelT-4",
+      "characters": "Delete",
+      "x": 244,
+      "y": 108,
+      "parent": 1757,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-02-Slot-5",
+      "x": 680,
+      "y": 204,
+      "width": 318,
+      "height": 142,
+      "parent": 1691,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotN-5",
+      "characters": "Bruh",
+      "x": 14,
+      "y": 12,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotK-5",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1771,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotKT-5",
+      "characters": "Alt+6",
+      "x": 251,
+      "y": 16,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotF-5",
+      "characters": "bruh.mp3 · 0:01",
+      "x": 14,
+      "y": 34,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVL-5",
+      "characters": "Volume",
+      "x": 14,
+      "y": 56,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotVV-5",
+      "characters": "80%",
+      "x": 274,
+      "y": 56,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-5-Track",
+      "x": 14,
+      "y": 77,
+      "width": 282,
+      "height": 6,
+      "parent": 1771,
+      "props": {
+        "fill": "#282320",
+        "cornerRadius": 3,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotVS-5-Fill",
+      "x": 14,
+      "y": 77,
+      "width": 226,
+      "height": 6,
+      "parent": 1771,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 3
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-02-SlotVS-5-Thumb",
+      "x": 232,
+      "y": 72,
+      "width": 16,
+      "height": 16,
+      "parent": 1771,
+      "props": {
+        "fill": "#E6C29F",
+        "stroke": "#0A0908",
+        "strokeWeight": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotPlay-5",
+      "x": 14,
+      "y": 100,
+      "width": 196,
+      "height": 28,
+      "parent": 1771,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotPlayT-5",
+      "characters": "Play",
+      "x": 99,
+      "y": 108,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-02-SlotDel-5",
+      "x": 220,
+      "y": 100,
+      "width": 84,
+      "height": 28,
+      "parent": 1771,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-02-SlotDelT-5",
+      "characters": "Delete",
+      "x": 244,
+      "y": 108,
+      "parent": 1771,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States",
+      "x": 2720,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "parent": 1443,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States-TitleBar",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 38,
+      "parent": 1785,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TbDiv",
+      "x": 0,
+      "y": 37,
+      "width": 1280,
+      "height": 1,
+      "parent": 1786,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TbBrand",
+      "characters": "KAGE STUDIO",
+      "x": 16,
+      "y": 12,
+      "parent": 1786,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F",
+        "letterSpacing": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TbPill",
+      "x": 124,
+      "y": 7,
+      "width": 128,
+      "height": 24,
+      "parent": 1786,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-03-States-TbDot",
+      "x": 134,
+      "y": 16,
+      "width": 6,
+      "height": 6,
+      "parent": 1786,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TbPillTxt",
+      "characters": "Replay On · 58s",
+      "x": 146,
+      "y": 12,
+      "parent": 1786,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TbSpec",
+      "characters": "1920x1080 · 60 fps · 12 Mbps",
+      "x": 266,
+      "y": 12,
+      "parent": 1786,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TagBadge",
+      "x": 802,
+      "y": 7,
+      "width": 212,
+      "height": 24,
+      "parent": 1786,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TagTxt",
+      "characters": "SOUNDBOARD v2.4 · STATES",
+      "x": 818,
+      "y": 12,
+      "parent": 1786,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TbFolder",
+      "x": 1030,
+      "y": 6,
+      "width": 100,
+      "height": 26,
+      "parent": 1786,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TbFolderTxt",
+      "characters": "Clips Folder",
+      "x": 1048,
+      "y": 12,
+      "parent": 1786,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TbWin",
+      "characters": "_    []    x",
+      "x": 1188,
+      "y": 11,
+      "parent": 1786,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States-Sidebar",
+      "x": 0,
+      "y": 38,
+      "width": 204,
+      "height": 694,
+      "parent": 1785,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-SbDiv",
+      "x": 203,
+      "y": 0,
+      "width": 1,
+      "height": 694,
+      "parent": 1798,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-SbLogo",
+      "x": 14,
+      "y": 16,
+      "width": 32,
+      "height": 32,
+      "parent": 1798,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbLogoK",
+      "characters": "K",
+      "x": 25,
+      "y": 22,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 18,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbName",
+      "characters": "KAGE",
+      "x": 56,
+      "y": 14,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbSub",
+      "characters": "INSTANT REPLAY",
+      "x": 56,
+      "y": 38,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.4
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavLbl-Studio",
+      "characters": "Studio",
+      "x": 28,
+      "y": 76,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavLbl-Library",
+      "characters": "Library",
+      "x": 28,
+      "y": 112,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-NavBadge",
+      "x": 158,
+      "y": 110,
+      "width": 24,
+      "height": 20,
+      "parent": 1798,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 5,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavBadgeTxt",
+      "characters": "4",
+      "x": 167,
+      "y": 113,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavLbl-Profiles",
+      "characters": "Profiles",
+      "x": 28,
+      "y": 148,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-NavAct-Soundboard",
+      "x": 12,
+      "y": 176,
+      "width": 180,
+      "height": 32,
+      "parent": 1798,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 10,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavLbl-Soundboard",
+      "characters": "Soundboard",
+      "x": 28,
+      "y": 184,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavLbl-Telemetry",
+      "characters": "Telemetry",
+      "x": 28,
+      "y": 220,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-NavLbl-Settings",
+      "characters": "Settings",
+      "x": 28,
+      "y": 256,
+      "parent": 1798,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States-SbCfg",
+      "x": 12,
+      "y": 298,
+      "width": 180,
+      "height": 82,
+      "parent": 1798,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbCfgK",
+      "characters": "ACTIVE CONFIG",
+      "x": 12,
+      "y": 10,
+      "parent": 1813,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbCfgV",
+      "characters": "Profile: Default",
+      "x": 12,
+      "y": 25,
+      "parent": 1813,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbCfgLive",
+      "characters": "Live: 1080p · 60 fps · 12 Mbps",
+      "x": 12,
+      "y": 44,
+      "parent": 1813,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-SbCfgOk",
+      "characters": "Virtual Mic: Attention",
+      "x": 12,
+      "y": 61,
+      "parent": 1813,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States-SbHw",
+      "x": 12,
+      "y": 570,
+      "width": 180,
+      "height": 112,
+      "parent": 1798,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwK-0",
+      "characters": "Encoder",
+      "x": 12,
+      "y": 12,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwV-0",
+      "characters": "NVIDIA NVENC",
+      "x": 90,
+      "y": 12,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwK-1",
+      "characters": "Buffer RAM",
+      "x": 12,
+      "y": 35,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwV-1",
+      "characters": "88.2 MB",
+      "x": 90,
+      "y": 35,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwK-2",
+      "characters": "App RAM",
+      "x": 12,
+      "y": 58,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwV-2",
+      "characters": "36.4 MB",
+      "x": 90,
+      "y": 58,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwK-3",
+      "characters": "Disk Free",
+      "x": 12,
+      "y": 81,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-HwV-3",
+      "characters": "184.0 GB",
+      "x": 90,
+      "y": 81,
+      "parent": 1818,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States-TransportBar",
+      "x": 0,
+      "y": 732,
+      "width": 1280,
+      "height": 68,
+      "parent": 1785,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TrDiv",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 1,
+      "parent": 1827,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-03-States-TrDot",
+      "x": 18,
+      "y": 21,
+      "width": 8,
+      "height": 8,
+      "parent": 1827,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TrMain",
+      "characters": "Replay Buffer On · 58s / 60s (97%)",
+      "x": 34,
+      "y": 17,
+      "parent": 1827,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TrSub",
+      "characters": "60 fps · 12 Mbps · Buffer RAM 88.2 MB",
+      "x": 34,
+      "y": 38,
+      "parent": 1827,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TrSave",
+      "x": 800,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1827,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 18
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TrSaveTxt",
+      "characters": "Save Replay  Alt+C",
+      "x": 820,
+      "y": 26,
+      "parent": 1827,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TrRec",
+      "x": 974,
+      "y": 16,
+      "width": 116,
+      "height": 36,
+      "parent": 1827,
+      "props": {
+        "fill": "#1A1212",
+        "cornerRadius": 6,
+        "stroke": "#C92A32",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TrRecTxt",
+      "characters": "REC  Alt+R",
+      "x": 996,
+      "y": 26,
+      "parent": 1827,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-States-TrTog",
+      "x": 1102,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1827,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-States-TrTogTxt",
+      "characters": "Buffer Off  Alt+Shift+C",
+      "x": 1116,
+      "y": 26,
+      "parent": 1827,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-States-Main",
+      "x": 204,
+      "y": 38,
+      "width": 1076,
+      "height": 694,
+      "parent": 1785,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-Title",
+      "characters": "Soundboard States & Errors",
+      "x": 24,
+      "y": 12,
+      "parent": 1838,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 32,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-Sub",
+      "characters": "Plain-language status badges, hotkey conflict feedback, silence notices, and file validation.",
+      "x": 24,
+      "y": 48,
+      "parent": 1838,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-VmStatesCard-Outer",
+      "x": 24,
+      "y": 72,
+      "width": 1028,
+      "height": 264,
+      "parent": 1838,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-VmStatesCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 1016,
+      "height": 252,
+      "parent": 1841,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmStatesH",
+      "characters": "Virtual Mic Card States",
+      "x": 18,
+      "y": 10,
+      "parent": 1842,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmStatesSub",
+      "characters": "Clear recovery guidance whenever VB-Cable, the microphone, or Windows speaker output needs attention.",
+      "x": 236,
+      "y": 16,
+      "parent": 1842,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-VmBox-0",
+      "x": 18,
+      "y": 44,
+      "width": 482,
+      "height": 92,
+      "parent": 1842,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmT-0",
+      "characters": "Virtual Mic",
+      "x": 14,
+      "y": 12,
+      "parent": 1845,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmP-0",
+      "x": 92,
+      "y": 9,
+      "width": 132,
+      "height": 22,
+      "parent": 1845,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 5,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmPT-0",
+      "characters": "VB-Cable not found",
+      "x": 102,
+      "y": 14,
+      "parent": 1845,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmD-0",
+      "characters": "Install VB-Audio Virtual Cable, then click Re-check so Discord and Valorant can use it.",
+      "x": 14,
+      "y": 38,
+      "width": 326,
+      "parent": 1845,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmA-0",
+      "x": 350,
+      "y": 52,
+      "width": 118,
+      "height": 26,
+      "parent": 1845,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmAT-0",
+      "characters": "Download VB-Cable",
+      "x": 361,
+      "y": 59,
+      "parent": 1845,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-VmBox-1",
+      "x": 516,
+      "y": 44,
+      "width": 482,
+      "height": 92,
+      "parent": 1842,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmT-1",
+      "characters": "Virtual Mic",
+      "x": 14,
+      "y": 12,
+      "parent": 1852,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmP-1",
+      "x": 92,
+      "y": 9,
+      "width": 146,
+      "height": 22,
+      "parent": 1852,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 5,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmPT-1",
+      "characters": "Microphone not found",
+      "x": 102,
+      "y": 14,
+      "parent": 1852,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmD-1",
+      "characters": "Your selected microphone was unplugged or disabled. Reconnect it or choose another mic.",
+      "x": 14,
+      "y": 38,
+      "width": 326,
+      "parent": 1852,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmA-1",
+      "x": 350,
+      "y": 52,
+      "width": 118,
+      "height": 26,
+      "parent": 1852,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmAT-1",
+      "characters": "Pick microphone",
+      "x": 367,
+      "y": 59,
+      "parent": 1852,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-VmBox-2",
+      "x": 18,
+      "y": 148,
+      "width": 482,
+      "height": 92,
+      "parent": 1842,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmT-2",
+      "characters": "Virtual Mic",
+      "x": 14,
+      "y": 12,
+      "parent": 1859,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmP-2",
+      "x": 92,
+      "y": 9,
+      "width": 222,
+      "height": 22,
+      "parent": 1859,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 5,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmPT-2",
+      "characters": "CABLE Input is set as your speakers",
+      "x": 102,
+      "y": 14,
+      "parent": 1859,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmD-2",
+      "characters": "Virtual Mic stopped to prevent echo. Set Windows default playback back to your headphones.",
+      "x": 14,
+      "y": 38,
+      "width": 326,
+      "parent": 1859,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmA-2",
+      "x": 350,
+      "y": 52,
+      "width": 118,
+      "height": 26,
+      "parent": 1859,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmAT-2",
+      "characters": "Re-check",
+      "x": 387,
+      "y": 59,
+      "parent": 1859,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-VmBox-3",
+      "x": 516,
+      "y": 148,
+      "width": 482,
+      "height": 92,
+      "parent": 1842,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 9,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmT-3",
+      "characters": "Virtual Mic",
+      "x": 14,
+      "y": 12,
+      "parent": 1866,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmP-3",
+      "x": 92,
+      "y": 9,
+      "width": 54,
+      "height": 22,
+      "parent": 1866,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 5,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmPT-3",
+      "characters": "Error",
+      "x": 102,
+      "y": 14,
+      "parent": 1866,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmD-3",
+      "characters": "Audio device disconnected unexpectedly. Retrying automatically in a few seconds.",
+      "x": 14,
+      "y": 38,
+      "width": 326,
+      "parent": 1866,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-VmA-3",
+      "x": 350,
+      "y": 52,
+      "width": 118,
+      "height": 26,
+      "parent": 1866,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-VmAT-3",
+      "characters": "Retry now",
+      "x": 384,
+      "y": 59,
+      "parent": 1866,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-ConflictCard-Outer",
+      "x": 24,
+      "y": 348,
+      "width": 504,
+      "height": 334,
+      "parent": 1838,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-ConflictCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 492,
+      "height": 322,
+      "parent": 1873,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-ConfH",
+      "characters": "Hotkey Conflicts & Rules",
+      "x": 18,
+      "y": 10,
+      "parent": 1874,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-ConfSlot",
+      "x": 18,
+      "y": 44,
+      "width": 456,
+      "height": 142,
+      "parent": 1874,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-CSName",
+      "characters": "Airhorn",
+      "x": 14,
+      "y": 12,
+      "parent": 1876,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-CSBadge",
+      "x": 74,
+      "y": 11,
+      "width": 68,
+      "height": 18,
+      "parent": 1876,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 4,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-CSBadgeT",
+      "characters": "CONFLICT",
+      "x": 82,
+      "y": 14,
+      "parent": 1876,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-CSKey",
+      "x": 368,
+      "y": 10,
+      "width": 74,
+      "height": 26,
+      "parent": 1876,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 6,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-CSKeyT",
+      "characters": "Alt+C",
+      "x": 388,
+      "y": 17,
+      "parent": 1876,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-CSFile",
+      "characters": "airhorn.wav · 0:03",
+      "x": 14,
+      "y": 34,
+      "parent": 1876,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-CSErr",
+      "x": 14,
+      "y": 58,
+      "width": 428,
+      "height": 34,
+      "parent": 1876,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 7,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-CSErrT",
+      "characters": "Conflicts with Save replay",
+      "x": 26,
+      "y": 69,
+      "parent": 1876,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-CSNote",
+      "characters": "Previous binding is kept automatically until you pick an unused hotkey.",
+      "x": 14,
+      "y": 106,
+      "parent": 1876,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-ShiftBox",
+      "x": 18,
+      "y": 198,
+      "width": 456,
+      "height": 110,
+      "parent": 1874,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-ShLbl",
+      "characters": "Modifier required (Alt, Ctrl, or Win)",
+      "x": 14,
+      "y": 12,
+      "parent": 1886,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-ShChip",
+      "x": 368,
+      "y": 10,
+      "width": 74,
+      "height": 24,
+      "parent": 1886,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 6,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-ShChipT",
+      "characters": "Shift+1",
+      "x": 384,
+      "y": 16,
+      "parent": 1886,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-ShErr",
+      "x": 14,
+      "y": 44,
+      "width": 428,
+      "height": 50,
+      "parent": 1886,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 7,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-ShErrT",
+      "characters": "Add Alt, Ctrl or Win to this hotkey (Shift alone is used for walking in games).",
+      "x": 26,
+      "y": 54,
+      "width": 404,
+      "parent": 1886,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F5B971"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-NoticeCard-Outer",
+      "x": 548,
+      "y": 348,
+      "width": 504,
+      "height": 334,
+      "parent": 1838,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-NoticeCard-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 492,
+      "height": 322,
+      "parent": 1892,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-NotH",
+      "characters": "Notices & File Errors",
+      "x": 18,
+      "y": 10,
+      "parent": 1893,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-OffNotice",
+      "x": 18,
+      "y": 44,
+      "width": 456,
+      "height": 82,
+      "parent": 1893,
+      "props": {
+        "fill": "#1B1610",
+        "cornerRadius": 10,
+        "stroke": "#F5B971",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-OffK",
+      "characters": "VIRTUAL MIC OFF",
+      "x": 14,
+      "y": 10,
+      "parent": 1895,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#F5B971",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-OffT",
+      "characters": "Friends can't hear this — Virtual Mic is off",
+      "x": 14,
+      "y": 28,
+      "parent": 1895,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-OffSub",
+      "characters": "Hotkeys still play to your headphones while Virtual Mic is off.",
+      "x": 14,
+      "y": 50,
+      "parent": 1895,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-TooLong",
+      "x": 18,
+      "y": 138,
+      "width": 456,
+      "height": 82,
+      "parent": 1893,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 10,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-LongK",
+      "characters": "SOUND TOO LONG (MAX 15 SECONDS)",
+      "x": 14,
+      "y": 10,
+      "parent": 1899,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#FF6B6F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-LongT",
+      "characters": "This sound is longer than 15 seconds. Trim it first, then add it again.",
+      "x": 14,
+      "y": 30,
+      "width": 428,
+      "parent": 1899,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-03-Missing",
+      "x": 18,
+      "y": 232,
+      "width": 456,
+      "height": 76,
+      "parent": 1893,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-MissN",
+      "characters": "Victory Horn",
+      "x": 14,
+      "y": 12,
+      "parent": 1902,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-03-MissTag",
+      "x": 104,
+      "y": 11,
+      "width": 64,
+      "height": 18,
+      "parent": 1902,
+      "props": {
+        "fill": "#241112",
+        "cornerRadius": 4,
+        "stroke": "#FF6B6F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-MissTagT",
+      "characters": "MISSING",
+      "x": 114,
+      "y": 14,
+      "parent": 1902,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-03-MissT",
+      "characters": "Sound file is missing. Add it again.",
+      "x": 14,
+      "y": 40,
+      "parent": 1902,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#FF6B6F"
+      }
+    }
   }
 ]
