@@ -1,3 +1,4 @@
 //! Optional Windows soundboard and Virtual Mic engine.
 
 pub mod hotkey_rules;
+pub mod sounds;
