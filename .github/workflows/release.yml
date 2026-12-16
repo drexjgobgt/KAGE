@@ -107,17 +107,19 @@ jobs:
           releaseBody: |
             ## KAGE Studio v__VERSION__
 
-            Adds **Krisp-style Offline Neural Microphone Noise Suppression**, **Discord-style Voice Sensitivity Gate**, and **Live WASAPI A/B Mic Loopback Testing (`AI Denoised` vs `Raw Mic`)** on Windows alongside full **Windows 10 & 11** and **macOS 13.0+ (Apple Silicon)** capture support.
+            Adds a **Soundboard with Virtual Mic** on Windows: play your own sounds with global hotkeys so friends in Discord, Valorant and any voice chat hear them, alongside full **Windows 10 & 11** and **macOS 13.0+ (Apple Silicon)** capture support.
 
             ### Highlights
-            - **AI Microphone Noise Suppression (Krisp-style Neural RNNoise, 100% Offline)**:
-              - Pure-Rust 48 kHz RNNoise GRU speech denoiser removes mechanical keyboard clacks, mouse clicks, laptop fan hum, and room echo completely offline (~`0.1%` CPU on modern laptops, zero steady-state heap allocations, immediate RAM release when turned off or muted).
-              - Includes **Natural**, **Krisp Studio** *(default)*, and **Esports Max** presets, **Suppression Strength (`0–100%`)** wet/dry blend, and an **80 Hz Butterworth High-Pass Rumble Filter** for desk thumps and low fan rumble.
-            - **Discord-Style Voice Activity Gate & Input Sensitivity**:
-              - Choose between **Auto Input Sensitivity (Neural VAD)** — rejecting loud keyboard clicks based on speech probability rather than volume alone — or a **Manual Input Threshold (`-70 dB` to `-10 dB`)** synced directly to a brass marker on the live dB meter, with adjustable **Voice Hold Time (`40–400 ms`)** and click-free `3 ms` attack / `75 ms` release smoothing.
-              - Every microphone DSP control applies **100% live** on the next `10 ms` audio frame with zero engine restart, plus a one-click **`AI Denoise: On / Off`** pill right on the Studio Deck.
-            - **Live A/B Mic Loopback Test (`After · AI Denoised` vs `Before · Raw Mic`)**:
-              - Audition your microphone live in headphones anytime (even while Replay Buffer is `Idle`) and toggle instantaneously between **AI Denoised** and **Raw Original Mic** via a `10 ms` click-free crossfade, with automatic Replay Buffer echo protection and 4-layer auto-stop safety (60s watchdog, tab switch, minimize-to-tray, and exit).
+            - **Soundboard (Windows)**:
+              - Its own **Soundboard** tab: add as many sounds as you like (WAV, MP3, OGG, FLAC, up to 15 s each), give each one a name, a volume and a global hotkey such as `Alt+1`.
+              - Hotkeys must use **Alt, Ctrl or Win** (Shift alone is refused, so walking in games never triggers a sound), with conflict checks against KAGE's own hotkeys. **Stop all sounds** on `Alt+0`.
+              - Up to 8 sounds at once with a built-in limiter, so overlapping sounds never clip.
+            - **Virtual Mic (VB-Audio Virtual Cable)**:
+              - Sends your real microphone, cleaned by KAGE's **AI Denoise**, mixed with soundboard sounds into VB-Cable. Pick **CABLE Output** as your mic in Discord or Valorant.
+              - Works on its own as a clean AI-denoised mic, and turns itself back on when KAGE starts if you left it on.
+              - Three volumes: **to friends**, **for me** (headphones) and **per sound**, all applied live.
+              - Step-by-step setup guide inside the tab with live VB-Cable detection (also when Windows renames the device), plus clear warnings when friends can't hear you.
+            - **Light and leak-free**: with the soundboard off, KAGE runs exactly as before. With Virtual Mic on and a sound every 10 s for 15 minutes, memory, handles and threads stayed flat (only 2 extra audio threads).
 
             ### Downloads
             - **Windows (64-bit)**: `KAGE___VERSION___x64-setup.exe` (NSIS installer), `KAGE___VERSION___x64_en-US.msi`, or standalone `kage_windows_x64.exe`.
