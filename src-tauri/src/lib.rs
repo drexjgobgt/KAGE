@@ -90,6 +90,31 @@ pub fn run() {
                 });
             }
 
+            #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+            {
+                let sb_settings = handle.state::<AppState>().settings.read().clone();
+                if sb_settings.virtual_mic_enabled {
+                    if let Err(e) = handle
+                        .state::<AppState>()
+                        .soundboard
+                        .set_virtual_mic(true, sb_settings.virtual_mic_device())
+                    {
+                        log::warn!("[kage::soundboard] virtual mic autostart failed: {e}");
+                    }
+                }
+                if sb_settings.soundboard_enabled {
+                    if let Err(e) = hotkeys::register_soundboard(&handle, &sb_settings) {
+                        log::warn!("[kage::soundboard] hotkey registration: {e}");
+                        let h = handle.clone();
+                        let msg = e.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(900)).await;
+                            let _ = h.emit(commands::EVT_ERROR, msg);
+                        });
+                    }
+                }
+            }
+
             if let Some(w) = handle.get_webview_window("main") {
                 let on_top = handle
                     .state::<AppState>()
@@ -255,12 +280,25 @@ pub fn run() {
             commands::hide_main_window,
             commands::quit_app,
             commands::simulate_device_loss,
+            commands::soundboard_get_state,
+            commands::soundboard_set_enabled,
+            commands::soundboard_set_virtual_mic,
+            commands::soundboard_set_audio,
+            commands::soundboard_add_slot,
+            commands::soundboard_update_slot,
+            commands::soundboard_delete_slot,
+            commands::soundboard_set_stop_all_hotkey,
+            commands::soundboard_play,
+            commands::soundboard_stop_all,
+            commands::soundboard_test_chime,
+            commands::soundboard_get_meter,
         ])
         .build(tauri::generate_context!())
         .expect("error while building KAGE")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 if let Some(state) = app.try_state::<AppState>() {
+                    state.soundboard.shutdown();
                     let engine = Arc::clone(&state.engine);
                     let _ = std::thread::Builder::new()
                         .name("kage-shutdown".into())
@@ -308,7 +346,7 @@ fn tray_tooltip_text(save_k: &str, rec_k: &str) -> String {
 
 pub fn refresh_tray_labels(app: &tauri::AppHandle) {
     if let Some(tray) = app.tray_by_id("kage-tray") {
-        let (save_k, rec_k, tog_k) = app
+        let (save_k, rec_k, tog_k, vmic_on) = app
             .try_state::<AppState>()
             .map(|st| {
                 let s = st.settings.read();
@@ -316,11 +354,12 @@ pub fn refresh_tray_labels(app: &tauri::AppHandle) {
                     s.hotkey_save.clone(),
                     s.hotkey_record.clone(),
                     s.hotkey_toggle.clone(),
+                    s.virtual_mic_enabled,
                 )
             })
-            .unwrap_or_else(|| ("Alt+C".into(), "Alt+R".into(), "Alt+Shift+C".into()));
+            .unwrap_or_else(|| ("Alt+C".into(), "Alt+R".into(), "Alt+Shift+C".into(), false));
         let _ = tray.set_tooltip(Some(&tray_tooltip_text(&save_k, &rec_k)));
-        if let Ok(menu) = build_tray_menu(app, &save_k, &rec_k, &tog_k) {
+        if let Ok(menu) = build_tray_menu(app, &save_k, &rec_k, &tog_k, vmic_on) {
             let _ = tray.set_menu(Some(menu));
         }
     }
@@ -331,6 +370,7 @@ fn build_tray_menu(
     save_k: &str,
     rec_k: &str,
     tog_k: &str,
+    vmic_on: bool,
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let save_disp = hotkeys::format_hotkey_display(save_k);
     let rec_disp = hotkeys::format_hotkey_display(rec_k);
@@ -363,11 +403,33 @@ fn build_tray_menu(
         true,
         &[&save, &last30, &record, &toggle],
     )?;
-    Menu::with_items(app, &[&capture, &sep, &show, &folder, &sep, &quit])
+
+    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
+    {
+        let vmic_label = if vmic_on {
+            "Virtual Mic: On"
+        } else {
+            "Virtual Mic: Off"
+        };
+        let vmic = MenuItem::with_id(app, "vmic", vmic_label, true, None::<&str>)?;
+        let sb_stop = MenuItem::with_id(app, "sb_stop", "Stop all sounds", true, None::<&str>)?;
+        let sep_sb = PredefinedMenuItem::separator(app)?;
+        let sep_end = PredefinedMenuItem::separator(app)?;
+        Menu::with_items(
+            app,
+            &[&capture, &sep, &vmic, &sb_stop, &sep_sb, &show, &folder, &sep_end, &quit],
+        )
+    }
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        let _ = vmic_on;
+        let sep_end = PredefinedMenuItem::separator(app)?;
+        Menu::with_items(app, &[&capture, &sep, &show, &folder, &sep_end, &quit])
+    }
 }
 
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let (save_k, rec_k, tog_k) = app
+    let (save_k, rec_k, tog_k, vmic_on) = app
         .try_state::<AppState>()
         .map(|st| {
             let s = st.settings.read();
@@ -375,10 +437,11 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 s.hotkey_save.clone(),
                 s.hotkey_record.clone(),
                 s.hotkey_toggle.clone(),
+                s.virtual_mic_enabled,
             )
         })
-        .unwrap_or_else(|| ("Alt+C".into(), "Alt+R".into(), "Alt+Shift+C".into()));
-    let menu = build_tray_menu(app, &save_k, &rec_k, &tog_k)?;
+        .unwrap_or_else(|| ("Alt+C".into(), "Alt+R".into(), "Alt+Shift+C".into(), false));
+    let menu = build_tray_menu(app, &save_k, &rec_k, &tog_k, vmic_on)?;
 
     let mut builder = TrayIconBuilder::with_id("kage-tray")
         .menu(&menu)
@@ -428,6 +491,49 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 });
             }
             "toggle" => hotkeys::trigger_toggle(app.clone()),
+            "vmic" => {
+                let h = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let Some(state) = h.try_state::<AppState>() else {
+                        return;
+                    };
+                    let (next_on, mic_dev) = {
+                        let mut s = state.settings.read().clone();
+                        s.virtual_mic_enabled = !s.virtual_mic_enabled;
+                        if let Err(e) = s.save() {
+                            let _ = h.emit(commands::EVT_ERROR, e);
+                            return;
+                        }
+                        let next_on = s.virtual_mic_enabled;
+                        let mic_dev = s.virtual_mic_device();
+                        *state.settings.write() = s;
+                        (next_on, mic_dev)
+                    };
+                    let sb = Arc::clone(&state.soundboard);
+                    match tauri::async_runtime::spawn_blocking(move || {
+                        sb.set_virtual_mic(next_on, mic_dev)
+                    })
+                    .await
+                    {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => {
+                            let _ = h.emit(commands::EVT_ERROR, e);
+                        }
+                        Err(e) => {
+                            let _ = h.emit(
+                                commands::EVT_ERROR,
+                                format!("virtual mic toggle failed: {e}"),
+                            );
+                        }
+                    }
+                    refresh_tray_labels(&h);
+                });
+            }
+            "sb_stop" => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.soundboard.stop_all();
+                }
+            }
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();

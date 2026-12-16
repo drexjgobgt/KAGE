@@ -12,6 +12,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::commands::{AppState, EVT_BUFFER_STATE, EVT_ERROR, EVT_HOTKEY, EVT_RECORDING_STATE};
 use crate::media::recorder::ClipWriteResult;
+use crate::media::soundboard::hotkey_rules::validate_soundboard_hotkey;
+use crate::settings::Settings;
 
 pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
     Shortcut::from_str(accelerator)
@@ -143,6 +145,67 @@ pub fn register_all(
     }
 }
 
+pub fn register_soundboard(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    let gs = app.global_shortcut();
+    let mut errors = Vec::new();
+
+    let mut try_reg = |label: &str, raw: &str| {
+        if raw.trim().is_empty() {
+            return;
+        }
+        if let Err(e) = validate_soundboard_hotkey(raw) {
+            errors.push(format!("{label} ({raw}): {e}"));
+            return;
+        }
+        match parse(raw) {
+            Ok(sc) => {
+                if !gs.is_registered(sc) {
+                    if let Err(e) = gs.register(sc) {
+                        errors.push(format!(
+                            "could not register {label} ({raw}): {e} (another app may own it)"
+                        ));
+                    }
+                }
+            }
+            Err(e) => errors.push(e),
+        }
+    };
+
+    try_reg("Stop all sounds", &settings.soundboard_stop_all_hotkey);
+    for slot in &settings.soundboard_slots {
+        if let Some(hk) = slot.hotkey.as_deref() {
+            try_reg(&slot.name, hk);
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join(" | "))
+    }
+}
+
+pub fn unregister_soundboard(app: &AppHandle, settings: &Settings) {
+    let is_kage_core = |accel: &str| {
+        combos_equal(accel, &settings.hotkey_save)
+            || combos_equal(accel, &settings.hotkey_toggle)
+            || combos_equal(accel, &settings.hotkey_record)
+    };
+
+    if !settings.soundboard_stop_all_hotkey.trim().is_empty()
+        && !is_kage_core(&settings.soundboard_stop_all_hotkey)
+    {
+        unregister_combo(app, &settings.soundboard_stop_all_hotkey);
+    }
+    for slot in &settings.soundboard_slots {
+        if let Some(hk) = slot.hotkey.as_deref() {
+            if !hk.trim().is_empty() && !is_kage_core(hk) {
+                unregister_combo(app, hk);
+            }
+        }
+    }
+}
+
 pub fn rebind(app: &AppHandle, previous: &str, next: &str) -> Result<(), String> {
     let gs = app.global_shortcut();
     let sc = validate(next)?;
@@ -190,7 +253,61 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
     } else if toggle_matches {
         let _ = app.emit(EVT_HOTKEY, toggle_key);
         trigger_toggle(app.clone());
+    } else {
+        let sb_action = {
+            let s = app_state.settings.read();
+            if !s.soundboard_enabled {
+                None
+            } else if !s.soundboard_stop_all_hotkey.trim().is_empty()
+                && parse(&s.soundboard_stop_all_hotkey)
+                    .map(|sc| &sc == shortcut)
+                    .unwrap_or(false)
+            {
+                Some(SoundboardShortcutAction::StopAll)
+            } else {
+                s.soundboard_slots
+                    .iter()
+                    .find(|slot| {
+                        slot.hotkey
+                            .as_deref()
+                            .filter(|hk| !hk.trim().is_empty())
+                            .and_then(|hk| parse(hk).ok())
+                            .is_some_and(|sc| &sc == shortcut)
+                    })
+                    .cloned()
+                    .map(|slot| SoundboardShortcutAction::Play {
+                        slot,
+                        monitor_on: s.soundboard_monitor,
+                    })
+            }
+        };
+
+        match sb_action {
+            Some(SoundboardShortcutAction::StopAll) => {
+                app_state.soundboard.stop_all();
+            }
+            Some(SoundboardShortcutAction::Play { slot, monitor_on })
+                if !app_state.soundboard.play_cached(&slot, monitor_on) =>
+            {
+                let sb = Arc::clone(&app_state.soundboard);
+                let app_c = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(e) = sb.play(&slot, monitor_on) {
+                        let _ = app_c.emit(EVT_ERROR, e);
+                    }
+                });
+            }
+            _ => {}
+        }
     }
+}
+
+enum SoundboardShortcutAction {
+    StopAll,
+    Play {
+        slot: crate::settings::SoundSlot,
+        monitor_on: bool,
+    },
 }
 
 pub fn clip_from_write(
