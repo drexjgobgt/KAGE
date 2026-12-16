@@ -18,6 +18,7 @@ use crate::settings::{AudioIsolationMode, CaptureProfile, ProfileMapEntry, Setti
 
 pub struct AppState {
     pub engine: Arc<CaptureEngine>,
+    pub soundboard: Arc<crate::media::soundboard::SoundboardEngine>,
     pub settings: RwLock<Settings>,
     pub clip_meta: Mutex<ClipMetaStore>,
     pub imported_videos: RwLock<std::collections::HashSet<PathBuf>>,
@@ -29,9 +30,16 @@ impl AppState {
         settings.seed_default_profiles();
         let _ = settings.save();
         let engine = Arc::new(CaptureEngine::new());
-        engine.set_mic_denoise(settings.mic_denoise_config());
+        let denoise_cfg = settings.mic_denoise_config();
+        engine.set_mic_denoise(denoise_cfg);
+        let soundboard = Arc::new(crate::media::soundboard::SoundboardEngine::new(denoise_cfg));
+        soundboard.set_volumes(
+            settings.soundboard_friends_volume,
+            settings.soundboard_monitor_volume,
+        );
         Self {
             engine,
+            soundboard,
             settings: RwLock::new(settings),
             clip_meta: Mutex::new(ClipMetaStore::load()),
             imported_videos: RwLock::new(std::collections::HashSet::new()),
@@ -216,6 +224,7 @@ pub fn set_mic_test_mode(
         )
     };
     state.engine.set_mic_denoise(denoise_cfg);
+    state.soundboard.set_denoise_config(denoise_cfg);
     state.engine.set_mic_device(mic_device_id);
     state.engine.set_mic_test_mode(mode, test_vol)
 }
@@ -1122,6 +1131,20 @@ pub fn update_settings(
         ));
     }
 
+    for (label, next_val) in [
+        ("Save replay", patch.hotkey_save.as_deref()),
+        ("Arm/disarm buffer", patch.hotkey_toggle.as_deref()),
+        ("Start/stop recording", patch.hotkey_record.as_deref()),
+    ] {
+        if let Some(hk) = next_val {
+            if let Some(owner) =
+                crate::media::soundboard::kage_hotkey_conflicts_with_soundboard(&prev, hk)
+            {
+                return Err(format!("{label} hotkey '{hk}' conflicts with {owner}"));
+            }
+        }
+    }
+
     if let Some(v) = patch.buffer_seconds {
         s.buffer_seconds = v.clamp(5, 600);
     }
@@ -1309,6 +1332,14 @@ pub fn update_settings(
         let current = state.settings.read();
         s.profiles = current.profiles.clone();
         s.profile_map = current.profile_map.clone();
+        s.soundboard_enabled = current.soundboard_enabled;
+        s.virtual_mic_enabled = current.virtual_mic_enabled;
+        s.virtual_mic_input_device_id = current.virtual_mic_input_device_id.clone();
+        s.soundboard_monitor = current.soundboard_monitor;
+        s.soundboard_monitor_volume = current.soundboard_monitor_volume;
+        s.soundboard_friends_volume = current.soundboard_friends_volume;
+        s.soundboard_stop_all_hotkey = current.soundboard_stop_all_hotkey.clone();
+        s.soundboard_slots = current.soundboard_slots.clone();
     }
 
     if let Err(e) = s.save() {
@@ -1361,6 +1392,12 @@ pub fn update_settings(
     }
     if patch.mic_device_id.is_some() {
         state.engine.set_mic_device(s.mic_device_id.clone());
+        if s.virtual_mic_enabled
+            && s.virtual_mic_input_device_id.is_none()
+            && s.mic_device_id != prev.mic_device_id
+        {
+            let _ = state.soundboard.set_virtual_mic(true, s.virtual_mic_device());
+        }
     }
     if patch.audio_app_isolation.is_some()
         || patch.audio_app_mode.is_some()
@@ -1381,7 +1418,9 @@ pub fn update_settings(
         || patch.mic_gate_hold_ms.is_some()
         || patch.mic_highpass_filter.is_some()
     {
-        state.engine.set_mic_denoise(s.mic_denoise_config());
+        let denoise_cfg = s.mic_denoise_config();
+        state.engine.set_mic_denoise(denoise_cfg);
+        state.soundboard.set_denoise_config(denoise_cfg);
     }
 
     *state.settings.write() = s.clone();
@@ -1674,6 +1713,7 @@ pub fn hide_main_window(app: AppHandle, state: State<'_, AppState>) -> Result<()
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.soundboard.shutdown();
     let engine = Arc::clone(&state.engine);
     let _ = std::thread::Builder::new()
         .name("kage-shutdown".into())
@@ -1683,6 +1723,356 @@ pub fn quit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String
         });
     app.exit(0);
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Soundboard & Virtual Mic (Windows only; macOS returns an explicit error)
+// ---------------------------------------------------------------------------
+
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+const SOUNDBOARD_WINDOWS_ONLY: &str = "Soundboard is only available on Windows";
+
+fn ensure_soundboard_supported() -> Result<(), String> {
+    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+    {
+        Err(SOUNDBOARD_WINDOWS_ONLY.to_string())
+    }
+    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
+    {
+        Ok(())
+    }
+}
+
+/// Command argument wrapper distinguishing an omitted JSON key (`None`),
+/// an explicit `null` (`Some(None)`), and a value (`Some(Some(T))`).
+pub struct PatchOption<T>(pub Option<Option<T>>);
+
+impl<'de, T: serde::Deserialize<'de>, R: tauri::Runtime> tauri::ipc::CommandArg<'de, R>
+    for PatchOption<T>
+{
+    fn from_command(
+        command: tauri::ipc::CommandItem<'de, R>,
+    ) -> Result<Self, tauri::ipc::InvokeError> {
+        let name = command.name;
+        let arg = command.key;
+        match command.message.payload() {
+            tauri::ipc::InvokeBody::Json(v) => match v.get(arg) {
+                None => Ok(Self(None)),
+                Some(serde_json::Value::Null) => Ok(Self(Some(None))),
+                Some(val) => T::deserialize(val)
+                    .map(|inner| Self(Some(Some(inner))))
+                    .map_err(|e| tauri::Error::InvalidArgs(name, arg, e).into()),
+            },
+            tauri::ipc::InvokeBody::Raw(_) => Err(tauri::Error::InvalidArgs(
+                name,
+                arg,
+                serde::de::Error::custom("expected JSON payload"),
+            )
+            .into()),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn soundboard_get_state(
+    state: State<'_, AppState>,
+) -> Result<crate::media::soundboard::SoundboardRuntime, String> {
+    ensure_soundboard_supported()?;
+    let sb = Arc::clone(&state.soundboard);
+    tauri::async_runtime::spawn_blocking(move || sb.snapshot())
+        .await
+        .map_err(|e| format!("soundboard state task panicked: {e}"))
+}
+
+#[tauri::command]
+pub fn soundboard_set_enabled(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let mut s = state.settings.read().clone();
+    s.soundboard_enabled = enabled;
+    s.save()?;
+
+    if enabled {
+        if let Err(e) = crate::hotkeys::register_soundboard(&app, &s) {
+            log::warn!("[kage::soundboard] hotkey registration: {e}");
+            let _ = app.emit(EVT_ERROR, e);
+        }
+    } else {
+        crate::hotkeys::unregister_soundboard(&app, &s);
+        state.soundboard.stop_all();
+        state.soundboard.stop_monitor();
+        state.soundboard.release_cache();
+    }
+
+    *state.settings.write() = s.clone();
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn soundboard_set_virtual_mic(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    enabled: bool,
+    device_id: Option<String>,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let mut s = state.settings.read().clone();
+    s.virtual_mic_enabled = enabled;
+    s.virtual_mic_input_device_id =
+        device_id.filter(|v| !(v.trim().is_empty() || v == "default"));
+    s.save()?;
+
+    let target_mic = s.virtual_mic_device();
+    let sb = Arc::clone(&state.soundboard);
+    tauri::async_runtime::spawn_blocking(move || sb.set_virtual_mic(enabled, target_mic))
+        .await
+        .map_err(|e| format!("virtual mic task panicked: {e}"))??;
+
+    *state.settings.write() = s.clone();
+    crate::refresh_tray_labels(&app);
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn soundboard_set_audio(
+    state: State<'_, AppState>,
+    monitor: Option<bool>,
+    monitor_volume: Option<u32>,
+    friends_volume: Option<u32>,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let mut s = state.settings.read().clone();
+    if let Some(m) = monitor {
+        s.soundboard_monitor = m;
+    }
+    if let Some(mv) = monitor_volume {
+        s.soundboard_monitor_volume = mv.min(100);
+    }
+    if let Some(fv) = friends_volume {
+        s.soundboard_friends_volume = fv.min(100);
+    }
+    s.save()?;
+
+    state
+        .soundboard
+        .set_volumes(s.soundboard_friends_volume, s.soundboard_monitor_volume);
+    if monitor == Some(false) {
+        state.soundboard.stop_monitor();
+    }
+
+    *state.settings.write() = s.clone();
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn soundboard_add_slot(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Select an audio file to add.".to_string());
+    }
+
+    let id = {
+        let s = state.settings.read();
+        crate::media::soundboard::generate_slot_id(&s.soundboard_slots)
+    };
+    let default_name = Path::new(&trimmed)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Sound".to_string());
+
+    let src_path = PathBuf::from(&trimmed);
+    let id_clone = id.clone();
+    let (copied_path, pcm) = tauri::async_runtime::spawn_blocking(move || {
+        crate::media::soundboard::sounds::import_file(&src_path, &id_clone)
+    })
+    .await
+    .map_err(|e| format!("import task panicked: {e}"))??;
+
+    let mut s = state.settings.read().clone();
+    s.soundboard_slots.push(crate::settings::SoundSlot {
+        id: id.clone(),
+        name: default_name,
+        file: copied_path.to_string_lossy().to_string(),
+        hotkey: None,
+        volume: 100,
+    });
+    if let Err(e) = s.save() {
+        let _ = std::fs::remove_file(&copied_path);
+        return Err(e);
+    }
+
+    if s.soundboard_enabled {
+        state.soundboard.cache_pcm(&id, pcm);
+    }
+    *state.settings.write() = s.clone();
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn soundboard_update_slot(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    id: String,
+    name: Option<String>,
+    hotkey: PatchOption<String>,
+    volume: Option<u32>,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let mut s = state.settings.read().clone();
+    let (prev_hk, next_hk) =
+        crate::media::soundboard::apply_slot_patch(&mut s, &id, name, hotkey.0, volume)?;
+
+    let hk_changed = match (&prev_hk, &next_hk) {
+        (Some(a), Some(b)) => !crate::hotkeys::combos_equal(a, b),
+        (None, None) => false,
+        _ => true,
+    };
+
+    if s.soundboard_enabled && hk_changed {
+        match (&prev_hk, &next_hk) {
+            (Some(old), Some(new)) => crate::hotkeys::rebind(&app, old, new)?,
+            (None, Some(new)) => crate::hotkeys::register_combo(&app, new)?,
+            (Some(old), None) => crate::hotkeys::unregister_combo(&app, old),
+            (None, None) => {}
+        }
+    }
+
+    if let Err(e) = s.save() {
+        if s.soundboard_enabled && hk_changed {
+            match (&prev_hk, &next_hk) {
+                (Some(old), Some(new)) => {
+                    let _ = crate::hotkeys::rebind(&app, new, old);
+                }
+                (None, Some(new)) => crate::hotkeys::unregister_combo(&app, new),
+                (Some(old), None) => {
+                    let _ = crate::hotkeys::register_combo(&app, old);
+                }
+                (None, None) => {}
+            }
+        }
+        return Err(e);
+    }
+
+    *state.settings.write() = s.clone();
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn soundboard_delete_slot(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    id: String,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let mut s = state.settings.read().clone();
+    let removed = crate::media::soundboard::remove_slot(&mut s, &id)?;
+    s.save()?;
+
+    if s.soundboard_enabled {
+        if let Some(hk) = removed.hotkey.as_deref() {
+            if !hk.trim().is_empty() {
+                crate::hotkeys::unregister_combo(&app, hk);
+            }
+        }
+    }
+    state.soundboard.forget_slot(&id);
+    *state.settings.write() = s.clone();
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn soundboard_set_stop_all_hotkey(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    hotkey: String,
+) -> Result<Settings, String> {
+    ensure_soundboard_supported()?;
+    let trimmed = hotkey.trim().to_string();
+    crate::media::soundboard::hotkey_rules::validate_soundboard_hotkey(&trimmed)?;
+
+    let mut s = state.settings.read().clone();
+    if let Some(owner) = crate::media::soundboard::hotkey_rules::find_conflict(
+        &s,
+        &trimmed,
+        Some(crate::media::soundboard::hotkey_rules::STOP_ALL_SLOT_ID),
+    ) {
+        return Err(format!("Conflicts with {owner}"));
+    }
+
+    let prev = s.soundboard_stop_all_hotkey.clone();
+    let changed = !crate::hotkeys::combos_equal(&prev, &trimmed);
+    if s.soundboard_enabled && changed {
+        if prev.trim().is_empty() {
+            crate::hotkeys::register_combo(&app, &trimmed)?;
+        } else {
+            crate::hotkeys::rebind(&app, &prev, &trimmed)?;
+        }
+    }
+
+    s.soundboard_stop_all_hotkey = trimmed.clone();
+    if let Err(e) = s.save() {
+        if s.soundboard_enabled && changed {
+            if prev.trim().is_empty() {
+                crate::hotkeys::unregister_combo(&app, &trimmed);
+            } else {
+                let _ = crate::hotkeys::rebind(&app, &trimmed, &prev);
+            }
+        }
+        return Err(e);
+    }
+
+    *state.settings.write() = s.clone();
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn soundboard_play(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    ensure_soundboard_supported()?;
+    let (slot, monitor_on) = {
+        let s = state.settings.read();
+        let slot = s
+            .soundboard_slots
+            .iter()
+            .find(|sl| sl.id == id)
+            .cloned()
+            .ok_or_else(|| "Sound slot not found.".to_string())?;
+        (slot, s.soundboard_monitor)
+    };
+    let sb = Arc::clone(&state.soundboard);
+    tauri::async_runtime::spawn_blocking(move || sb.play(&slot, monitor_on))
+        .await
+        .map_err(|e| format!("play task panicked: {e}"))?
+}
+
+#[tauri::command]
+pub fn soundboard_stop_all(state: State<'_, AppState>) -> Result<(), String> {
+    ensure_soundboard_supported()?;
+    state.soundboard.stop_all();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn soundboard_test_chime(state: State<'_, AppState>) -> Result<(), String> {
+    ensure_soundboard_supported()?;
+    state.soundboard.play_test_chime();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn soundboard_get_meter(
+    state: State<'_, AppState>,
+) -> Result<crate::media::denoise::MicMeterSnapshot, String> {
+    ensure_soundboard_supported()?;
+    Ok(state.soundboard.meter_snapshot())
 }
 
 mod clipboard {

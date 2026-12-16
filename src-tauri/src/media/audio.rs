@@ -72,6 +72,12 @@ impl AudioIsolationConfig {
     }
 }
 
+#[cfg(all(windows, not(feature = "headless-sim")))]
+pub(crate) use imp::{
+    drain_endpoint, open_endpoint, open_render_endpoint_by_id, CoTaskPtr, ComGuard,
+    PKEY_DEVICE_FRIENDLY_NAME,
+};
+
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u32 = 2;
 pub const AAC_BYTES_PER_SECOND: u32 = 24_000; // 192 kbit/s stereo
@@ -463,16 +469,16 @@ mod imp {
         EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
     };
 
-    const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+    pub(crate) const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
         fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
         pid: 14,
     };
 
     /// RAII guard for COM apartment initialization. Only uninitializes if this
     /// call actually succeeded (S_OK or S_FALSE); skips on RPC_E_CHANGED_MODE.
-    pub(super) struct ComGuard(bool);
+    pub(crate) struct ComGuard(bool);
     impl ComGuard {
-        pub(super) unsafe fn init() -> Self {
+        pub(crate) unsafe fn init() -> Self {
             Self(CoInitializeEx(None, COINIT_MULTITHREADED).is_ok())
         }
     }
@@ -503,7 +509,7 @@ mod imp {
     }
 
     /// RAII guard for `CoTaskMemAlloc`-backed pointers (`GetMixFormat`, `GetId`).
-    struct CoTaskPtr<T>(*mut T);
+    pub(crate) struct CoTaskPtr<T>(pub(crate) *mut T);
     impl<T> Drop for CoTaskPtr<T> {
         fn drop(&mut self) {
             if !self.0.is_null() {
@@ -1012,9 +1018,9 @@ mod imp {
     const KSDATAFORMAT_SUBTYPE_IEEE_FLOAT: windows::core::GUID =
         windows::core::GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
 
-    pub(super) struct Endpoint {
-        pub(super) client: IAudioClient,
-        pub(super) capture: IAudioCaptureClient,
+    pub(crate) struct Endpoint {
+        pub(crate) client: IAudioClient,
+        pub(crate) capture: IAudioCaptureClient,
         pub(super) channels: u32,
         pub(super) rate: u32,
         pub(super) float: bool,
@@ -1026,7 +1032,7 @@ mod imp {
         pub(super) temp_i16: Vec<f32>,
     }
 
-    pub(super) unsafe fn open_endpoint(
+    pub(crate) unsafe fn open_endpoint(
         loopback: bool,
         device_id: Option<&str>,
     ) -> windows::core::Result<Endpoint> {
@@ -1169,7 +1175,7 @@ mod imp {
         *has_prev = true;
     }
 
-    unsafe fn drain_endpoint(
+    pub(crate) unsafe fn drain_endpoint(
         ep: &mut Endpoint,
         out: &mut Vec<f32>,
         qpc_first: &mut Option<i64>,
@@ -1625,18 +1631,25 @@ mod imp {
 
     pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> = None;
 
-    struct RenderEndpoint {
-        client: IAudioClient,
-        render: IAudioRenderClient,
-        buffer_frames: u32,
+    pub(crate) struct RenderEndpoint {
+        pub(crate) client: IAudioClient,
+        pub(crate) render: IAudioRenderClient,
+        pub(crate) buffer_frames: u32,
     }
 
-    unsafe fn open_render_endpoint() -> windows::core::Result<RenderEndpoint> {
+    pub(crate) unsafe fn open_render_endpoint_by_id(
+        id: Option<&str>,
+    ) -> windows::core::Result<RenderEndpoint> {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = enumerator
-            .GetDefaultAudioEndpoint(eRender, eConsole)
-            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia))?;
+        let device = if let Some(dev_id) = id.filter(|s| !s.is_empty() && *s != "default") {
+            let hstring = windows::core::HSTRING::from(dev_id);
+            enumerator.GetDevice(&hstring)?
+        } else {
+            enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia))?
+        };
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
 
         let wf = WAVEFORMATEX {
@@ -1678,6 +1691,10 @@ mod imp {
             render,
             buffer_frames,
         })
+    }
+
+    unsafe fn open_render_endpoint() -> windows::core::Result<RenderEndpoint> {
+        open_render_endpoint_by_id(None)
     }
 
     #[allow(clippy::too_many_arguments)]

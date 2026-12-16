@@ -6,6 +6,7 @@ pub mod library;
 #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
 pub mod macos_ffi;
 pub mod recorder;
+pub mod soundboard;
 
 pub use denoise::{MicDenoiseConfig, MicDenoiseShared, MicMeterSnapshot};
 pub use library::{ClipMetadata, TrimResult};

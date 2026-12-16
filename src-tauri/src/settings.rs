@@ -40,6 +40,18 @@ pub struct ProfileMapEntry {
     pub exe_name: String,
 }
 
+/// One user-defined soundboard slot.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundSlot {
+    pub id: String,
+    pub name: String,
+    pub file: String,
+    pub hotkey: Option<String>,
+    #[serde(default = "default_100")]
+    pub volume: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -115,10 +127,34 @@ pub struct Settings {
     pub mic_gate_hold_ms: u32,
     #[serde(default = "default_true")]
     pub mic_highpass_filter: bool,
+    #[serde(default)]
+    pub soundboard_enabled: bool,
+    #[serde(default)]
+    pub virtual_mic_enabled: bool,
+    #[serde(default)]
+    pub virtual_mic_input_device_id: Option<String>,
+    #[serde(default = "default_true")]
+    pub soundboard_monitor: bool,
+    #[serde(default = "default_80")]
+    pub soundboard_monitor_volume: u32,
+    #[serde(default = "default_80")]
+    pub soundboard_friends_volume: u32,
+    #[serde(default = "default_soundboard_stop_all_hotkey")]
+    pub soundboard_stop_all_hotkey: String,
+    #[serde(default)]
+    pub soundboard_slots: Vec<SoundSlot>,
 }
 
 fn default_hotkey_record() -> String {
     "Alt+R".into()
+}
+
+fn default_soundboard_stop_all_hotkey() -> String {
+    "Alt+0".into()
+}
+
+fn default_80() -> u32 {
+    80
 }
 
 fn default_30() -> u32 {
@@ -199,6 +235,14 @@ impl Default for Settings {
             mic_gate_threshold_db: -45,
             mic_gate_hold_ms: 120,
             mic_highpass_filter: true,
+            soundboard_enabled: false,
+            virtual_mic_enabled: false,
+            virtual_mic_input_device_id: None,
+            soundboard_monitor: true,
+            soundboard_monitor_volume: 80,
+            soundboard_friends_volume: 80,
+            soundboard_stop_all_hotkey: default_soundboard_stop_all_hotkey(),
+            soundboard_slots: Vec::new(),
         }
     }
 }
@@ -271,6 +315,12 @@ impl Settings {
         cfg.codec = profile.codec;
         self.apply_performance_caps(&mut cfg);
         cfg
+    }
+
+    pub fn virtual_mic_device(&self) -> Option<String> {
+        self.virtual_mic_input_device_id
+            .clone()
+            .or_else(|| self.mic_device_id.clone())
     }
 
     pub fn mic_denoise_config(&self) -> crate::media::denoise::MicDenoiseConfig {
@@ -473,5 +523,46 @@ mod tests {
             .join("KAGE")
             .join("settings.json");
         assert_eq!(Settings::config_path(), expected);
+    }
+
+    #[test]
+    fn soundboard_defaults_when_missing_from_json() {
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        let obj = legacy.as_object_mut().unwrap();
+        for key in [
+            "soundboardEnabled",
+            "virtualMicEnabled",
+            "virtualMicInputDeviceId",
+            "soundboardMonitor",
+            "soundboardMonitorVolume",
+            "soundboardFriendsVolume",
+            "soundboardStopAllHotkey",
+            "soundboardSlots",
+        ] {
+            obj.remove(key);
+        }
+
+        let parsed: Settings = serde_json::from_value(legacy).unwrap();
+        assert!(!parsed.soundboard_enabled);
+        assert!(!parsed.virtual_mic_enabled);
+        assert_eq!(parsed.virtual_mic_input_device_id, None);
+        assert!(parsed.soundboard_monitor);
+        assert_eq!(parsed.soundboard_monitor_volume, 80);
+        assert_eq!(parsed.soundboard_friends_volume, 80);
+        assert_eq!(parsed.soundboard_stop_all_hotkey, "Alt+0");
+        assert!(parsed.soundboard_slots.is_empty());
+    }
+
+    #[test]
+    fn virtual_mic_device_falls_back_to_mic_device() {
+        let mut s = Settings {
+            virtual_mic_input_device_id: None,
+            mic_device_id: Some("x".into()),
+            ..Default::default()
+        };
+        assert_eq!(s.virtual_mic_device(), Some("x".into()));
+
+        s.virtual_mic_input_device_id = Some("y".into());
+        assert_eq!(s.virtual_mic_device(), Some("y".into()));
     }
 }
