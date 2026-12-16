@@ -159,6 +159,37 @@ export interface MicMeterSnapshot {
   testError?: string | null;
 }
 
+export interface SoundSlot {
+  id: string;
+  name: string;
+  file: string;
+  hotkey: string | null;
+  volume: number;
+}
+
+export type VirtualMicStatus =
+  | "off"
+  | "starting"
+  | "running"
+  | "no-cable"
+  | "mic-missing"
+  | "cable-is-default-output"
+  | "error";
+
+export interface CableInfo {
+  detected: boolean;
+  deviceId: string | null;
+  isDefaultOutput: boolean;
+}
+
+export interface SoundboardRuntime {
+  virtualMic: VirtualMicStatus;
+  virtualMicError: string | null;
+  cable: CableInfo;
+  playing: number;
+  cacheBytes: number;
+}
+
 export interface AppSettings {
   bufferSeconds: number;
   targetFps: number;
@@ -203,6 +234,14 @@ export interface AppSettings {
   adaptiveEco: boolean;
   ecoBatteryThresholdPct: number;
   ecoRamFreeGbs: number;
+  soundboardEnabled: boolean;
+  virtualMicEnabled: boolean;
+  virtualMicInputDeviceId: string | null;
+  soundboardMonitor: boolean;
+  soundboardMonitorVolume: number;
+  soundboardFriendsVolume: number;
+  soundboardStopAllHotkey: string;
+  soundboardSlots: SoundSlot[];
 }
 
 export interface PowerState {

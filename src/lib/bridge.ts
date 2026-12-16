@@ -21,6 +21,7 @@ import type {
   MonitorInfo,
   PowerState,
   ProfileMapEntry,
+  SoundboardRuntime,
   SplitResult,
   TrimResult,
 } from "./types";
@@ -185,6 +186,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   adaptiveEco: false,
   ecoBatteryThresholdPct: 30,
   ecoRamFreeGbs: 4,
+  soundboardEnabled: false,
+  virtualMicEnabled: false,
+  virtualMicInputDeviceId: null,
+  soundboardMonitor: true,
+  soundboardMonitorVolume: 80,
+  soundboardFriendsVolume: 80,
+  soundboardStopAllHotkey: "Alt+0",
+  soundboardSlots: [],
 };
 
 let browserSettings: AppSettings = { ...DEFAULT_SETTINGS };
@@ -605,6 +614,145 @@ export const kage = {
     if (isTauri()) {
       await invoke("open_clip_external", { path });
     }
+  },
+
+  async openExternalUrl(url: string): Promise<void> {
+    if (isTauri()) {
+      await invoke("plugin:opener|open_url", { url });
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  },
+
+  soundboard: {
+    async getState(): Promise<SoundboardRuntime> {
+      if (isTauri()) return invoke<SoundboardRuntime>("soundboard_get_state");
+      const sim = await getSim();
+      return sim.getSoundboardState(browserSettings);
+    },
+
+    async setEnabled(enabled: boolean): Promise<AppSettings> {
+      if (isTauri()) return invoke<AppSettings>("soundboard_set_enabled", { enabled });
+      const sim = await getSim();
+      sim.soundboardSetEnabled(enabled);
+      browserSettings = { ...browserSettings, soundboardEnabled: enabled };
+      return browserSettings;
+    },
+
+    async setVirtualMic(enabled: boolean, deviceId: string | null): Promise<AppSettings> {
+      if (isTauri()) {
+        return invoke<AppSettings>("soundboard_set_virtual_mic", { enabled, deviceId });
+      }
+      browserSettings = {
+        ...browserSettings,
+        virtualMicEnabled: enabled,
+        virtualMicInputDeviceId: deviceId,
+      };
+      return browserSettings;
+    },
+
+    async setAudio(patch: {
+      monitor?: boolean;
+      monitorVolume?: number;
+      friendsVolume?: number;
+    }): Promise<AppSettings> {
+      if (isTauri()) {
+        const args: Record<string, unknown> = {};
+        if (patch.monitor !== undefined) args.monitor = patch.monitor;
+        if (patch.monitorVolume !== undefined) args.monitorVolume = patch.monitorVolume;
+        if (patch.friendsVolume !== undefined) args.friendsVolume = patch.friendsVolume;
+        return invoke<AppSettings>("soundboard_set_audio", args);
+      }
+      browserSettings = {
+        ...browserSettings,
+        soundboardMonitor: patch.monitor ?? browserSettings.soundboardMonitor,
+        soundboardMonitorVolume:
+          patch.monitorVolume !== undefined
+            ? Math.min(100, Math.max(0, Math.round(patch.monitorVolume)))
+            : browserSettings.soundboardMonitorVolume,
+        soundboardFriendsVolume:
+          patch.friendsVolume !== undefined
+            ? Math.min(100, Math.max(0, Math.round(patch.friendsVolume)))
+            : browserSettings.soundboardFriendsVolume,
+      };
+      return browserSettings;
+    },
+
+    async addSlot(path: string): Promise<AppSettings> {
+      if (isTauri()) return invoke<AppSettings>("soundboard_add_slot", { path });
+      const sim = await getSim();
+      const nextSlots = sim.soundboardAddSlot(browserSettings, path);
+      browserSettings = { ...browserSettings, soundboardSlots: nextSlots };
+      return browserSettings;
+    },
+
+    async updateSlot(
+      id: string,
+      patch: { name?: string; hotkey?: string | null; volume?: number },
+    ): Promise<AppSettings> {
+      if (isTauri()) {
+        const args: Record<string, unknown> = { id };
+        if (patch.name !== undefined) args.name = patch.name;
+        if (patch.hotkey !== undefined) args.hotkey = patch.hotkey;
+        if (patch.volume !== undefined) args.volume = patch.volume;
+        return invoke<AppSettings>("soundboard_update_slot", args);
+      }
+      const sim = await getSim();
+      const nextSlots = sim.soundboardUpdateSlot(browserSettings, id, patch);
+      browserSettings = { ...browserSettings, soundboardSlots: nextSlots };
+      return browserSettings;
+    },
+
+    async deleteSlot(id: string): Promise<AppSettings> {
+      if (isTauri()) return invoke<AppSettings>("soundboard_delete_slot", { id });
+      const sim = await getSim();
+      const nextSlots = sim.soundboardDeleteSlot(browserSettings, id);
+      browserSettings = { ...browserSettings, soundboardSlots: nextSlots };
+      return browserSettings;
+    },
+
+    async setStopAllHotkey(hotkey: string): Promise<AppSettings> {
+      if (isTauri()) return invoke<AppSettings>("soundboard_set_stop_all_hotkey", { hotkey });
+      const sim = await getSim();
+      const valid = sim.soundboardSetStopAllHotkey(browserSettings, hotkey);
+      browserSettings = { ...browserSettings, soundboardStopAllHotkey: valid };
+      return browserSettings;
+    },
+
+    async play(id: string): Promise<void> {
+      if (isTauri()) {
+        await invoke("soundboard_play", { id });
+        return;
+      }
+      const sim = await getSim();
+      sim.soundboardPlay(browserSettings, id);
+    },
+
+    async stopAll(): Promise<void> {
+      if (isTauri()) {
+        await invoke("soundboard_stop_all");
+        return;
+      }
+      const sim = await getSim();
+      sim.soundboardStopAll();
+    },
+
+    async testChime(): Promise<void> {
+      if (isTauri()) {
+        await invoke("soundboard_test_chime");
+        return;
+      }
+      const sim = await getSim();
+      sim.soundboardTestChime(browserSettings);
+    },
+
+    async getMeter(): Promise<MicMeterSnapshot> {
+      if (isTauri()) return invoke<MicMeterSnapshot>("soundboard_get_meter");
+      const sim = await getSim();
+      return sim.getSoundboardMeter(browserSettings);
+    },
   },
 
   async getSettings(): Promise<AppSettings> {

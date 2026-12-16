@@ -6,6 +6,7 @@
 
 import type {
   AppSettings,
+  CableInfo,
   CaptureProfile,
   ClipMetadata,
   EngineStats,
@@ -14,7 +15,17 @@ import type {
   MicMeterSnapshot,
   MicTestMode,
   ProfileMapEntry,
+  SoundSlot,
+  SoundboardRuntime,
+  VirtualMicStatus,
 } from "./types";
+import {
+  STOP_ALL_SLOT_ID,
+  UNSUPPORTED_FORMAT_ERROR,
+  extractFileName,
+  soundboardConflict,
+  validateSoundboardHotkey,
+} from "./soundboardState";
 
 type Listener<T> = (payload: T) => void;
 
@@ -919,6 +930,208 @@ export class SimEngine {
     this.targetFps = p.targetFps;
     this.bitrateKbps = p.bitrateKbps;
     this.codec = p.codec;
+  }
+
+  // ---- Soundboard + Virtual Mic simulation (browser preview) ----
+
+  private soundboardCable: CableInfo = {
+    detected: true,
+    deviceId: "sim-vb-cable-input",
+    isDefaultOutput: false,
+  };
+  private soundboardPlayingUntil = new Map<string, number>();
+  private soundboardCacheIds = new Set<string>();
+  private soundboardSeq = 1;
+
+  private prunePlaying(): number {
+    const now = performance.now();
+    for (const [id, until] of this.soundboardPlayingUntil) {
+      if (until <= now) this.soundboardPlayingUntil.delete(id);
+    }
+    return this.soundboardPlayingUntil.size;
+  }
+
+  private playWebTone(freqStart: number, freqEnd: number, durationSec: number, gainLevel: number) {
+    if (typeof window === "undefined") return;
+    const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freqStart, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freqEnd, ctx.currentTime + durationSec);
+      const level = Math.max(0.001, Math.min(0.18, gainLevel * 0.12));
+      gain.gain.setValueAtTime(level, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + durationSec);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + durationSec);
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, Math.round((durationSec + 0.1) * 1000));
+    } catch {
+      /* AudioContext unavailable or blocked before user gesture */
+    }
+  }
+
+  getSoundboardState(settings: Pick<AppSettings, "soundboardEnabled" | "virtualMicEnabled">): SoundboardRuntime {
+    const playing = this.prunePlaying();
+    let virtualMic: VirtualMicStatus = "off";
+    if (settings.virtualMicEnabled) {
+      if (!this.soundboardCable.detected) {
+        virtualMic = "no-cable";
+      } else if (this.soundboardCable.isDefaultOutput) {
+        virtualMic = "cable-is-default-output";
+      } else {
+        virtualMic = "running";
+      }
+    }
+    return {
+      virtualMic,
+      virtualMicError: null,
+      cable: { ...this.soundboardCable },
+      playing,
+      cacheBytes: settings.soundboardEnabled ? this.soundboardCacheIds.size * 768_000 : 0,
+    };
+  }
+
+  soundboardSetEnabled(enabled: boolean) {
+    if (!enabled) {
+      this.soundboardPlayingUntil.clear();
+      this.soundboardCacheIds.clear();
+    }
+  }
+
+  soundboardAddSlot(settings: AppSettings, rawPath: string): SoundSlot[] {
+    const fileName = extractFileName(rawPath.trim());
+    if (!/\.(wav|mp3|ogg|flac)$/i.test(fileName)) {
+      throw new Error(UNSUPPORTED_FORMAT_ERROR);
+    }
+    const stem = fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Sound";
+    const id = `${(Date.now() & 0xffff_ffff).toString(16).padStart(8, "0")}${(this.soundboardSeq++).toString(16).padStart(4, "0")}`;
+    const ext = fileName.split(".").pop()?.toLowerCase() ?? "wav";
+    const slot: SoundSlot = {
+      id,
+      name: stem.replace(/\b\w/g, (c) => c.toUpperCase()),
+      file: rawPath.includes("\\") || rawPath.includes("/") ? rawPath : `C:\\Users\\You\\AppData\\Roaming\\KAGE\\soundboard\\${fileName.endsWith(`.${ext}`) ? fileName : `${id}.${ext}`}`,
+      hotkey: null,
+      volume: 100,
+    };
+    return [...settings.soundboardSlots, slot];
+  }
+
+  soundboardUpdateSlot(
+    settings: AppSettings,
+    id: string,
+    patch: { name?: string; hotkey?: string | null; volume?: number },
+  ): SoundSlot[] {
+    const target = settings.soundboardSlots.find((s) => s.id === id);
+    if (!target) throw new Error("Sound slot not found.");
+
+    if (patch.hotkey !== undefined && patch.hotkey !== null && patch.hotkey.trim() !== "") {
+      const validationError = validateSoundboardHotkey(patch.hotkey);
+      if (validationError) throw new Error(validationError);
+      const conflict = soundboardConflict(settings, patch.hotkey, id);
+      if (conflict) throw new Error(`Conflicts with ${conflict}`);
+    }
+
+    return settings.soundboardSlots.map((slot) => {
+      if (slot.id !== id) return slot;
+      return {
+        ...slot,
+        name: patch.name !== undefined ? patch.name.trim() || slot.name : slot.name,
+        hotkey:
+          patch.hotkey !== undefined
+            ? patch.hotkey && patch.hotkey.trim()
+              ? patch.hotkey.trim()
+              : null
+            : slot.hotkey,
+        volume:
+          patch.volume !== undefined
+            ? Math.min(100, Math.max(0, Math.round(patch.volume)))
+            : slot.volume,
+      };
+    });
+  }
+
+  soundboardDeleteSlot(settings: AppSettings, id: string): SoundSlot[] {
+    this.soundboardPlayingUntil.delete(id);
+    this.soundboardCacheIds.delete(id);
+    return settings.soundboardSlots.filter((s) => s.id !== id);
+  }
+
+  soundboardSetStopAllHotkey(settings: AppSettings, hotkey: string): string {
+    const validationError = validateSoundboardHotkey(hotkey);
+    if (validationError) throw new Error(validationError);
+    const conflict = soundboardConflict(settings, hotkey, STOP_ALL_SLOT_ID);
+    if (conflict) throw new Error(`Conflicts with ${conflict}`);
+    return hotkey.trim();
+  }
+
+  soundboardPlay(settings: AppSettings, id: string) {
+    const slot = settings.soundboardSlots.find((s) => s.id === id);
+    if (!slot) throw new Error("Sound slot not found.");
+    this.soundboardPlayingUntil.set(id, performance.now() + 2200);
+    if (settings.soundboardEnabled) {
+      this.soundboardCacheIds.add(id);
+    }
+    if (settings.soundboardMonitor) {
+      const level = (slot.volume / 100) * (settings.soundboardMonitorVolume / 100);
+      this.playWebTone(520, 680, 0.25, level);
+    }
+  }
+
+  soundboardStopAll() {
+    this.soundboardPlayingUntil.clear();
+  }
+
+  soundboardTestChime(settings: AppSettings) {
+    this.soundboardPlayingUntil.set("__chime__", performance.now() + 500);
+    const level = settings.soundboardMonitor ? settings.soundboardMonitorVolume / 100 : 0.6;
+    this.playWebTone(440, 880, 0.4, level);
+  }
+
+  getSoundboardMeter(settings: AppSettings): MicMeterSnapshot {
+    const rt = this.getSoundboardState(settings);
+    if (rt.virtualMic !== "running") {
+      return {
+        active: false,
+        denoiseActive: false,
+        inputDb: -75,
+        outputDb: -75,
+        vadProb: 0,
+        gateOpen: false,
+      };
+    }
+    const t = performance.now() / 1000;
+    const phraseCycle = t % 4.2;
+    const speaking = phraseCycle < 2.2;
+    const denoiseActive =
+      settings.micNoiseSuppression || settings.micVoiceGate || settings.micHighpassFilter;
+    let rawDb: number;
+    let vadProb: number;
+    if (speaking) {
+      const syllable = 0.5 + 0.5 * Math.sin(t * 8.8) * Math.cos(t * 2.9);
+      rawDb = -26 + syllable * 14;
+      vadProb = Math.min(0.98, Math.max(0.58, 0.74 + syllable * 0.22));
+    } else {
+      rawDb = -49 + Math.sin(t * 3.4) * 2.2;
+      vadProb = 0.05;
+    }
+    const inputDb = Math.max(-75, Math.min(0, Number(rawDb.toFixed(1))));
+    const gateOpen = speaking || !settings.micVoiceGate;
+    const outputDb = gateOpen ? inputDb : -75;
+    return {
+      active: true,
+      denoiseActive,
+      inputDb,
+      outputDb: Number(outputDb.toFixed(1)),
+      vadProb: Number(vadProb.toFixed(2)),
+      gateOpen,
+    };
   }
 }
 
