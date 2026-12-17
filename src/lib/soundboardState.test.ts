@@ -3,7 +3,12 @@ import { DEFAULT_SETTINGS } from "./bridge";
 import {
   SHIFT_ONLY_ERROR,
   STOP_ALL_SLOT_ID,
+  clampTrimSelection,
+  classifyDropAction,
+  formatMsTimecode,
+  formatSlotDuration,
   friendsCanHear,
+  parseMsTimecode,
   setupSteps,
   soundboardConflict,
   validateSoundboardHotkey,
@@ -61,6 +66,9 @@ describe("soundboardConflict", () => {
         file: "C:\\KAGE\\soundboard\\slot-a.wav",
         hotkey: "Alt+1",
         volume: 100,
+        trimStartMs: 0,
+        trimEndMs: null,
+        durationMs: 2_500,
       },
     ],
   };
@@ -144,5 +152,83 @@ describe("virtualMicStatusLabel", () => {
       "CABLE Input is set as your speakers",
     );
     expect(virtualMicStatusLabel("error")).toBe("Error");
+  });
+});
+
+describe("trim timecode & duration formatting", () => {
+  it("formats and parses mm:ss.mmm timecodes", () => {
+    expect(formatMsTimecode(0)).toBe("00:00.000");
+    expect(formatMsTimecode(3_250)).toBe("00:03.250");
+    expect(formatMsTimecode(161_000)).toBe("02:41.000");
+    expect(parseMsTimecode("00:03.250")).toBe(3_250);
+    expect(parseMsTimecode("2:41")).toBe(161_000);
+    expect(parseMsTimecode("12.5")).toBe(12_500);
+    expect(parseMsTimecode("-1")).toBeNull();
+    expect(parseMsTimecode("1:65")).toBeNull();
+    expect(parseMsTimecode("abc")).toBeNull();
+  });
+
+  it("formats trimmed and untrimmed slot durations", () => {
+    expect(
+      formatSlotDuration({ trimStartMs: 1_000, trimEndMs: 4_200, durationMs: 161_000 }),
+    ).toBe("0:03.2 / 2:41");
+    expect(
+      formatSlotDuration({ trimStartMs: 0, trimEndMs: null, durationMs: 161_000 }),
+    ).toBe("2:41");
+    expect(
+      formatSlotDuration({ trimStartMs: 0, trimEndMs: null, durationMs: 3_200 }),
+    ).toBe("0:03.2");
+    expect(
+      formatSlotDuration({ trimStartMs: 0, trimEndMs: null, durationMs: null }),
+    ).toBeNull();
+  });
+
+  it("clamps trim selection with >50ms minimum span", () => {
+    expect(clampTrimSelection(1_000, 1_020, 10_000)).toEqual({
+      startMs: 1_000,
+      endMs: 1_051,
+    });
+    expect(clampTrimSelection(0, 99_000, 10_000)).toEqual({
+      startMs: 0,
+      endMs: 10_000,
+    });
+    expect(clampTrimSelection(9_990, 10_000, 10_000)).toEqual({
+      startMs: 9_949,
+      endMs: 10_000,
+    });
+  });
+});
+
+describe("classifyDropAction", () => {
+  it("routes audio drops to Soundboard when on the soundboard tab", () => {
+    expect(
+      classifyDropAction(["C:\\a.wav", "C:\\b.mp3"], "soundboard", true),
+    ).toEqual({ kind: "add-sounds", audioPaths: ["C:\\a.wav", "C:\\b.mp3"], skippedNonAudio: 0 });
+  });
+
+  it("rejects video drops on the soundboard tab without opening trimmer", () => {
+    expect(classifyDropAction(["C:\\clip.mp4"], "soundboard", true)).toEqual({
+      kind: "video-on-soundboard",
+    });
+  });
+
+  it("hints to open Soundboard when only audio files are dropped on other tabs", () => {
+    expect(classifyDropAction(["C:\\boom.ogg"], "studio", true)).toEqual({
+      kind: "audio-on-other-tab",
+    });
+    expect(classifyDropAction(["C:\\clip.mov"], "library", true)).toEqual({
+      kind: "open-video",
+      path: "C:\\clip.mov",
+    });
+  });
+
+  it("preserves legacy video-only behavior when soundboard is unsupported (macOS)", () => {
+    expect(classifyDropAction(["C:\\boom.wav"], "studio", false)).toEqual({
+      kind: "unsupported-video",
+    });
+    expect(classifyDropAction(["C:\\clip.mp4"], "soundboard", false)).toEqual({
+      kind: "open-video",
+      path: "C:\\clip.mp4",
+    });
   });
 });

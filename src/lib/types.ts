@@ -165,6 +165,14 @@ export interface SoundSlot {
   file: string;
   hotkey: string | null;
   volume: number;
+  trimStartMs: number;
+  trimEndMs: number | null;
+  durationMs?: number | null;
+}
+
+export interface SoundWaveform {
+  durationMs: number;
+  peaks: number[];
 }
 
 export type VirtualMicStatus =

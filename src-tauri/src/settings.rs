@@ -50,6 +50,12 @@ pub struct SoundSlot {
     pub hotkey: Option<String>,
     #[serde(default = "default_100")]
     pub volume: u32,
+    #[serde(default)]
+    pub trim_start_ms: u32,
+    #[serde(default)]
+    pub trim_end_ms: Option<u32>,
+    #[serde(default)]
+    pub duration_ms: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -564,5 +570,27 @@ mod tests {
 
         s.virtual_mic_input_device_id = Some("y".into());
         assert_eq!(s.virtual_mic_device(), Some("y".into()));
+    }
+
+    #[test]
+    fn sound_slot_trim_fields_default_when_missing_from_legacy_json() {
+        let legacy = serde_json::json!({
+            "id": "slot-legacy",
+            "name": "Airhorn",
+            "file": "airhorn.wav",
+            "hotkey": "Alt+1",
+            "volume": 90
+        });
+        let parsed: SoundSlot = serde_json::from_value(legacy).unwrap();
+        assert_eq!(parsed.trim_start_ms, 0);
+        assert_eq!(parsed.trim_end_ms, None);
+        assert_eq!(parsed.duration_ms, None);
+
+        let serialized = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(serialized.get("trimStartMs"), Some(&serde_json::json!(0)));
+        assert_eq!(
+            serialized.get("trimEndMs"),
+            Some(&serde_json::Value::Null)
+        );
     }
 }

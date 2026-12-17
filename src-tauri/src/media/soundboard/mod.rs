@@ -23,7 +23,9 @@ use crate::settings::{Settings, SoundSlot};
 use self::hotkey_rules::{find_conflict, validate_soundboard_hotkey};
 use self::mixer::{slot_key, MixCmd};
 use self::output::{CableInfo, OutputShared, VirtualMicStatus};
-use self::sounds::{decode_file, Pcm, SoundCache, CACHE_CAP_BYTES};
+use self::sounds::{
+    decode_file, probe_and_validate, Pcm, SoundCache, CACHE_CAP_BYTES, MIN_TRIM_SPAN_MS,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +91,48 @@ impl SoundboardEngine {
         Ok(())
     }
 
+    fn dispatch_monitor(&self, key: u64, pcm: Pcm, gain: f32) {
+        let mut mon_guard = self.monitor.lock();
+        let mut cmd = MixCmd::Play {
+            slot: key,
+            pcm,
+            gain,
+        };
+        // Fast path: monitor alive → send under its exit gate (never lost to the idle exit).
+        if let Some(mon) = mon_guard.as_ref() {
+            match mon.shared.send_if_alive(&mon.tx, cmd) {
+                Ok(()) => return,
+                Err(back) => cmd = back,
+            }
+        }
+        // Monitor absent or retired: reap it, then spawn a fresh one below.
+        if let Some(finished) = mon_guard.take() {
+            drop(finished.tx);
+            let _ = finished.handle.join();
+        }
+        if mon_guard.is_none() {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<MixCmd>(32);
+            let shared = Arc::new(OutputShared::new());
+            shared.store_status(VirtualMicStatus::Starting);
+            let mg = Arc::clone(&self.monitor_gain);
+            let sh = Arc::clone(&shared);
+            match std::thread::Builder::new()
+                .name("kage-sb-monitor".into())
+                .spawn(move || output::run_monitor(rx, mg, sh))
+            {
+                Ok(handle) => {
+                    *mon_guard = Some(OutputHandle { tx, handle, shared });
+                }
+                Err(e) => {
+                    log::warn!("[kage::soundboard] failed to spawn monitor thread: {e}");
+                }
+            }
+        }
+        if let Some(mon) = mon_guard.as_ref() {
+            let _ = mon.shared.send_if_alive(&mon.tx, cmd);
+        }
+    }
+
     fn dispatch_play(&self, key: u64, pcm: Pcm, gain: f32, monitor_on: bool) {
         if let Some(vm) = self.vm.lock().as_ref() {
             let _ = vm.tx.try_send(MixCmd::Play {
@@ -99,41 +143,7 @@ impl SoundboardEngine {
         }
 
         if monitor_on {
-            let mut mon_guard = self.monitor.lock();
-            let mut cmd = MixCmd::Play { slot: key, pcm, gain };
-            // Fast path: monitor alive → send under its exit gate (never lost to the idle exit).
-            if let Some(mon) = mon_guard.as_ref() {
-                match mon.shared.send_if_alive(&mon.tx, cmd) {
-                    Ok(()) => return,
-                    Err(back) => cmd = back,
-                }
-            }
-            // Monitor absent or retired: reap it, then spawn a fresh one below.
-            if let Some(finished) = mon_guard.take() {
-                drop(finished.tx);
-                let _ = finished.handle.join();
-            }
-            if mon_guard.is_none() {
-                let (tx, rx) = std::sync::mpsc::sync_channel::<MixCmd>(32);
-                let shared = Arc::new(OutputShared::new());
-                shared.store_status(VirtualMicStatus::Starting);
-                let mg = Arc::clone(&self.monitor_gain);
-                let sh = Arc::clone(&shared);
-                match std::thread::Builder::new()
-                    .name("kage-sb-monitor".into())
-                    .spawn(move || output::run_monitor(rx, mg, sh))
-                {
-                    Ok(handle) => {
-                        *mon_guard = Some(OutputHandle { tx, handle, shared });
-                    }
-                    Err(e) => {
-                        log::warn!("[kage::soundboard] failed to spawn monitor thread: {e}");
-                    }
-                }
-            }
-            if let Some(mon) = mon_guard.as_ref() {
-                let _ = mon.shared.send_if_alive(&mon.tx, cmd);
-            }
+            self.dispatch_monitor(key, pcm, gain);
         }
     }
 
@@ -152,13 +162,35 @@ impl SoundboardEngine {
         let pcm = if let Some(cached) = self.cache.lock().get(&slot.id) {
             cached
         } else {
-            let decoded = decode_file(Path::new(&slot.file))?;
+            let decoded =
+                decode_file(Path::new(&slot.file), slot.trim_start_ms, slot.trim_end_ms)?;
             self.cache.lock().insert(&slot.id, Arc::clone(&decoded));
             decoded
         };
         let gain = slot.volume.min(100) as f32 * 0.01;
         self.dispatch_play(slot_key(&slot.id), pcm, gain, monitor_on);
         Ok(())
+    }
+
+    /// Plays `[start_ms, end_ms)` of `slot` on the local monitor output only (never
+    /// sent to the Virtual Mic), without touching the PCM cache or saved settings.
+    pub fn play_preview(
+        &self,
+        slot: &SoundSlot,
+        start_ms: u32,
+        end_ms: u32,
+    ) -> Result<(), String> {
+        if end_ms <= start_ms.saturating_add(MIN_TRIM_SPAN_MS) {
+            return Err("Trim selection must be longer than 50 ms.".to_string());
+        }
+        let pcm = decode_file(Path::new(&slot.file), start_ms, Some(end_ms))?;
+        let gain = slot.volume.min(100) as f32 * 0.01;
+        self.dispatch_monitor(slot_key("__trim_preview__"), pcm, gain);
+        Ok(())
+    }
+
+    pub fn invalidate_slot(&self, slot_id: &str) {
+        self.cache.lock().remove(slot_id);
     }
 
     pub fn play_test_chime(&self) {
@@ -365,22 +397,66 @@ pub fn kage_hotkey_conflicts_with_soundboard(settings: &Settings, accel: &str) -
     None
 }
 
+#[derive(Debug, Default)]
+pub struct SlotPatch {
+    pub name: Option<String>,
+    pub hotkey: Option<Option<String>>,
+    pub volume: Option<u32>,
+    pub trim_start_ms: Option<u32>,
+    pub trim_end_ms: Option<Option<u32>>,
+}
+
+#[derive(Debug)]
+pub struct SlotPatchOutcome {
+    pub prev_hotkey: Option<String>,
+    pub next_hotkey: Option<String>,
+    pub trim_changed: bool,
+}
+
+/// Validates and clamps a trim range against an optional file duration.
+/// Requires `end > start + 50 ms` whenever a trim is active.
+pub fn validate_trim_range(
+    start_ms: u32,
+    end_ms: Option<u32>,
+    duration_ms: Option<u32>,
+) -> Result<(u32, Option<u32>), String> {
+    if start_ms == 0 && end_ms.is_none() {
+        return Ok((0, None));
+    }
+
+    let (clamped_start, clamped_end) = match duration_ms {
+        Some(dur) => (start_ms.min(dur), end_ms.map(|e| e.min(dur))),
+        None => (start_ms, end_ms),
+    };
+
+    let effective_end = match (clamped_end, duration_ms) {
+        (Some(e), _) => Some(e),
+        (None, Some(dur)) => Some(dur),
+        (None, None) => None,
+    };
+
+    if let Some(eff_end) = effective_end {
+        if eff_end <= clamped_start.saturating_add(MIN_TRIM_SPAN_MS) {
+            return Err("Trim selection must be longer than 50 ms.".to_string());
+        }
+    }
+
+    Ok((clamped_start, clamped_end))
+}
+
 /// Validates and applies a slot update patch atomically.
-/// Returns `(previous_hotkey, next_hotkey)` on success.
 pub fn apply_slot_patch(
     settings: &mut Settings,
     id: &str,
-    name: Option<String>,
-    hotkey: Option<Option<String>>,
-    volume: Option<u32>,
-) -> Result<(Option<String>, Option<String>), String> {
+    patch: SlotPatch,
+) -> Result<SlotPatchOutcome, String> {
     let idx = settings
         .soundboard_slots
         .iter()
         .position(|s| s.id == id)
         .ok_or_else(|| "Sound slot not found.".to_string())?;
 
-    let validated_name = match name {
+    let validated_name = match patch.name {
         Some(raw) => {
             let trimmed = raw.trim().to_string();
             if trimmed.is_empty() {
@@ -391,7 +467,7 @@ pub fn apply_slot_patch(
         None => None,
     };
 
-    let validated_hotkey: Option<Option<String>> = match hotkey {
+    let validated_hotkey: Option<Option<String>> = match patch.hotkey {
         Some(opt_raw) => {
             let cleaned = opt_raw
                 .map(|s| s.trim().to_string())
@@ -407,19 +483,55 @@ pub fn apply_slot_patch(
         None => None,
     };
 
+    let existing = &settings.soundboard_slots[idx];
+    let trim_touched = patch.trim_start_ms.is_some() || patch.trim_end_ms.is_some();
+    let mut probed_duration = existing.duration_ms;
+    let validated_trim = if trim_touched {
+        if probed_duration.is_none() && !existing.file.trim().is_empty() {
+            let p = Path::new(&existing.file);
+            if p.exists() {
+                if let Ok(Some(d)) = probe_and_validate(p) {
+                    probed_duration = Some(d);
+                }
+            }
+        }
+        let next_start = patch.trim_start_ms.unwrap_or(existing.trim_start_ms);
+        let next_end = match patch.trim_end_ms {
+            Some(opt) => opt,
+            None => existing.trim_end_ms,
+        };
+        Some(validate_trim_range(next_start, next_end, probed_duration)?)
+    } else {
+        None
+    };
+
     let slot = &mut settings.soundboard_slots[idx];
     let prev_hk = slot.hotkey.clone();
+    let prev_start = slot.trim_start_ms;
+    let prev_end = slot.trim_end_ms;
     if let Some(n) = validated_name {
         slot.name = n;
     }
-    if let Some(v) = volume {
+    if let Some(v) = patch.volume {
         slot.volume = v.min(100);
     }
     if let Some(hk) = validated_hotkey {
         slot.hotkey = hk;
     }
+    if let Some((s_ms, e_ms)) = validated_trim {
+        slot.trim_start_ms = s_ms;
+        slot.trim_end_ms = e_ms;
+        if slot.duration_ms.is_none() {
+            slot.duration_ms = probed_duration;
+        }
+    }
     let next_hk = slot.hotkey.clone();
-    Ok((prev_hk, next_hk))
+    let trim_changed = slot.trim_start_ms != prev_start || slot.trim_end_ms != prev_end;
+    Ok(SlotPatchOutcome {
+        prev_hotkey: prev_hk,
+        next_hotkey: next_hk,
+        trim_changed,
+    })
 }
 
 /// Removes a slot from `settings` and deletes its copied audio file on disk.
@@ -450,6 +562,9 @@ mod tests {
             file: "airhorn.wav".into(),
             hotkey: Some("Alt+1".into()),
             volume: 100,
+            trim_start_ms: 0,
+            trim_end_ms: None,
+            duration_ms: None,
         });
         assert_eq!(
             kage_hotkey_conflicts_with_soundboard(&s, "Alt+1"),
@@ -471,27 +586,97 @@ mod tests {
             file: "horn.wav".into(),
             hotkey: Some("Alt+1".into()),
             volume: 80,
+            trim_start_ms: 0,
+            trim_end_ms: None,
+            duration_ms: Some(10_000),
         });
 
         // Volume > 100 clamps to 100.
-        apply_slot_patch(&mut s, "slot1", None, None, Some(150)).unwrap();
+        let out = apply_slot_patch(
+            &mut s,
+            "slot1",
+            SlotPatch {
+                volume: Some(150),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(s.soundboard_slots[0].volume, 100);
+        assert!(!out.trim_changed);
 
         // Shift-only hotkey rejected with SHIFT_ONLY_ERROR; settings unchanged.
         let before = s.soundboard_slots.clone();
-        let err =
-            apply_slot_patch(&mut s, "slot1", None, Some(Some("Shift+1".into())), None).unwrap_err();
+        let err = apply_slot_patch(
+            &mut s,
+            "slot1",
+            SlotPatch {
+                hotkey: Some(Some("Shift+1".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
         assert_eq!(err, SHIFT_ONLY_ERROR);
         assert_eq!(s.soundboard_slots, before);
 
         // Hotkey conflicting with Stop-all rejected with message containing "Stop all sounds".
-        let err =
-            apply_slot_patch(&mut s, "slot1", None, Some(Some("Alt+0".into())), None).unwrap_err();
+        let err = apply_slot_patch(
+            &mut s,
+            "slot1",
+            SlotPatch {
+                hotkey: Some(Some("Alt+0".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
         assert!(
             err.contains("Stop all sounds"),
             "expected 'Stop all sounds' in error, got: {err}"
         );
         assert_eq!(s.soundboard_slots, before);
+
+        // Trim range clamps end to duration and marks trim_changed.
+        let out = apply_slot_patch(
+            &mut s,
+            "slot1",
+            SlotPatch {
+                trim_start_ms: Some(1_000),
+                trim_end_ms: Some(Some(25_000)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(out.trim_changed);
+        assert_eq!(s.soundboard_slots[0].trim_start_ms, 1_000);
+        assert_eq!(s.soundboard_slots[0].trim_end_ms, Some(10_000));
+
+        // Trim range <= 50 ms rejected; slot unchanged.
+        let before_trim = s.soundboard_slots.clone();
+        assert!(apply_slot_patch(
+            &mut s,
+            "slot1",
+            SlotPatch {
+                trim_start_ms: Some(2_000),
+                trim_end_ms: Some(Some(2_050)),
+                ..Default::default()
+            },
+        )
+        .is_err());
+        assert_eq!(s.soundboard_slots, before_trim);
+
+        // Passing trim_end_ms = Some(None) clears to file end.
+        let out = apply_slot_patch(
+            &mut s,
+            "slot1",
+            SlotPatch {
+                trim_start_ms: Some(0),
+                trim_end_ms: Some(None),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(out.trim_changed);
+        assert_eq!(s.soundboard_slots[0].trim_start_ms, 0);
+        assert_eq!(s.soundboard_slots[0].trim_end_ms, None);
     }
 
     #[test]
@@ -507,11 +692,24 @@ mod tests {
             file: tmp.to_string_lossy().to_string(),
             hotkey: Some("Alt+2".into()),
             volume: 100,
+            trim_start_ms: 0,
+            trim_end_ms: None,
+            duration_ms: None,
         });
 
         let removed = remove_slot(&mut s, "del1").unwrap();
         assert_eq!(removed.id, "del1");
         assert!(s.soundboard_slots.is_empty());
         assert!(!tmp.exists(), "expected slot file to be deleted on disk");
+    }
+
+    #[test]
+    fn invalidate_slot_evicts_cached_pcm() {
+        let engine = SoundboardEngine::new(MicDenoiseConfig::default());
+        let pcm: Pcm = vec![0.25_f32; 480].into();
+        engine.cache_pcm("slot1", pcm);
+        assert!(engine.snapshot().cache_bytes > 0);
+        engine.invalidate_slot("slot1");
+        assert_eq!(engine.snapshot().cache_bytes, 0);
     }
 }

@@ -29503,5 +29503,3043 @@
         "fill": "#FF6B6F"
       }
     }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim",
+      "x": 4080,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "parent": 1443,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim-TitleBar",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 38,
+      "parent": 1907,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TbDiv",
+      "x": 0,
+      "y": 37,
+      "width": 1280,
+      "height": 1,
+      "parent": 1908,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TbBrand",
+      "characters": "KAGE STUDIO",
+      "x": 16,
+      "y": 12,
+      "parent": 1908,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F",
+        "letterSpacing": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TbPill",
+      "x": 124,
+      "y": 7,
+      "width": 128,
+      "height": 24,
+      "parent": 1908,
+      "props": {
+        "fill": "#101A14",
+        "cornerRadius": 6,
+        "stroke": "#4ADE80",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-04 Trim-TbDot",
+      "x": 134,
+      "y": 16,
+      "width": 6,
+      "height": 6,
+      "parent": 1908,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TbPillTxt",
+      "characters": "Replay On · 58s",
+      "x": 146,
+      "y": 12,
+      "parent": 1908,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TbSpec",
+      "characters": "1920x1080 · 60 fps · 12 Mbps · Virtual Mic Running",
+      "x": 266,
+      "y": 12,
+      "parent": 1908,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TagBadge",
+      "x": 802,
+      "y": 7,
+      "width": 212,
+      "height": 24,
+      "parent": 1908,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TagTxt",
+      "characters": "SOUNDBOARD v2.4 · TRIM",
+      "x": 818,
+      "y": 12,
+      "parent": 1908,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TbFolder",
+      "x": 1030,
+      "y": 6,
+      "width": 100,
+      "height": 26,
+      "parent": 1908,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TbFolderTxt",
+      "characters": "Clips Folder",
+      "x": 1048,
+      "y": 12,
+      "parent": 1908,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TbWin",
+      "characters": "_    []    x",
+      "x": 1188,
+      "y": 11,
+      "parent": 1908,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim-Sidebar",
+      "x": 0,
+      "y": 38,
+      "width": 204,
+      "height": 694,
+      "parent": 1907,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-SbDiv",
+      "x": 203,
+      "y": 0,
+      "width": 1,
+      "height": 694,
+      "parent": 1920,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-SbLogo",
+      "x": 14,
+      "y": 16,
+      "width": 32,
+      "height": 32,
+      "parent": 1920,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbLogoK",
+      "characters": "K",
+      "x": 25,
+      "y": 22,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 18,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbName",
+      "characters": "KAGE",
+      "x": 56,
+      "y": 14,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbSub",
+      "characters": "INSTANT REPLAY",
+      "x": 56,
+      "y": 38,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.4
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavLbl-Studio",
+      "characters": "Studio",
+      "x": 28,
+      "y": 76,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavLbl-Library",
+      "characters": "Library",
+      "x": 28,
+      "y": 112,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-NavBadge",
+      "x": 158,
+      "y": 110,
+      "width": 24,
+      "height": 20,
+      "parent": 1920,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 5,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavBadgeTxt",
+      "characters": "4",
+      "x": 167,
+      "y": 113,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavLbl-Profiles",
+      "characters": "Profiles",
+      "x": 28,
+      "y": 148,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-NavAct-Soundboard",
+      "x": 12,
+      "y": 176,
+      "width": 180,
+      "height": 32,
+      "parent": 1920,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 10,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavLbl-Soundboard",
+      "characters": "Soundboard",
+      "x": 28,
+      "y": 184,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavLbl-Telemetry",
+      "characters": "Telemetry",
+      "x": 28,
+      "y": 220,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-NavLbl-Settings",
+      "characters": "Settings",
+      "x": 28,
+      "y": 256,
+      "parent": 1920,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim-SbCfg",
+      "x": 12,
+      "y": 298,
+      "width": 180,
+      "height": 82,
+      "parent": 1920,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbCfgK",
+      "characters": "ACTIVE CONFIG",
+      "x": 12,
+      "y": 10,
+      "parent": 1935,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1.2
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbCfgV",
+      "characters": "Profile: Default",
+      "x": 12,
+      "y": 25,
+      "parent": 1935,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbCfgLive",
+      "characters": "Live: 1080p · 60 fps · 12 Mbps",
+      "x": 12,
+      "y": 44,
+      "parent": 1935,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-SbCfgOk",
+      "characters": "Virtual Mic: Running",
+      "x": 12,
+      "y": 61,
+      "parent": 1935,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim-SbHw",
+      "x": 12,
+      "y": 570,
+      "width": 180,
+      "height": 112,
+      "parent": 1920,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwK-0",
+      "characters": "Encoder",
+      "x": 12,
+      "y": 12,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwV-0",
+      "characters": "NVIDIA NVENC",
+      "x": 90,
+      "y": 12,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwK-1",
+      "characters": "Buffer RAM",
+      "x": 12,
+      "y": 35,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwV-1",
+      "characters": "88.2 MB",
+      "x": 90,
+      "y": 35,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwK-2",
+      "characters": "App RAM",
+      "x": 12,
+      "y": 58,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwV-2",
+      "characters": "36.4 MB",
+      "x": 90,
+      "y": 58,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwK-3",
+      "characters": "Disk Free",
+      "x": 12,
+      "y": 81,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-HwV-3",
+      "characters": "184.0 GB",
+      "x": 90,
+      "y": 81,
+      "parent": 1940,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim-TransportBar",
+      "x": 0,
+      "y": 732,
+      "width": 1280,
+      "height": 68,
+      "parent": 1907,
+      "props": {
+        "fill": "#0D0B0A"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TrDiv",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 1,
+      "parent": 1949,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.ellipse",
+    "params": {
+      "name": "SB-04 Trim-TrDot",
+      "x": 18,
+      "y": 21,
+      "width": 8,
+      "height": 8,
+      "parent": 1949,
+      "props": {
+        "fill": "#4ADE80"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TrMain",
+      "characters": "Replay Buffer On · 58s / 60s (97%)",
+      "x": 34,
+      "y": 17,
+      "parent": 1949,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TrSub",
+      "characters": "60 fps · 12 Mbps · Virtual Mic Running · 6 sounds",
+      "x": 34,
+      "y": 38,
+      "parent": 1949,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TrSave",
+      "x": 800,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1949,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 18
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TrSaveTxt",
+      "characters": "Save Replay  Alt+C",
+      "x": 820,
+      "y": 26,
+      "parent": 1949,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#0A0908"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TrRec",
+      "x": 974,
+      "y": 16,
+      "width": 116,
+      "height": 36,
+      "parent": 1949,
+      "props": {
+        "fill": "#1A1212",
+        "cornerRadius": 6,
+        "stroke": "#C92A32",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TrRecTxt",
+      "characters": "REC  Alt+R",
+      "x": 996,
+      "y": 26,
+      "parent": 1949,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 12,
+        "fill": "#FF6B6F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04 Trim-TrTog",
+      "x": 1102,
+      "y": 16,
+      "width": 162,
+      "height": 36,
+      "parent": 1949,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04 Trim-TrTogTxt",
+      "characters": "Buffer Off  Alt+Shift+C",
+      "x": 1116,
+      "y": 26,
+      "parent": 1949,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04 Trim-Main",
+      "x": 204,
+      "y": 38,
+      "width": 1076,
+      "height": 694,
+      "parent": 1907,
+      "props": {
+        "fill": "#0A0908",
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-Title",
+      "characters": "Soundboard",
+      "x": 24,
+      "y": 12,
+      "parent": 1960,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 32,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-Sub",
+      "characters": "Press a slot hotkey in-game to play sounds to Discord, Valorant, and your headphones.",
+      "x": 24,
+      "y": 48,
+      "parent": 1960,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-BgSlots-Outer",
+      "x": 24,
+      "y": 80,
+      "width": 1028,
+      "height": 592,
+      "parent": 1960,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-BgSlots-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 1016,
+      "height": 580,
+      "parent": 1963,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotsH",
+      "characters": "Sound Slots",
+      "x": 18,
+      "y": 12,
+      "parent": 1964,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 20,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotsMeta",
+      "characters": "6 sounds · 1.4 MB cached",
+      "x": 142,
+      "y": 18,
+      "parent": 1964,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-BgSlot-0",
+      "x": 18,
+      "y": 54,
+      "width": 318,
+      "height": 142,
+      "parent": 1964,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotN-0",
+      "characters": "Victory Theme",
+      "x": 14,
+      "y": 12,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotK-0",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1967,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotKT-0",
+      "characters": "Alt+1",
+      "x": 251,
+      "y": 16,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotF-0",
+      "characters": "victory_theme.mp3",
+      "x": 14,
+      "y": 34,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotDur-0",
+      "x": 132,
+      "y": 32,
+      "width": 86,
+      "height": 18,
+      "parent": 1967,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 4,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotDurT-0",
+      "characters": "0:03.2 / 2:41",
+      "x": 138,
+      "y": 36,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotPlay-0",
+      "x": 14,
+      "y": 100,
+      "width": 120,
+      "height": 28,
+      "parent": 1967,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotPlayT-0",
+      "characters": "Play",
+      "x": 60,
+      "y": 108,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotTrim-0",
+      "x": 142,
+      "y": 100,
+      "width": 76,
+      "height": 28,
+      "parent": 1967,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 7,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotTrimT-0",
+      "characters": "Trim",
+      "x": 168,
+      "y": 108,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotDel-0",
+      "x": 226,
+      "y": 100,
+      "width": 78,
+      "height": 28,
+      "parent": 1967,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotDelT-0",
+      "characters": "Delete",
+      "x": 247,
+      "y": 108,
+      "parent": 1967,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-BgSlot-1",
+      "x": 349,
+      "y": 54,
+      "width": 318,
+      "height": 142,
+      "parent": 1964,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotN-1",
+      "characters": "Clutch Bell",
+      "x": 14,
+      "y": 12,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotK-1",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1980,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotKT-1",
+      "characters": "Alt+2",
+      "x": 251,
+      "y": 16,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotF-1",
+      "characters": "clutch_bell.mp3",
+      "x": 14,
+      "y": 34,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotDur-1",
+      "x": 132,
+      "y": 32,
+      "width": 48,
+      "height": 18,
+      "parent": 1980,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 4,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotDurT-1",
+      "characters": "0:02.1",
+      "x": 138,
+      "y": 36,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotPlay-1",
+      "x": 14,
+      "y": 100,
+      "width": 120,
+      "height": 28,
+      "parent": 1980,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotPlayT-1",
+      "characters": "Play",
+      "x": 60,
+      "y": 108,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotTrim-1",
+      "x": 142,
+      "y": 100,
+      "width": 76,
+      "height": 28,
+      "parent": 1980,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotTrimT-1",
+      "characters": "Trim",
+      "x": 168,
+      "y": 108,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotDel-1",
+      "x": 226,
+      "y": 100,
+      "width": 78,
+      "height": 28,
+      "parent": 1980,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotDelT-1",
+      "characters": "Delete",
+      "x": 247,
+      "y": 108,
+      "parent": 1980,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-BgSlot-2",
+      "x": 680,
+      "y": 54,
+      "width": 318,
+      "height": 142,
+      "parent": 1964,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 10,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotN-2",
+      "characters": "Boss Intro",
+      "x": 14,
+      "y": 12,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotK-2",
+      "x": 234,
+      "y": 10,
+      "width": 70,
+      "height": 24,
+      "parent": 1993,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotKT-2",
+      "characters": "Alt+3",
+      "x": 251,
+      "y": 16,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotF-2",
+      "characters": "boss_intro.flac",
+      "x": 14,
+      "y": 34,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotDur-2",
+      "x": 132,
+      "y": 32,
+      "width": 86,
+      "height": 18,
+      "parent": 1993,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 4,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotDurT-2",
+      "characters": "0:04.5 / 1:52",
+      "x": 138,
+      "y": 36,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotPlay-2",
+      "x": 14,
+      "y": 100,
+      "width": 120,
+      "height": 28,
+      "parent": 1993,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 7,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotPlayT-2",
+      "characters": "Play",
+      "x": 60,
+      "y": 108,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotTrim-2",
+      "x": 142,
+      "y": 100,
+      "width": 76,
+      "height": 28,
+      "parent": 1993,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 7,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotTrimT-2",
+      "characters": "Trim",
+      "x": 168,
+      "y": 108,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-BgSlotDel-2",
+      "x": 226,
+      "y": 100,
+      "width": 78,
+      "height": 28,
+      "parent": 1993,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 7,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-BgSlotDelT-2",
+      "characters": "Delete",
+      "x": 247,
+      "y": 108,
+      "parent": 1993,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Backdrop",
+      "x": 0,
+      "y": 38,
+      "width": 1280,
+      "height": 762,
+      "parent": 1907,
+      "props": {
+        "fill": "#0A0908",
+        "opacity": 0.78
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-TrimModal-Outer",
+      "x": 290,
+      "y": 176,
+      "width": 700,
+      "height": 436,
+      "parent": 1907,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 16,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-TrimModal-Inner",
+      "x": 6,
+      "y": 6,
+      "width": 688,
+      "height": 424,
+      "parent": 2007,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 12,
+        "stroke": "#282320",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-HdrIcon",
+      "x": 20,
+      "y": 16,
+      "width": 32,
+      "height": 32,
+      "parent": 2008,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 8,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-HdrIconT",
+      "characters": "✂",
+      "x": 30,
+      "y": 24,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 13,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-HdrTitle",
+      "characters": "Trim Sound · Victory Theme",
+      "x": 64,
+      "y": 14,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 22,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-HdrSub",
+      "characters": "victory_theme.mp3 · Non-destructive trim with 5 ms edge fades",
+      "x": 64,
+      "y": 40,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-CloseBtn",
+      "x": 644,
+      "y": 16,
+      "width": 30,
+      "height": 30,
+      "parent": 2008,
+      "props": {
+        "fill": "#1A1715",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-CloseTxt",
+      "characters": "×",
+      "x": 655,
+      "y": 22,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 15,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-HdrDiv",
+      "x": 0,
+      "y": 62,
+      "width": 692,
+      "height": 1,
+      "parent": 2008,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-TcStart",
+      "characters": "Start  00:42.100",
+      "x": 20,
+      "y": 78,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-TcSelPill",
+      "x": 206,
+      "y": 74,
+      "width": 158,
+      "height": 22,
+      "parent": 2008,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 6,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-TcSelTxt",
+      "characters": "Selected  00:03.200",
+      "x": 222,
+      "y": 79,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-TcEnd",
+      "characters": "End  00:45.300",
+      "x": 422,
+      "y": 78,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-TcTot",
+      "characters": "Total  02:41.000",
+      "x": 576,
+      "y": 78,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#94897E"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-WaveformBox",
+      "x": 20,
+      "y": 108,
+      "width": 652,
+      "height": 136,
+      "parent": 2008,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 10,
+        "stroke": "#6E655E",
+        "strokeWeight": 1,
+        "clip": true
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-WfSelFill",
+      "x": 170,
+      "y": 0,
+      "width": 260,
+      "height": 136,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "opacity": 0.11
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-WfCenter",
+      "x": 0,
+      "y": 68,
+      "width": 652,
+      "height": 1,
+      "parent": 2021,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-0",
+      "x": 8,
+      "y": 58,
+      "width": 6,
+      "height": 20,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-1",
+      "x": 20,
+      "y": 55,
+      "width": 6,
+      "height": 26,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-2",
+      "x": 32,
+      "y": 52,
+      "width": 6,
+      "height": 32,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-3",
+      "x": 45,
+      "y": 50,
+      "width": 6,
+      "height": 36,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-4",
+      "x": 57,
+      "y": 48,
+      "width": 6,
+      "height": 40,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-5",
+      "x": 69,
+      "y": 47,
+      "width": 6,
+      "height": 42,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-6",
+      "x": 81,
+      "y": 48,
+      "width": 6,
+      "height": 40,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-7",
+      "x": 93,
+      "y": 49,
+      "width": 6,
+      "height": 38,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-8",
+      "x": 106,
+      "y": 48,
+      "width": 6,
+      "height": 40,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-9",
+      "x": 118,
+      "y": 45,
+      "width": 6,
+      "height": 46,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-10",
+      "x": 130,
+      "y": 44,
+      "width": 6,
+      "height": 48,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-11",
+      "x": 142,
+      "y": 45,
+      "width": 6,
+      "height": 46,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-12",
+      "x": 154,
+      "y": 43,
+      "width": 6,
+      "height": 50,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-13",
+      "x": 167,
+      "y": 39,
+      "width": 6,
+      "height": 58,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-14",
+      "x": 179,
+      "y": 37,
+      "width": 6,
+      "height": 62,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-15",
+      "x": 191,
+      "y": 36,
+      "width": 6,
+      "height": 64,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-16",
+      "x": 203,
+      "y": 37,
+      "width": 6,
+      "height": 62,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-17",
+      "x": 215,
+      "y": 40,
+      "width": 6,
+      "height": 56,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-18",
+      "x": 228,
+      "y": 33,
+      "width": 6,
+      "height": 70,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-19",
+      "x": 240,
+      "y": 25,
+      "width": 6,
+      "height": 86,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-20",
+      "x": 252,
+      "y": 18,
+      "width": 6,
+      "height": 100,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-21",
+      "x": 264,
+      "y": 13,
+      "width": 6,
+      "height": 110,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-22",
+      "x": 276,
+      "y": 12,
+      "width": 6,
+      "height": 112,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-23",
+      "x": 289,
+      "y": 14,
+      "width": 6,
+      "height": 108,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-24",
+      "x": 301,
+      "y": 20,
+      "width": 6,
+      "height": 96,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-25",
+      "x": 313,
+      "y": 27,
+      "width": 6,
+      "height": 82,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-26",
+      "x": 325,
+      "y": 36,
+      "width": 6,
+      "height": 64,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-27",
+      "x": 337,
+      "y": 32,
+      "width": 6,
+      "height": 72,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-28",
+      "x": 350,
+      "y": 26,
+      "width": 6,
+      "height": 84,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-29",
+      "x": 362,
+      "y": 24,
+      "width": 6,
+      "height": 88,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-30",
+      "x": 374,
+      "y": 25,
+      "width": 6,
+      "height": 86,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-31",
+      "x": 386,
+      "y": 28,
+      "width": 6,
+      "height": 80,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-32",
+      "x": 398,
+      "y": 32,
+      "width": 6,
+      "height": 72,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-33",
+      "x": 411,
+      "y": 37,
+      "width": 6,
+      "height": 62,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-34",
+      "x": 423,
+      "y": 40,
+      "width": 6,
+      "height": 56,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-35",
+      "x": 435,
+      "y": 40,
+      "width": 6,
+      "height": 56,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-36",
+      "x": 447,
+      "y": 40,
+      "width": 6,
+      "height": 56,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-37",
+      "x": 459,
+      "y": 38,
+      "width": 6,
+      "height": 60,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-38",
+      "x": 472,
+      "y": 35,
+      "width": 6,
+      "height": 66,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-39",
+      "x": 484,
+      "y": 32,
+      "width": 6,
+      "height": 72,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-40",
+      "x": 496,
+      "y": 31,
+      "width": 6,
+      "height": 74,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-41",
+      "x": 508,
+      "y": 32,
+      "width": 6,
+      "height": 72,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-42",
+      "x": 520,
+      "y": 35,
+      "width": 6,
+      "height": 66,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-43",
+      "x": 533,
+      "y": 39,
+      "width": 6,
+      "height": 58,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-44",
+      "x": 545,
+      "y": 45,
+      "width": 6,
+      "height": 46,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-45",
+      "x": 557,
+      "y": 49,
+      "width": 6,
+      "height": 38,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-46",
+      "x": 569,
+      "y": 47,
+      "width": 6,
+      "height": 42,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-47",
+      "x": 581,
+      "y": 47,
+      "width": 6,
+      "height": 42,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-48",
+      "x": 594,
+      "y": 48,
+      "width": 6,
+      "height": 40,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-49",
+      "x": 606,
+      "y": 50,
+      "width": 6,
+      "height": 36,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-50",
+      "x": 618,
+      "y": 53,
+      "width": 6,
+      "height": 30,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Bar-51",
+      "x": 630,
+      "y": 56,
+      "width": 6,
+      "height": 24,
+      "parent": 2021,
+      "props": {
+        "fill": "#443C36",
+        "cornerRadius": 2
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-DimL",
+      "x": 0,
+      "y": 0,
+      "width": 170,
+      "height": 136,
+      "parent": 2021,
+      "props": {
+        "fill": "#0A0908",
+        "opacity": 0.52
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-DimR",
+      "x": 430,
+      "y": 0,
+      "width": 222,
+      "height": 136,
+      "parent": 2021,
+      "props": {
+        "fill": "#0A0908",
+        "opacity": 0.52
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-RailTop",
+      "x": 170,
+      "y": 0,
+      "width": 260,
+      "height": 2,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-RailBot",
+      "x": 170,
+      "y": 134,
+      "width": 260,
+      "height": 2,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-Playhead",
+      "x": 266,
+      "y": 0,
+      "width": 2,
+      "height": 136,
+      "parent": 2021,
+      "props": {
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-HandleLineL",
+      "x": 169,
+      "y": 0,
+      "width": 2,
+      "height": 136,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-HandlePillL",
+      "x": 164,
+      "y": 52,
+      "width": 12,
+      "height": 32,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 4,
+        "stroke": "#0A0908",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-HandleLineR",
+      "x": 429,
+      "y": 0,
+      "width": 2,
+      "height": 136,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-HandlePillR",
+      "x": 424,
+      "y": 52,
+      "width": 12,
+      "height": 32,
+      "parent": 2021,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 4,
+        "stroke": "#0A0908",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-InputStart",
+      "x": 20,
+      "y": 260,
+      "width": 318,
+      "height": 70,
+      "parent": 2008,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-InStartLbl",
+      "characters": "START (SECONDS)",
+      "x": 12,
+      "y": 9,
+      "parent": 2085,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-InStartTc",
+      "characters": "00:42.100",
+      "x": 244,
+      "y": 9,
+      "parent": 2085,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-InStartField",
+      "x": 12,
+      "y": 30,
+      "width": 294,
+      "height": 28,
+      "parent": 2085,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-InStartVal",
+      "characters": "42.100",
+      "x": 22,
+      "y": 38,
+      "parent": 2085,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "frame.create",
+    "params": {
+      "name": "SB-04-InputEnd",
+      "x": 354,
+      "y": 260,
+      "width": 318,
+      "height": 70,
+      "parent": 2008,
+      "props": {
+        "fill": "#0D0B0A",
+        "cornerRadius": 8,
+        "stroke": "#282320",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-InEndLbl",
+      "characters": "END (SECONDS)",
+      "x": 12,
+      "y": 9,
+      "parent": 2090,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 9,
+        "fill": "#94897E",
+        "letterSpacing": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-InEndTc",
+      "characters": "00:45.300",
+      "x": 244,
+      "y": 9,
+      "parent": 2090,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 10,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-InEndField",
+      "x": 12,
+      "y": 30,
+      "width": 294,
+      "height": 28,
+      "parent": 2090,
+      "props": {
+        "fill": "#0A0908",
+        "cornerRadius": 6,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-InEndVal",
+      "characters": "45.300",
+      "x": 22,
+      "y": 38,
+      "parent": 2090,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#F3ECE4"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-FootDiv",
+      "x": 20,
+      "y": 352,
+      "width": 652,
+      "height": 1,
+      "parent": 2008,
+      "props": {
+        "fill": "#282320"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-PrevBtn",
+      "x": 20,
+      "y": 370,
+      "width": 132,
+      "height": 34,
+      "parent": 2008,
+      "props": {
+        "fill": "#241D15",
+        "cornerRadius": 8,
+        "stroke": "#E6C29F",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-PrevTxt",
+      "characters": "▶ Preview   Space",
+      "x": 36,
+      "y": 381,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#E6C29F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-ResetBtn",
+      "x": 162,
+      "y": 370,
+      "width": 82,
+      "height": 34,
+      "parent": 2008,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-ResetTxt",
+      "characters": "Reset",
+      "x": 187,
+      "y": 381,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-CancelBtn",
+      "x": 498,
+      "y": 370,
+      "width": 82,
+      "height": 34,
+      "parent": 2008,
+      "props": {
+        "fill": "#12100E",
+        "cornerRadius": 8,
+        "stroke": "#6E655E",
+        "strokeWeight": 1
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-CancelTxt",
+      "characters": "Cancel",
+      "x": 520,
+      "y": 381,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#B5AA9F"
+      }
+    }
+  },
+  {
+    "command": "shape.rectangle",
+    "params": {
+      "name": "SB-04-SaveBtn",
+      "x": 590,
+      "y": 370,
+      "width": 82,
+      "height": 34,
+      "parent": 2008,
+      "props": {
+        "fill": "#E6C29F",
+        "cornerRadius": 17
+      }
+    }
+  },
+  {
+    "command": "text.create",
+    "params": {
+      "name": "SB-04-SaveTxt",
+      "characters": "Save",
+      "x": 618,
+      "y": 381,
+      "parent": 2008,
+      "props": {
+        "fontFamily": "Inter",
+        "fontSize": 11,
+        "fill": "#0A0908"
+      }
+    }
   }
 ]

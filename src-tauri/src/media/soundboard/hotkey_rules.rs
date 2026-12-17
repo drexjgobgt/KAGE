@@ -117,6 +117,9 @@ mod tests {
             file: "airhorn.wav".into(),
             hotkey: Some("Alt+1".into()),
             volume: 100,
+            trim_start_ms: 0,
+            trim_end_ms: None,
+            duration_ms: None,
         });
         assert_eq!(
             find_conflict(&s, "Alt+1", None),

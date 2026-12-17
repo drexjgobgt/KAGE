@@ -8,17 +8,21 @@ import {
   IconPlay,
   IconPlus,
   IconRefresh,
+  IconScissors,
   IconStopSquare,
   IconTrash,
 } from "../components/Icons";
+import { SoundTrimModal } from "../components/SoundTrimModal";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { kage } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
 import {
   MISSING_MODIFIER_ERROR,
   STOP_ALL_SLOT_ID,
+  SUGGEST_TRIM_THRESHOLD_MS,
   VB_CABLE_URL,
   extractFileName,
+  formatSlotDuration,
   friendsCanHear,
   setupSteps,
   soundboardConflict,
@@ -39,6 +43,8 @@ interface SoundboardViewProps {
   audioDevices: AudioDevice[];
   onSettingsChange: (next: AppSettings) => void;
   onToast: (kind: "ok" | "err" | "warn" | "info", title: string, detail?: string) => void;
+  autoTrimSlotId?: string | null;
+  onAutoTrimConsumed?: () => void;
 }
 
 const EMPTY_RUNTIME: SoundboardRuntime = {
@@ -99,6 +105,8 @@ export function SoundboardView({
   audioDevices,
   onSettingsChange,
   onToast,
+  autoTrimSlotId,
+  onAutoTrimConsumed,
 }: SoundboardViewProps) {
   const native = kage.isTauri();
   const [runtime, setRuntime] = useState<SoundboardRuntime>(EMPTY_RUNTIME);
@@ -114,6 +122,7 @@ export function SoundboardView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingNameId, setEditingNameId] = useState<string | null>(null);
   const [editingNameValue, setEditingNameValue] = useState("");
+  const [trimSlotId, setTrimSlotId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stateInFlightRef = useRef(false);
@@ -249,6 +258,15 @@ export function SoundboardView({
     };
   }, [settings.virtualMicEnabled]);
 
+  // Open trim modal automatically when requested externally (e.g. single >15 s file dropped)
+  useEffect(() => {
+    if (!autoTrimSlotId) return;
+    if (settings.soundboardSlots.some((s) => s.id === autoTrimSlotId)) {
+      setTrimSlotId(autoTrimSlotId);
+      onAutoTrimConsumed?.();
+    }
+  }, [autoTrimSlotId, onAutoTrimConsumed, settings.soundboardSlots]);
+
   // Clean up any active play highlight timers on unmount
   useEffect(() => {
     const timers = playTimersRef.current;
@@ -330,10 +348,17 @@ export function SoundboardView({
 
   const handleAddSoundPath = async (filePath: string) => {
     setGlobalError(null);
+    const prevIds = new Set(settings.soundboardSlots.map((s) => s.id));
     try {
       const next = await kage.soundboard.addSlot(filePath);
       onSettingsChange(next);
       onToast("ok", "Sound added", extractFileName(filePath));
+      const added =
+        next.soundboardSlots.find((s) => !prevIds.has(s.id)) ??
+        next.soundboardSlots[next.soundboardSlots.length - 1];
+      if (added && (added.durationMs ?? 0) > SUGGEST_TRIM_THRESHOLD_MS) {
+        setTrimSlotId(added.id);
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setGlobalError(msg);
@@ -1099,7 +1124,7 @@ export function SoundboardView({
             <div className="flex flex-col items-center justify-center gap-2 rounded-[10px] border border-[#282320] bg-[#0D0B0A] px-6 py-8 text-center">
               <div className="text-sm font-medium text-[#F3ECE4]">No sounds added yet</div>
               <p className="max-w-lg text-xs text-[#94897E]">
-                Add WAV, MP3, OGG, or FLAC sounds up to 15 seconds and pick a hotkey with Alt, Ctrl, or Win.
+                Add or drop WAV, MP3, OGG, or FLAC sounds, trim them in-app, and pick a hotkey with Alt, Ctrl, or Win.
               </p>
               <button
                 type="button"
@@ -1119,6 +1144,12 @@ export function SoundboardView({
                 const isConfirmingDelete = confirmDeleteId === slot.id;
                 const isEditingName = editingNameId === slot.id;
                 const fileName = extractFileName(slot.file);
+                const durationLabel = formatSlotDuration(slot);
+                const isTrimmed =
+                  (slot.trimStartMs ?? 0) > 0 ||
+                  (slot.trimEndMs !== null &&
+                    slot.trimEndMs !== undefined &&
+                    (slot.durationMs == null || slot.trimEndMs < slot.durationMs));
 
                 return (
                   <div
@@ -1164,11 +1195,25 @@ export function SoundboardView({
                               {slot.name}
                             </button>
                           )}
-                          <div
-                            className="mt-0.5 truncate font-mono text-[11px] text-[#94897E]"
-                            title={slot.file}
-                          >
-                            {fileName}
+                          <div className="mt-0.5 flex items-center gap-2 min-w-0">
+                            <span
+                              className="truncate font-mono text-[11px] text-[#94897E]"
+                              title={slot.file}
+                            >
+                              {fileName}
+                            </span>
+                            {durationLabel && (
+                              <span
+                                className={`shrink-0 rounded-[4px] border px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                                  isTrimmed
+                                    ? "border-[#E6C29F]/40 bg-[#241D15] text-[#E6C29F]"
+                                    : "border-[#282320] bg-[#12100E] text-[#94897E]"
+                                }`}
+                                title={isTrimmed ? "Trimmed / Total duration" : "Sound duration"}
+                              >
+                                {durationLabel}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1230,7 +1275,7 @@ export function SoundboardView({
                       </label>
                     </div>
 
-                    {/* Play & Delete Actions */}
+                    {/* Play, Trim & Delete Actions */}
                     <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
@@ -1243,6 +1288,21 @@ export function SoundboardView({
                       >
                         <IconPlay className="h-3.5 w-3.5" />
                         <span>{isPlaying ? "Playing..." : "Play"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setTrimSlotId(slot.id)}
+                        aria-label={`Trim ${slot.name}`}
+                        title="Trim sound"
+                        className={`inline-flex items-center gap-1 rounded-[7px] border px-2.5 py-1.5 text-xs transition-colors ${
+                          isTrimmed
+                            ? "border-[#E6C29F]/60 bg-[#241D15] text-[#E6C29F] hover:border-[#E6C29F]"
+                            : "border-[#282320] bg-[#12100E] text-[#B5AA9F] hover:border-[#E6C29F] hover:text-[#F3ECE4]"
+                        }`}
+                      >
+                        <IconScissors className="h-3.5 w-3.5" />
+                        <span>Trim</span>
                       </button>
 
                       {!isConfirmingDelete ? (
@@ -1281,6 +1341,19 @@ export function SoundboardView({
           )}
         </div>
       </section>
+
+      {trimSlotId && (() => {
+        const trimSlot = settings.soundboardSlots.find((s) => s.id === trimSlotId);
+        if (!trimSlot) return null;
+        return (
+          <SoundTrimModal
+            slot={trimSlot}
+            onClose={() => setTrimSlotId(null)}
+            onSaved={(next) => onSettingsChange(next)}
+            onToast={onToast}
+          />
+        );
+      })()}
     </div>
   );
 }
