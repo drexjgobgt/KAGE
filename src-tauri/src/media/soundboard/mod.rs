@@ -170,9 +170,14 @@ impl SoundboardEngine {
     }
 
     pub fn play(&self, slot: &SoundSlot, monitor_on: bool) -> Result<(), String> {
-        let pcm = if let Some(cached) = self.cache.lock().get(&slot.id) {
+        // Bind the lookup first: in edition 2021 a guard in an `if let` scrutinee lives through the
+        // `else` branch, so `self.cache.lock()` there would self-deadlock and, with it, every later
+        // hotkey press on the main thread (the "Not Responding" bug).
+        let cached = self.cache.lock().get(&slot.id);
+        let pcm = if let Some(cached) = cached {
             cached
         } else {
+            // Decode without holding the cache lock: long sounds take a while.
             let decoded = decode_file(Path::new(&slot.file), slot.trim_start_ms, slot.trim_end_ms)?;
             self.cache.lock().insert(&slot.id, Arc::clone(&decoded));
             decoded
@@ -739,6 +744,58 @@ mod tests {
         assert_eq!(removed.id, "del1");
         assert!(s.soundboard_slots.is_empty());
         assert!(!tmp.exists(), "expected slot file to be deleted on disk");
+    }
+
+    #[test]
+    fn play_on_cache_miss_does_not_deadlock() {
+        // 0.5 s mono 16-bit WAV at 48 kHz.
+        let path = std::env::temp_dir().join(format!("kage-sb-miss-{}.wav", std::process::id()));
+        {
+            use std::io::Write;
+            let frames: u32 = 24_000;
+            let data = frames * 2;
+            let mut f = std::fs::File::create(&path).unwrap();
+            f.write_all(b"RIFF").unwrap();
+            f.write_all(&(36 + data).to_le_bytes()).unwrap();
+            f.write_all(b"WAVEfmt ").unwrap();
+            f.write_all(&16u32.to_le_bytes()).unwrap();
+            f.write_all(&1u16.to_le_bytes()).unwrap();
+            f.write_all(&1u16.to_le_bytes()).unwrap();
+            f.write_all(&48_000u32.to_le_bytes()).unwrap();
+            f.write_all(&96_000u32.to_le_bytes()).unwrap();
+            f.write_all(&2u16.to_le_bytes()).unwrap();
+            f.write_all(&16u16.to_le_bytes()).unwrap();
+            f.write_all(b"data").unwrap();
+            f.write_all(&data.to_le_bytes()).unwrap();
+            for i in 0..frames {
+                let s = ((i as f32 * 0.05).sin() * 8000.0) as i16;
+                f.write_all(&s.to_le_bytes()).unwrap();
+            }
+        }
+        let slot = SoundSlot {
+            id: "miss1".into(),
+            name: "Miss".into(),
+            file: path.to_string_lossy().to_string(),
+            hotkey: Some("Alt+1".into()),
+            volume: 100,
+            trim_start_ms: 0,
+            trim_end_ms: None,
+            duration_ms: None,
+        };
+        let engine = Arc::new(SoundboardEngine::new(MicDenoiseConfig::default()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (e, s) = (Arc::clone(&engine), slot.clone());
+        std::thread::spawn(move || {
+            let r = e.play(&s, false);
+            let hit = e.play_cached(&s, false);
+            let _ = tx.send((r, hit));
+        });
+        let (r, hit) = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("play() on a cache miss deadlocked");
+        r.unwrap();
+        assert!(hit, "decoded sound should be cached after the first play");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
