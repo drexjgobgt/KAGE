@@ -194,6 +194,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   soundboardMonitorVolume: 80,
   soundboardFriendsVolume: 80,
   soundboardStopAllHotkey: "Alt+0",
+  soundboardRepressStops: true,
   soundboardSlots: [],
 };
 
@@ -658,12 +659,14 @@ export const kage = {
       monitor?: boolean;
       monitorVolume?: number;
       friendsVolume?: number;
+      repressStops?: boolean;
     }): Promise<AppSettings> {
       if (isTauri()) {
         const args: Record<string, unknown> = {};
         if (patch.monitor !== undefined) args.monitor = patch.monitor;
         if (patch.monitorVolume !== undefined) args.monitorVolume = patch.monitorVolume;
         if (patch.friendsVolume !== undefined) args.friendsVolume = patch.friendsVolume;
+        if (patch.repressStops !== undefined) args.repressStops = patch.repressStops;
         return invoke<AppSettings>("soundboard_set_audio", args);
       }
       browserSettings = {
@@ -677,6 +680,7 @@ export const kage = {
           patch.friendsVolume !== undefined
             ? Math.min(100, Math.max(0, Math.round(patch.friendsVolume)))
             : browserSettings.soundboardFriendsVolume,
+        soundboardRepressStops: patch.repressStops ?? browserSettings.soundboardRepressStops,
       };
       return browserSettings;
     },

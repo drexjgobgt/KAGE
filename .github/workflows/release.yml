@@ -111,7 +111,9 @@ jobs:
 
             ### Highlights
             - **Soundboard (Windows)**:
-              - Its own **Soundboard** tab: add as many sounds as you like (WAV, MP3, OGG, FLAC, up to 15 s each), give each one a name, a volume and a global hotkey such as `Alt+1`.
+              - Its own **Soundboard** tab: add as many sounds as you like (WAV, MP3, OGG, FLAC, any length), give each one a name, a volume and a global hotkey such as `Alt+1`. Drag audio files straight onto the tab to add them.
+              - **Trim inside KAGE**: a waveform editor with start/end handles and a preview that only you hear. The original file is never changed, and only the trimmed part is kept in memory.
+              - **Press again to stop**: pressing a playing sound's hotkey again stops it. Switch to **Restart** if you prefer spamming effects.
               - Hotkeys must use **Alt, Ctrl or Win** (Shift alone is refused, so walking in games never triggers a sound), with conflict checks against KAGE's own hotkeys. **Stop all sounds** on `Alt+0`.
               - Up to 8 sounds at once with a built-in limiter, so overlapping sounds never clip.
             - **Virtual Mic (VB-Audio Virtual Cable)**:

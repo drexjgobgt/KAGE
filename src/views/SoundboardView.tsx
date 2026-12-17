@@ -337,6 +337,7 @@ export function SoundboardView({
     monitor?: boolean;
     monitorVolume?: number;
     friendsVolume?: number;
+    repressStops?: boolean;
   }) => {
     try {
       const next = await kage.soundboard.setAudio(patch);
@@ -1087,6 +1088,45 @@ export function SoundboardView({
                   }}
                   onCapture={(combo) => void handleAssignStopAllHotkey(combo)}
                 />
+              </div>
+
+              <div
+                className="flex items-center gap-2"
+                title="What happens when you press a sound's hotkey while it is still playing"
+              >
+                <span className="text-xs text-[#B5AA9F]">Press again</span>
+                <div
+                  role="radiogroup"
+                  aria-label="Press a playing sound's hotkey again to"
+                  className="inline-flex rounded-[8px] border border-[#3A332D] bg-[#12100E] p-0.5"
+                >
+                  {(
+                    [
+                      { value: true, label: "Stop" },
+                      { value: false, label: "Restart" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = settings.soundboardRepressStops === opt.value;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          if (!active) void handleSetAudio({ repressStops: opt.value });
+                        }}
+                        className={`rounded-[6px] px-2.5 py-1 text-xs font-medium ${
+                          active
+                            ? "bg-[#E6C29F] text-[#0A0908]"
+                            : "text-[#B5AA9F] hover:text-[#F3ECE4]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {settings.soundboardSlots.length > 0 && (

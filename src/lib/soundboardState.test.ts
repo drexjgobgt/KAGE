@@ -59,6 +59,7 @@ describe("soundboardConflict", () => {
     hotkeyToggle: "Alt+Shift+C",
     hotkeyRecord: "Alt+R",
     soundboardStopAllHotkey: "Alt+0",
+    soundboardRepressStops: true,
     soundboardSlots: [
       {
         id: "slot-a",

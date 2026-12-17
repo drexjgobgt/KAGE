@@ -147,6 +147,9 @@ pub struct Settings {
     pub soundboard_friends_volume: u32,
     #[serde(default = "default_soundboard_stop_all_hotkey")]
     pub soundboard_stop_all_hotkey: String,
+    /// Pressing a playing sound's hotkey again stops it (true) or restarts it (false).
+    #[serde(default = "default_true")]
+    pub soundboard_repress_stops: bool,
     #[serde(default)]
     pub soundboard_slots: Vec<SoundSlot>,
 }
@@ -248,6 +251,7 @@ impl Default for Settings {
             soundboard_monitor_volume: 80,
             soundboard_friends_volume: 80,
             soundboard_stop_all_hotkey: default_soundboard_stop_all_hotkey(),
+            soundboard_repress_stops: true,
             soundboard_slots: Vec::new(),
         }
     }
@@ -457,7 +461,10 @@ mod tests {
         assert!(cfg.performance_mode);
 
         let profile_cfg = s.to_profile_config(&s.profiles[0]);
-        assert_eq!(profile_cfg.target_fps, 60, "profiles must respect Game Mode too");
+        assert_eq!(
+            profile_cfg.target_fps, 60,
+            "profiles must respect Game Mode too"
+        );
         assert_eq!(profile_cfg.max_height, 1080);
     }
 
@@ -588,9 +595,6 @@ mod tests {
 
         let serialized = serde_json::to_value(&parsed).unwrap();
         assert_eq!(serialized.get("trimStartMs"), Some(&serde_json::json!(0)));
-        assert_eq!(
-            serialized.get("trimEndMs"),
-            Some(&serde_json::Value::Null)
-        );
+        assert_eq!(serialized.get("trimEndMs"), Some(&serde_json::Value::Null));
     }
 }

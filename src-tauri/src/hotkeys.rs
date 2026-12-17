@@ -16,8 +16,7 @@ use crate::media::soundboard::hotkey_rules::validate_soundboard_hotkey;
 use crate::settings::Settings;
 
 pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
-    Shortcut::from_str(accelerator)
-        .map_err(|e| format!("invalid shortcut '{accelerator}': {e}"))
+    Shortcut::from_str(accelerator).map_err(|e| format!("invalid shortcut '{accelerator}': {e}"))
 }
 
 pub fn validate(accelerator: &str) -> Result<Shortcut, String> {
@@ -110,12 +109,7 @@ pub fn combos_equal(a: &str, b: &str) -> bool {
 
 /// Registers all three shortcuts independently so a single conflict does not
 /// leave the remaining shortcuts dead.
-pub fn register_all(
-    app: &AppHandle,
-    save: &str,
-    toggle: &str,
-    record: &str,
-) -> Result<(), String> {
+pub fn register_all(app: &AppHandle, save: &str, toggle: &str, record: &str) -> Result<(), String> {
     let gs = app.global_shortcut();
     let mut errors = Vec::new();
 
@@ -278,6 +272,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
                     .map(|slot| SoundboardShortcutAction::Play {
                         slot,
                         monitor_on: s.soundboard_monitor,
+                        repress_stops: s.soundboard_repress_stops,
                     })
             }
         };
@@ -286,9 +281,14 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
             Some(SoundboardShortcutAction::StopAll) => {
                 app_state.soundboard.stop_all();
             }
-            Some(SoundboardShortcutAction::Play { slot, monitor_on })
-                if !app_state.soundboard.play_cached(&slot, monitor_on) =>
-            {
+            Some(SoundboardShortcutAction::Play {
+                repress_stops: true,
+                slot,
+                ..
+            }) if app_state.soundboard.stop_if_playing(&slot.id) => {}
+            Some(SoundboardShortcutAction::Play {
+                slot, monitor_on, ..
+            }) if !app_state.soundboard.play_cached(&slot, monitor_on) => {
                 let sb = Arc::clone(&app_state.soundboard);
                 let app_c = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
@@ -307,6 +307,7 @@ enum SoundboardShortcutAction {
     Play {
         slot: crate::settings::SoundSlot,
         monitor_on: bool,
+        repress_stops: bool,
     },
 }
 
@@ -391,7 +392,9 @@ pub fn trigger_save(app: AppHandle) {
             let toggle_display = format_hotkey_display(&toggle_key);
             let _ = app.emit(
                 EVT_ERROR,
-                format!("Replay buffer is not armed. Press Arm Buffer (or {toggle_display}) first."),
+                format!(
+                    "Replay buffer is not armed. Press Arm Buffer (or {toggle_display}) first."
+                ),
             );
             return;
         }
@@ -435,10 +438,7 @@ pub fn trigger_save(app: AppHandle) {
                         .notification()
                         .builder()
                         .title("KAGE Replay Saved")
-                        .body(format!(
-                            "{} ({:.0} ms)",
-                            write.file_name, write.flush_ms
-                        ))
+                        .body(format!("{} ({:.0} ms)", write.file_name, write.flush_ms))
                         .show();
                 }
 
@@ -538,7 +538,9 @@ pub fn trigger_record_toggle(app: AppHandle) {
                             .notification()
                             .builder()
                             .title("KAGE Recording Started")
-                            .body(format!("Press {record_display} again to stop and save MP4."))
+                            .body(format!(
+                                "Press {record_display} again to stop and save MP4."
+                            ))
                             .show();
                     }
                 }

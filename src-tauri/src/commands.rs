@@ -1842,9 +1842,13 @@ pub fn soundboard_set_audio(
     monitor: Option<bool>,
     monitor_volume: Option<u32>,
     friends_volume: Option<u32>,
+    repress_stops: Option<bool>,
 ) -> Result<Settings, String> {
     ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
+    if let Some(r) = repress_stops {
+        s.soundboard_repress_stops = r;
+    }
     if let Some(m) = monitor {
         s.soundboard_monitor = m;
     }
@@ -2055,7 +2059,7 @@ pub fn soundboard_set_stop_all_hotkey(
 #[tauri::command]
 pub async fn soundboard_play(state: State<'_, AppState>, id: String) -> Result<(), String> {
     ensure_soundboard_supported()?;
-    let (slot, monitor_on) = {
+    let (slot, monitor_on, repress_stops) = {
         let s = state.settings.read();
         let slot = s
             .soundboard_slots
@@ -2063,8 +2067,11 @@ pub async fn soundboard_play(state: State<'_, AppState>, id: String) -> Result<(
             .find(|sl| sl.id == id)
             .cloned()
             .ok_or_else(|| "Sound slot not found.".to_string())?;
-        (slot, s.soundboard_monitor)
+        (slot, s.soundboard_monitor, s.soundboard_repress_stops)
     };
+    if repress_stops && state.soundboard.stop_if_playing(&slot.id) {
+        return Ok(());
+    }
     let sb = Arc::clone(&state.soundboard);
     tauri::async_runtime::spawn_blocking(move || sb.play(&slot, monitor_on))
         .await

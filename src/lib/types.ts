@@ -249,6 +249,8 @@ export interface AppSettings {
   soundboardMonitorVolume: number;
   soundboardFriendsVolume: number;
   soundboardStopAllHotkey: string;
+  /** Pressing a playing sound's hotkey again stops it (true) or restarts it (false). */
+  soundboardRepressStops: boolean;
   soundboardSlots: SoundSlot[];
 }
 

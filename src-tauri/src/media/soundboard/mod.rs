@@ -5,12 +5,13 @@ pub mod mixer;
 pub mod output;
 pub mod sounds;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -47,6 +48,8 @@ pub struct SoundboardEngine {
     cache: Mutex<SoundCache>,
     vm: Mutex<Option<OutputHandle>>,
     monitor: Mutex<Option<OutputHandle>>,
+    /// slot key -> (started, expected end) for sounds still playing; drives "press again = stop".
+    playing: Mutex<HashMap<u64, (Instant, Instant)>>,
     friends_gain: Arc<AtomicU32>,
     monitor_gain: Arc<AtomicU32>,
     denoise: Arc<MicDenoiseShared>,
@@ -58,6 +61,7 @@ impl SoundboardEngine {
             cache: Mutex::new(SoundCache::new(CACHE_CAP_BYTES)),
             vm: Mutex::new(None),
             monitor: Mutex::new(None),
+            playing: Mutex::new(HashMap::new()),
             friends_gain: Arc::new(AtomicU32::new(800)),
             monitor_gain: Arc::new(AtomicU32::new(800)),
             denoise: Arc::new(MicDenoiseShared::new(denoise_cfg)),
@@ -134,6 +138,13 @@ impl SoundboardEngine {
     }
 
     fn dispatch_play(&self, key: u64, pcm: Pcm, gain: f32, monitor_on: bool) {
+        {
+            let now = Instant::now();
+            let len = Duration::from_secs_f64((pcm.len() / 2) as f64 / SAMPLE_RATE as f64);
+            let mut playing = self.playing.lock();
+            playing.retain(|_, (_, end)| *end > now);
+            playing.insert(key, (now, now + len));
+        }
         if let Some(vm) = self.vm.lock().as_ref() {
             let _ = vm.tx.try_send(MixCmd::Play {
                 slot: key,
@@ -162,8 +173,7 @@ impl SoundboardEngine {
         let pcm = if let Some(cached) = self.cache.lock().get(&slot.id) {
             cached
         } else {
-            let decoded =
-                decode_file(Path::new(&slot.file), slot.trim_start_ms, slot.trim_end_ms)?;
+            let decoded = decode_file(Path::new(&slot.file), slot.trim_start_ms, slot.trim_end_ms)?;
             self.cache.lock().insert(&slot.id, Arc::clone(&decoded));
             decoded
         };
@@ -174,12 +184,7 @@ impl SoundboardEngine {
 
     /// Plays `[start_ms, end_ms)` of `slot` on the local monitor output only (never
     /// sent to the Virtual Mic), without touching the PCM cache or saved settings.
-    pub fn play_preview(
-        &self,
-        slot: &SoundSlot,
-        start_ms: u32,
-        end_ms: u32,
-    ) -> Result<(), String> {
+    pub fn play_preview(&self, slot: &SoundSlot, start_ms: u32, end_ms: u32) -> Result<(), String> {
         if end_ms <= start_ms.saturating_add(MIN_TRIM_SPAN_MS) {
             return Err("Trim selection must be longer than 50 ms.".to_string());
         }
@@ -202,7 +207,40 @@ impl SoundboardEngine {
         self.cache.lock().insert(slot_id, pcm);
     }
 
+    /// "Press again = stop": if `slot_id` is still playing, stops it on every output and
+    /// returns `true`. A re-press within 250 ms of the start (key auto-repeat) is swallowed
+    /// (also `true`) so holding the hotkey does not flicker the sound on and off.
+    pub fn stop_if_playing(&self, slot_id: &str) -> bool {
+        let key = slot_key(slot_id);
+        let now = Instant::now();
+        {
+            let mut playing = self.playing.lock();
+            match playing.get(&key) {
+                Some((_, end)) if *end > now => {}
+                _ => {
+                    playing.remove(&key);
+                    return false;
+                }
+            }
+            if playing
+                .get(&key)
+                .is_some_and(|(start, _)| now.duration_since(*start) < Duration::from_millis(250))
+            {
+                return true;
+            }
+            playing.remove(&key);
+        }
+        if let Some(vm) = self.vm.lock().as_ref() {
+            let _ = vm.tx.try_send(MixCmd::Stop { slot: key });
+        }
+        if let Some(mon) = self.monitor.lock().as_ref() {
+            let _ = mon.tx.try_send(MixCmd::Stop { slot: key });
+        }
+        true
+    }
+
     pub fn stop_all(&self) {
+        self.playing.lock().clear();
         if let Some(vm) = self.vm.lock().as_ref() {
             let _ = vm.tx.try_send(MixCmd::StopAll);
         }
@@ -701,6 +739,36 @@ mod tests {
         assert_eq!(removed.id, "del1");
         assert!(s.soundboard_slots.is_empty());
         assert!(!tmp.exists(), "expected slot file to be deleted on disk");
+    }
+
+    #[test]
+    fn stop_if_playing_toggles_only_while_sound_is_playing() {
+        let engine = SoundboardEngine::new(MicDenoiseConfig::default());
+        // Nothing played yet → nothing to stop.
+        assert!(!engine.stop_if_playing("slot1"));
+
+        // 1 s sound: an immediate re-press (key auto-repeat) is swallowed, not a stop.
+        let pcm: Pcm = vec![0.1_f32; SAMPLE_RATE as usize * 2].into();
+        engine.dispatch_play(slot_key("slot1"), pcm, 1.0, false);
+        assert!(engine.stop_if_playing("slot1"));
+        assert!(engine.playing.lock().contains_key(&slot_key("slot1")));
+
+        // After the debounce window a re-press stops it and clears the entry.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(engine.stop_if_playing("slot1"));
+        assert!(!engine.stop_if_playing("slot1"));
+
+        // A finished sound is not "playing": the next press plays again.
+        let short: Pcm = vec![0.1_f32; 96].into(); // 1 ms
+        engine.dispatch_play(slot_key("slot2"), short, 1.0, false);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!engine.stop_if_playing("slot2"));
+
+        // Stop all forgets everything.
+        let pcm: Pcm = vec![0.1_f32; SAMPLE_RATE as usize * 2].into();
+        engine.dispatch_play(slot_key("slot3"), pcm, 1.0, false);
+        engine.stop_all();
+        assert!(!engine.stop_if_playing("slot3"));
     }
 
     #[test]
