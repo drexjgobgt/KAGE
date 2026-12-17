@@ -2706,6 +2706,195 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
   text({ name: "SB-03-MissT", characters: "Sound file is missing. Add it again.", x: 14, y: 40, parent: missingBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.recText } });
 }
 
+// =========================================================================
+// SB-04 Trim (1280x800)
+// =========================================================================
+{
+  const { root, main } = buildV24Shell("SB-04 Trim", 4080, "Soundboard", {
+    tagLabel: "SOUNDBOARD v2.4 · TRIM",
+    specText: "1920x1080 · 60 fps · 12 Mbps · Virtual Mic Running",
+    vmicSidebarLabel: "Virtual Mic: Running",
+    vmicSidebarColor: C2.ok,
+    transportSub: "60 fps · 12 Mbps · Virtual Mic Running · 6 sounds",
+  });
+
+  // Underlying Soundboard view context (lightly dimmed behind modal)
+  text({ name: "SB-04-Title", characters: "Soundboard", x: 24, y: 12, parent: main, props: { fontFamily: "Playfair Display", fontSize: 32, fill: C2.text } });
+  text({ name: "SB-04-Sub", characters: "Press a slot hotkey in-game to play sounds to Discord, Valorant, and your headphones.", x: 24, y: 48, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  const bgSlotsCard = bezelCard(main, "SB-04-BgSlots", 24, 80, 1028, 592);
+  text({ name: "SB-04-BgSlotsH", characters: "Sound Slots", x: 18, y: 12, parent: bgSlotsCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  text({ name: "SB-04-BgSlotsMeta", characters: "6 sounds · 1.4 MB cached", x: 142, y: 18, parent: bgSlotsCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  const bgSlots = [
+    { name: "Victory Theme", file: "victory_theme.mp3", dur: "0:03.2 / 2:41", key: "Alt+1", trimmed: true },
+    { name: "Clutch Bell", file: "clutch_bell.mp3", dur: "0:02.1", key: "Alt+2", trimmed: false },
+    { name: "Boss Intro", file: "boss_intro.flac", dur: "0:04.5 / 1:52", key: "Alt+3", trimmed: true },
+  ];
+  bgSlots.forEach((sl, idx) => {
+    const sx = 18 + idx * 331;
+    const card = createFrame({
+      name: `SB-04-BgSlot-${idx}`,
+      x: sx,
+      y: 54,
+      width: 318,
+      height: 142,
+      parent: bgSlotsCard,
+      props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
+    });
+    text({ name: `SB-04-BgSlotN-${idx}`, characters: sl.name, x: 14, y: 12, parent: card, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+    rect({ name: `SB-04-BgSlotK-${idx}`, x: 234, y: 10, width: 70, height: 24, parent: card, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+    text({ name: `SB-04-BgSlotKT-${idx}`, characters: sl.key, x: 251, y: 16, parent: card, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+    text({ name: `SB-04-BgSlotF-${idx}`, characters: sl.file, x: 14, y: 34, parent: card, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+    rect({
+      name: `SB-04-BgSlotDur-${idx}`,
+      x: 132,
+      y: 32,
+      width: sl.trimmed ? 86 : 48,
+      height: 18,
+      parent: card,
+      props: { fill: sl.trimmed ? C2.accentBg : C2.surface, cornerRadius: 4, stroke: sl.trimmed ? C2.accent : C2.divider, strokeWeight: 1 },
+    });
+    text({ name: `SB-04-BgSlotDurT-${idx}`, characters: sl.dur, x: 138, y: 36, parent: card, props: { fontFamily: "Inter", fontSize: 9, fill: sl.trimmed ? C2.accent : C2.textMuted } });
+    rect({ name: `SB-04-BgSlotPlay-${idx}`, x: 14, y: 100, width: 120, height: 28, parent: card, props: { fill: C2.elevated, cornerRadius: 7, stroke: C2.borderControl, strokeWeight: 1 } });
+    text({ name: `SB-04-BgSlotPlayT-${idx}`, characters: "Play", x: 60, y: 108, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+    rect({ name: `SB-04-BgSlotTrim-${idx}`, x: 142, y: 100, width: 76, height: 28, parent: card, props: { fill: sl.trimmed ? C2.accentBg : C2.surface, cornerRadius: 7, stroke: sl.trimmed ? C2.accent : C2.divider, strokeWeight: 1 } });
+    text({ name: `SB-04-BgSlotTrimT-${idx}`, characters: "Trim", x: 168, y: 108, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: sl.trimmed ? C2.accent : C2.textSecondary } });
+    rect({ name: `SB-04-BgSlotDel-${idx}`, x: 226, y: 100, width: 78, height: 28, parent: card, props: { fill: C2.surface, cornerRadius: 7, stroke: C2.divider, strokeWeight: 1 } });
+    text({ name: `SB-04-BgSlotDelT-${idx}`, characters: "Delete", x: 247, y: 108, parent: card, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  });
+
+  // Modal Backdrop Dimmer over full frame
+  rect({
+    name: "SB-04-Backdrop",
+    x: 0,
+    y: 38,
+    width: 1280,
+    height: 762,
+    parent: root,
+    props: { fill: "#0A0908", opacity: 0.78 },
+  });
+
+  // Centered Sound Trim Modal (700 x 436)
+  const modal = bezelCard(root, "SB-04-TrimModal", 290, 176, 700, 436);
+
+  // Modal Header
+  rect({ name: "SB-04-HdrIcon", x: 20, y: 16, width: 32, height: 32, parent: modal, props: { fill: C2.accentBg, cornerRadius: 8, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-04-HdrIconT", characters: "✂", x: 30, y: 24, parent: modal, props: { fontFamily: "Inter", fontSize: 13, fill: C2.accent } });
+  text({ name: "SB-04-HdrTitle", characters: "Trim Sound · Victory Theme", x: 64, y: 14, parent: modal, props: { fontFamily: "Playfair Display", fontSize: 22, fill: C2.text } });
+  text({ name: "SB-04-HdrSub", characters: "victory_theme.mp3 · Non-destructive trim with 5 ms edge fades", x: 64, y: 40, parent: modal, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textMuted } });
+  rect({ name: "SB-04-CloseBtn", x: 644, y: 16, width: 30, height: 30, parent: modal, props: { fill: C2.elevated, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-04-CloseTxt", characters: "×", x: 655, y: 22, parent: modal, props: { fontFamily: "Inter", fontSize: 15, fill: C2.textSecondary } });
+  rect({ name: "SB-04-HdrDiv", x: 0, y: 62, width: 692, height: 1, parent: modal, props: { fill: C2.divider } });
+
+  // Timecode Readout Strip
+  text({ name: "SB-04-TcStart", characters: "Start  00:42.100", x: 20, y: 78, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "SB-04-TcSelPill", x: 206, y: 74, width: 158, height: 22, parent: modal, props: { fill: C2.accentBg, cornerRadius: 6, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-04-TcSelTxt", characters: "Selected  00:03.200", x: 222, y: 79, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  text({ name: "SB-04-TcEnd", characters: "End  00:45.300", x: 422, y: 78, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  text({ name: "SB-04-TcTot", characters: "Total  02:41.000", x: 576, y: 78, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+
+  // Waveform Canvas Container (652 x 136)
+  const wfBox = createFrame({
+    name: "SB-04-WaveformBox",
+    x: 20,
+    y: 108,
+    width: 652,
+    height: 136,
+    parent: modal,
+    props: { fill: C2.bg, cornerRadius: 10, stroke: C2.borderControl, strokeWeight: 1, clip: true },
+  });
+
+  // Selection highlight region [170 .. 430]
+  const selX = 170;
+  const selW = 260;
+  rect({ name: "SB-04-WfSelFill", x: selX, y: 0, width: selW, height: 136, parent: wfBox, props: { fill: C2.accent, opacity: 0.11 } });
+  rect({ name: "SB-04-WfCenter", x: 0, y: 68, width: 652, height: 1, parent: wfBox, props: { fill: C2.divider } });
+
+  // 52 deterministic peak bars across the 652px canvas
+  const barCount = 52;
+  for (let i = 0; i < barCount; i += 1) {
+    const bx = 8 + i * 12.2;
+    const t = i / barCount;
+    const amp = Math.round(
+      10 +
+        48 *
+          Math.abs(Math.sin(t * Math.PI)) *
+          (0.42 + 0.58 * Math.abs(Math.sin(t * 17.5 + 0.6) * Math.cos(t * 7.2))),
+    );
+    const inSel = bx >= selX && bx <= selX + selW;
+    rect({
+      name: `SB-04-Bar-${i}`,
+      x: Math.round(bx),
+      y: 68 - amp,
+      width: 6,
+      height: amp * 2,
+      parent: wfBox,
+      props: { fill: inSel ? C2.accent : "#443C36", cornerRadius: 2 },
+    });
+  }
+
+  // Dimmed overlays outside selection
+  rect({ name: "SB-04-DimL", x: 0, y: 0, width: selX, height: 136, parent: wfBox, props: { fill: C2.bg, opacity: 0.52 } });
+  rect({ name: "SB-04-DimR", x: selX + selW, y: 0, width: 652 - (selX + selW), height: 136, parent: wfBox, props: { fill: C2.bg, opacity: 0.52 } });
+
+  // Top & Bottom active selection rails
+  rect({ name: "SB-04-RailTop", x: selX, y: 0, width: selW, height: 2, parent: wfBox, props: { fill: C2.accent } });
+  rect({ name: "SB-04-RailBot", x: selX, y: 134, width: selW, height: 2, parent: wfBox, props: { fill: C2.accent } });
+
+  // Preview Playhead
+  rect({ name: "SB-04-Playhead", x: 266, y: 0, width: 2, height: 136, parent: wfBox, props: { fill: C2.text } });
+
+  // Start Handle
+  rect({ name: "SB-04-HandleLineL", x: selX - 1, y: 0, width: 2, height: 136, parent: wfBox, props: { fill: C2.accent } });
+  rect({ name: "SB-04-HandlePillL", x: selX - 6, y: 52, width: 12, height: 32, parent: wfBox, props: { fill: C2.accent, cornerRadius: 4, stroke: C2.bg, strokeWeight: 1 } });
+
+  // End Handle
+  rect({ name: "SB-04-HandleLineR", x: selX + selW - 1, y: 0, width: 2, height: 136, parent: wfBox, props: { fill: C2.accent } });
+  rect({ name: "SB-04-HandlePillR", x: selX + selW - 6, y: 52, width: 12, height: 32, parent: wfBox, props: { fill: C2.accent, cornerRadius: 4, stroke: C2.bg, strokeWeight: 1 } });
+
+  // Numeric Start & End Input Boxes
+  const inStart = createFrame({
+    name: "SB-04-InputStart",
+    x: 20,
+    y: 260,
+    width: 318,
+    height: 70,
+    parent: modal,
+    props: { fill: C2.sidebar, cornerRadius: 8, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "SB-04-InStartLbl", characters: "START (SECONDS)", x: 12, y: 9, parent: inStart, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1 } });
+  text({ name: "SB-04-InStartTc", characters: "00:42.100", x: 244, y: 9, parent: inStart, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  rect({ name: "SB-04-InStartField", x: 12, y: 30, width: 294, height: 28, parent: inStart, props: { fill: C2.bg, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-04-InStartVal", characters: "42.100", x: 22, y: 38, parent: inStart, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  const inEnd = createFrame({
+    name: "SB-04-InputEnd",
+    x: 354,
+    y: 260,
+    width: 318,
+    height: 70,
+    parent: modal,
+    props: { fill: C2.sidebar, cornerRadius: 8, stroke: C2.divider, strokeWeight: 1 },
+  });
+  text({ name: "SB-04-InEndLbl", characters: "END (SECONDS)", x: 12, y: 9, parent: inEnd, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted, letterSpacing: 1 } });
+  text({ name: "SB-04-InEndTc", characters: "00:45.300", x: 244, y: 9, parent: inEnd, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  rect({ name: "SB-04-InEndField", x: 12, y: 30, width: 294, height: 28, parent: inEnd, props: { fill: C2.bg, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-04-InEndVal", characters: "45.300", x: 22, y: 38, parent: inEnd, props: { fontFamily: "Inter", fontSize: 11, fill: C2.text } });
+
+  // Footer Action Bar
+  rect({ name: "SB-04-FootDiv", x: 20, y: 352, width: 652, height: 1, parent: modal, props: { fill: C2.divider } });
+  rect({ name: "SB-04-PrevBtn", x: 20, y: 370, width: 132, height: 34, parent: modal, props: { fill: C2.accentBg, cornerRadius: 8, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: "SB-04-PrevTxt", characters: "▶ Preview   Space", x: 36, y: 381, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  rect({ name: "SB-04-ResetBtn", x: 162, y: 370, width: 82, height: 34, parent: modal, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-04-ResetTxt", characters: "Reset", x: 187, y: 381, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+
+  rect({ name: "SB-04-CancelBtn", x: 498, y: 370, width: 82, height: 34, parent: modal, props: { fill: C2.surface, cornerRadius: 8, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: "SB-04-CancelTxt", characters: "Cancel", x: 520, y: 381, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: "SB-04-SaveBtn", x: 590, y: 370, width: 82, height: 34, parent: modal, props: { fill: C2.accent, cornerRadius: 17 } });
+  text({ name: "SB-04-SaveTxt", characters: "Save", x: 618, y: 381, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+}
+
 const outPath = path.join(__dirname, "kage_commands.json");
 fs.writeFileSync(outPath, JSON.stringify(cmds, null, 2));
 console.log(`Wrote ${cmds.length} FigCraft commands (lastId=${nextId - 1}) to ${outPath}`);
