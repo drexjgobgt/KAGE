@@ -23,6 +23,11 @@ import { formatHotkeyLabel, isMacPlatform } from "./lib/platform";
 import { PrivacyGateHysteresis, shouldGateForForeground } from "./lib/privacyGate";
 import { EMPTY_SELECTION, selectionReducer } from "./lib/selection";
 import { playSaveSound } from "./lib/sound";
+import {
+  SUGGEST_TRIM_THRESHOLD_MS,
+  classifyDropAction,
+  extractFileName,
+} from "./lib/soundboardState";
 import { clearThumbnailCache } from "./lib/thumbCache";
 import type {
   AppSettings,
@@ -151,6 +156,7 @@ export default function App() {
   const [activeClip, setActiveClip] = useState<ClipMetadata | null>(null);
   const [activeFlushMs, setActiveFlushMs] = useState<number | undefined>();
   const [dragOverVideo, setDragOverVideo] = useState(false);
+  const [pendingTrimSlotId, setPendingTrimSlotId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sessionSaves, setSessionSaves] = useState(0);
   const [sessionBytes, setSessionBytes] = useState(0);
@@ -160,6 +166,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const activeProfileIdRef = useRef(activeProfileId);
   activeProfileIdRef.current = activeProfileId;
   const activeClipRef = useRef(activeClip);
@@ -246,6 +254,40 @@ export default function App() {
         setActiveClip(clip);
       } catch (e) {
         pushToast("err", "Could not open video", String(e));
+      }
+    },
+    [pushToast],
+  );
+
+  const handleDropSoundboardPaths = useCallback(
+    async (audioPaths: string[]) => {
+      const addedSlots: Array<{ id: string; durationMs?: number | null }> = [];
+      let knownIds = new Set(settingsRef.current.soundboardSlots.map((s) => s.id));
+      for (const filePath of audioPaths) {
+        const label = extractFileName(filePath);
+        try {
+          const next = await kage.soundboard.addSlot(filePath);
+          setSettings(next);
+          settingsRef.current = next;
+          pushToast("ok", "Sound added", label);
+          const added =
+            next.soundboardSlots.find((s) => !knownIds.has(s.id)) ??
+            next.soundboardSlots[next.soundboardSlots.length - 1];
+          knownIds = new Set(next.soundboardSlots.map((s) => s.id));
+          if (added) addedSlots.push(added);
+        } catch (e) {
+          pushToast(
+            "err",
+            `Could not add ${label}`,
+            e instanceof Error ? e.message : String(e),
+          );
+        }
+      }
+      if (
+        addedSlots.length === 1 &&
+        (addedSlots[0].durationMs ?? 0) > SUGGEST_TRIM_THRESHOLD_MS
+      ) {
+        setPendingTrimSlotId(addedSlots[0].id);
       }
     },
     [pushToast],
@@ -404,12 +446,41 @@ export default function App() {
         setDragOverVideo(false);
         const paths = payload?.paths;
         if (!Array.isArray(paths) || paths.length === 0) return;
-        const supported = paths.find((p) => /\.(mp4|m4v|mov)$/i.test(p));
-        if (!supported) {
-          pushToast("warn", "Unsupported file dropped", "Drop an MP4, M4V, or MOV video file to trim.");
-          return;
+        const action = classifyDropAction(paths, tabRef.current, !mac);
+        switch (action.kind) {
+          case "add-sounds":
+            void handleDropSoundboardPaths(action.audioPaths);
+            break;
+          case "video-on-soundboard":
+            pushToast(
+              "info",
+              "Video trimming is in Library or Studio",
+              "Switch to Library or Studio to trim video files.",
+            );
+            break;
+          case "unsupported-audio":
+            pushToast(
+              "warn",
+              "Unsupported file dropped",
+              "Drop a WAV, MP3, OGG, or FLAC audio file to add to Soundboard.",
+            );
+            break;
+          case "audio-on-other-tab":
+            pushToast("info", "Open the Soundboard tab to add sounds");
+            break;
+          case "open-video":
+            void handleOpenExternalPath(action.path);
+            break;
+          case "unsupported-video":
+            pushToast(
+              "warn",
+              "Unsupported file dropped",
+              "Drop an MP4, M4V, or MOV video file to trim.",
+            );
+            break;
+          case "none":
+            break;
         }
-        void handleOpenExternalPath(supported);
       }),
     );
 
@@ -417,7 +488,14 @@ export default function App() {
       disposed = true;
       offs.forEach((off) => off());
     };
-  }, [handleOpenExternalPath, mac, pushToast, refreshDiskFree, refreshMacPermissions]);
+  }, [
+    handleDropSoundboardPaths,
+    handleOpenExternalPath,
+    mac,
+    pushToast,
+    refreshDiskFree,
+    refreshMacPermissions,
+  ]);
 
   // Track hidden/minimized visibility for WebView idle cost and disk checks
   useEffect(() => {
@@ -965,8 +1043,46 @@ export default function App() {
         if (native) return;
         e.preventDefault();
         setDragOverVideo(false);
-        const f = e.dataTransfer?.files?.[0];
-        if (f) void handleOpenExternalFile(f);
+        const files = Array.from(e.dataTransfer?.files ?? []);
+        if (files.length === 0) return;
+        const names = files.map((f) => f.name);
+        const action = classifyDropAction(names, tabRef.current, !mac);
+        switch (action.kind) {
+          case "add-sounds":
+            void handleDropSoundboardPaths(action.audioPaths);
+            break;
+          case "video-on-soundboard":
+            pushToast(
+              "info",
+              "Video trimming is in Library or Studio",
+              "Switch to Library or Studio to trim video files.",
+            );
+            break;
+          case "unsupported-audio":
+            pushToast(
+              "warn",
+              "Unsupported file dropped",
+              "Drop a WAV, MP3, OGG, or FLAC audio file to add to Soundboard.",
+            );
+            break;
+          case "audio-on-other-tab":
+            pushToast("info", "Open the Soundboard tab to add sounds");
+            break;
+          case "open-video": {
+            const match = files.find((f) => f.name === action.path);
+            if (match) void handleOpenExternalFile(match);
+            break;
+          }
+          case "unsupported-video":
+            pushToast(
+              "warn",
+              "Unsupported file dropped",
+              "Drop an MP4, M4V, or MOV video file to trim.",
+            );
+            break;
+          case "none":
+            break;
+        }
       }}
     >
       <input
@@ -1173,6 +1289,8 @@ export default function App() {
               audioDevices={audioDevices}
               onSettingsChange={setSettings}
               onToast={pushToast}
+              autoTrimSlotId={pendingTrimSlotId}
+              onAutoTrimConsumed={() => setPendingTrimSlotId(null)}
             />
           )}
 
@@ -1277,13 +1395,19 @@ export default function App() {
         />
       )}
 
-      {/* Drag-and-drop video import overlay */}
+      {/* Drag-and-drop import overlay */}
       {dragOverVideo && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#0A0908]/80 backdrop-blur-sm p-6">
           <div className="rounded-[16px] border-2 border-dashed border-[#E6C29F] bg-[#12100E]/95 px-10 py-8 text-center shadow-2xl">
-            <div className="font-display text-3xl text-[#F3ECE4]">Drop Video to Trim</div>
+            <div className="font-display text-3xl text-[#F3ECE4]">
+              {!mac && tab === "soundboard"
+                ? "Drop audio to add to Soundboard"
+                : "Drop Video to Trim"}
+            </div>
             <p className="mt-2 font-mono text-xs text-[#E6C29F]">
-              Supports MP4, M4V, and MOV files without copying into RAM
+              {!mac && tab === "soundboard"
+                ? "Supports WAV, MP3, OGG, and FLAC files"
+                : "Supports MP4, M4V, and MOV files without copying into RAM"}
             </p>
           </div>
         </div>
