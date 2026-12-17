@@ -292,6 +292,8 @@ pub fn run() {
             commands::soundboard_stop_all,
             commands::soundboard_test_chime,
             commands::soundboard_get_meter,
+            commands::soundboard_get_waveform,
+            commands::soundboard_preview,
         ])
         .build(tauri::generate_context!())
         .expect("error while building KAGE")

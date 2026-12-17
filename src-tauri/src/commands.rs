@@ -1891,7 +1891,7 @@ pub async fn soundboard_add_slot(
 
     let src_path = PathBuf::from(&trimmed);
     let id_clone = id.clone();
-    let (copied_path, pcm) = tauri::async_runtime::spawn_blocking(move || {
+    let imported = tauri::async_runtime::spawn_blocking(move || {
         crate::media::soundboard::sounds::import_file(&src_path, &id_clone)
     })
     .await
@@ -1901,23 +1901,24 @@ pub async fn soundboard_add_slot(
     s.soundboard_slots.push(crate::settings::SoundSlot {
         id: id.clone(),
         name: default_name,
-        file: copied_path.to_string_lossy().to_string(),
+        file: imported.path.to_string_lossy().to_string(),
         hotkey: None,
         volume: 100,
+        trim_start_ms: 0,
+        trim_end_ms: None,
+        duration_ms: imported.duration_ms,
     });
     if let Err(e) = s.save() {
-        let _ = std::fs::remove_file(&copied_path);
+        let _ = std::fs::remove_file(&imported.path);
         return Err(e);
     }
 
-    if s.soundboard_enabled {
-        state.soundboard.cache_pcm(&id, pcm);
-    }
     *state.settings.write() = s.clone();
     Ok(s)
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn soundboard_update_slot(
     state: State<'_, AppState>,
     app: AppHandle,
@@ -1925,12 +1926,25 @@ pub fn soundboard_update_slot(
     name: Option<String>,
     hotkey: PatchOption<String>,
     volume: Option<u32>,
+    trim_start_ms: Option<u32>,
+    trim_end_ms: PatchOption<u32>,
 ) -> Result<Settings, String> {
     ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
-    let (prev_hk, next_hk) =
-        crate::media::soundboard::apply_slot_patch(&mut s, &id, name, hotkey.0, volume)?;
+    let outcome = crate::media::soundboard::apply_slot_patch(
+        &mut s,
+        &id,
+        crate::media::soundboard::SlotPatch {
+            name,
+            hotkey: hotkey.0,
+            volume,
+            trim_start_ms,
+            trim_end_ms: trim_end_ms.0,
+        },
+    )?;
 
+    let prev_hk = outcome.prev_hotkey;
+    let next_hk = outcome.next_hotkey;
     let hk_changed = match (&prev_hk, &next_hk) {
         (Some(a), Some(b)) => !crate::hotkeys::combos_equal(a, b),
         (None, None) => false,
@@ -1960,6 +1974,10 @@ pub fn soundboard_update_slot(
             }
         }
         return Err(e);
+    }
+
+    if outcome.trim_changed {
+        state.soundboard.invalidate_slot(&id);
     }
 
     *state.settings.write() = s.clone();
@@ -2073,6 +2091,54 @@ pub fn soundboard_get_meter(
 ) -> Result<crate::media::denoise::MicMeterSnapshot, String> {
     ensure_soundboard_supported()?;
     Ok(state.soundboard.meter_snapshot())
+}
+
+#[tauri::command]
+pub async fn soundboard_get_waveform(
+    state: State<'_, AppState>,
+    id: String,
+    bins: u32,
+) -> Result<crate::media::soundboard::sounds::WaveformData, String> {
+    ensure_soundboard_supported()?;
+    let file_path = {
+        let s = state.settings.read();
+        s.soundboard_slots
+            .iter()
+            .find(|sl| sl.id == id)
+            .map(|sl| PathBuf::from(&sl.file))
+            .ok_or_else(|| "Sound slot not found.".to_string())?
+    };
+    let clamped_bins = bins.clamp(
+        crate::media::soundboard::sounds::MIN_WAVEFORM_BINS as u32,
+        crate::media::soundboard::sounds::MAX_WAVEFORM_BINS as u32,
+    ) as usize;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::media::soundboard::sounds::extract_waveform(&file_path, clamped_bins)
+    })
+    .await
+    .map_err(|e| format!("waveform task panicked: {e}"))?
+}
+
+#[tauri::command]
+pub async fn soundboard_preview(
+    state: State<'_, AppState>,
+    id: String,
+    start_ms: u32,
+    end_ms: u32,
+) -> Result<(), String> {
+    ensure_soundboard_supported()?;
+    let slot = {
+        let s = state.settings.read();
+        s.soundboard_slots
+            .iter()
+            .find(|sl| sl.id == id)
+            .cloned()
+            .ok_or_else(|| "Sound slot not found.".to_string())?
+    };
+    let sb = Arc::clone(&state.soundboard);
+    tauri::async_runtime::spawn_blocking(move || sb.play_preview(&slot, start_ms, end_ms))
+        .await
+        .map_err(|e| format!("preview task panicked: {e}"))?
 }
 
 mod clipboard {
