@@ -16,6 +16,7 @@ import type {
   MicTestMode,
   ProfileMapEntry,
   SoundSlot,
+  SoundWaveform,
   SoundboardRuntime,
   VirtualMicStatus,
 } from "./types";
@@ -1013,12 +1014,22 @@ export class SimEngine {
     const stem = fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Sound";
     const id = `${(Date.now() & 0xffff_ffff).toString(16).padStart(8, "0")}${(this.soundboardSeq++).toString(16).padStart(4, "0")}`;
     const ext = fileName.split(".").pop()?.toLowerCase() ?? "wav";
+    const lower = stem.toLowerCase();
+    const durationMs = /long|song|music|track|full|theme/.test(lower)
+      ? 161_000
+      : 3_200 + ((this.soundboardSeq * 1_730) % 9_000);
     const slot: SoundSlot = {
       id,
       name: stem.replace(/\b\w/g, (c) => c.toUpperCase()),
-      file: rawPath.includes("\\") || rawPath.includes("/") ? rawPath : `C:\\Users\\You\\AppData\\Roaming\\KAGE\\soundboard\\${fileName.endsWith(`.${ext}`) ? fileName : `${id}.${ext}`}`,
+      file:
+        rawPath.includes("\\") || rawPath.includes("/")
+          ? rawPath
+          : `C:\\Users\\You\\AppData\\Roaming\\KAGE\\soundboard\\${fileName.endsWith(`.${ext}`) ? fileName : `${id}.${ext}`}`,
       hotkey: null,
       volume: 100,
+      trimStartMs: 0,
+      trimEndMs: null,
+      durationMs,
     };
     return [...settings.soundboardSlots, slot];
   }
@@ -1026,7 +1037,13 @@ export class SimEngine {
   soundboardUpdateSlot(
     settings: AppSettings,
     id: string,
-    patch: { name?: string; hotkey?: string | null; volume?: number },
+    patch: {
+      name?: string;
+      hotkey?: string | null;
+      volume?: number;
+      trimStartMs?: number;
+      trimEndMs?: number | null;
+    },
   ): SoundSlot[] {
     const target = settings.soundboardSlots.find((s) => s.id === id);
     if (!target) throw new Error("Sound slot not found.");
@@ -1036,6 +1053,37 @@ export class SimEngine {
       if (validationError) throw new Error(validationError);
       const conflict = soundboardConflict(settings, patch.hotkey, id);
       if (conflict) throw new Error(`Conflicts with ${conflict}`);
+    }
+
+    const trimTouched = patch.trimStartMs !== undefined || patch.trimEndMs !== undefined;
+    let nextTrimStart = target.trimStartMs ?? 0;
+    let nextTrimEnd = target.trimEndMs ?? null;
+    if (trimTouched) {
+      const dur = target.durationMs ?? null;
+      const rawStart =
+        patch.trimStartMs !== undefined ? Math.max(0, Math.round(patch.trimStartMs)) : nextTrimStart;
+      const rawEnd =
+        patch.trimEndMs !== undefined
+          ? patch.trimEndMs === null
+            ? null
+            : Math.max(0, Math.round(patch.trimEndMs))
+          : nextTrimEnd;
+      if (rawStart === 0 && rawEnd === null) {
+        nextTrimStart = 0;
+        nextTrimEnd = null;
+      } else {
+        const clampedStart = dur !== null ? Math.min(rawStart, dur) : rawStart;
+        const clampedEnd = rawEnd !== null ? (dur !== null ? Math.min(rawEnd, dur) : rawEnd) : null;
+        const effEnd = clampedEnd ?? dur;
+        if (effEnd !== null && effEnd <= clampedStart + 50) {
+          throw new Error("Trim selection must be longer than 50 ms.");
+        }
+        nextTrimStart = clampedStart;
+        nextTrimEnd = clampedEnd;
+      }
+      if (nextTrimStart !== (target.trimStartMs ?? 0) || nextTrimEnd !== (target.trimEndMs ?? null)) {
+        this.soundboardCacheIds.delete(id);
+      }
     }
 
     return settings.soundboardSlots.map((slot) => {
@@ -1053,8 +1101,45 @@ export class SimEngine {
           patch.volume !== undefined
             ? Math.min(100, Math.max(0, Math.round(patch.volume)))
             : slot.volume,
+        trimStartMs: nextTrimStart,
+        trimEndMs: nextTrimEnd,
       };
     });
+  }
+
+  soundboardGetWaveform(settings: AppSettings, id: string, bins = 400): SoundWaveform {
+    const slot = settings.soundboardSlots.find((s) => s.id === id);
+    if (!slot) throw new Error("Sound slot not found.");
+    const count = Math.min(2000, Math.max(100, Math.round(bins)));
+    const durationMs = slot.durationMs ?? 8_500;
+    let seed = 0;
+    for (let i = 0; i < id.length; i += 1) {
+      seed = (seed * 31 + id.charCodeAt(i)) & 0xffff;
+    }
+    const peaks: number[] = new Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const t = i / count;
+      const env = Math.sin(t * Math.PI);
+      const wave =
+        0.52 +
+        0.28 * Math.sin(t * 28 + seed * 0.13) +
+        0.18 * Math.cos(t * 73 + seed * 0.37);
+      const burst = Math.abs(Math.sin(t * 9.5 + seed * 0.07));
+      peaks[i] = Math.min(0.98, Math.max(0.04, env * (0.35 + 0.65 * burst) * wave));
+    }
+    return { durationMs, peaks };
+  }
+
+  soundboardPreview(settings: AppSettings, id: string, startMs: number, endMs: number) {
+    const slot = settings.soundboardSlots.find((s) => s.id === id);
+    if (!slot) throw new Error("Sound slot not found.");
+    if (endMs <= startMs + 50) {
+      throw new Error("Trim selection must be longer than 50 ms.");
+    }
+    const spanSec = Math.min(3.0, Math.max(0.15, (endMs - startMs) / 1000));
+    this.soundboardPlayingUntil.set("__trim_preview__", performance.now() + (endMs - startMs));
+    const level = (slot.volume / 100) * (settings.soundboardMonitorVolume / 100 || 0.7);
+    this.playWebTone(480, 620, spanSec, level);
   }
 
   soundboardDeleteSlot(settings: AppSettings, id: string): SoundSlot[] {

@@ -21,6 +21,7 @@ import type {
   MonitorInfo,
   PowerState,
   ProfileMapEntry,
+  SoundWaveform,
   SoundboardRuntime,
   SplitResult,
   TrimResult,
@@ -690,13 +691,21 @@ export const kage = {
 
     async updateSlot(
       id: string,
-      patch: { name?: string; hotkey?: string | null; volume?: number },
+      patch: {
+        name?: string;
+        hotkey?: string | null;
+        volume?: number;
+        trimStartMs?: number;
+        trimEndMs?: number | null;
+      },
     ): Promise<AppSettings> {
       if (isTauri()) {
         const args: Record<string, unknown> = { id };
         if (patch.name !== undefined) args.name = patch.name;
         if (patch.hotkey !== undefined) args.hotkey = patch.hotkey;
         if (patch.volume !== undefined) args.volume = patch.volume;
+        if (patch.trimStartMs !== undefined) args.trimStartMs = patch.trimStartMs;
+        if (patch.trimEndMs !== undefined) args.trimEndMs = patch.trimEndMs;
         return invoke<AppSettings>("soundboard_update_slot", args);
       }
       const sim = await getSim();
@@ -752,6 +761,21 @@ export const kage = {
       if (isTauri()) return invoke<MicMeterSnapshot>("soundboard_get_meter");
       const sim = await getSim();
       return sim.getSoundboardMeter(browserSettings);
+    },
+
+    async getWaveform(id: string, bins = 400): Promise<SoundWaveform> {
+      if (isTauri()) return invoke<SoundWaveform>("soundboard_get_waveform", { id, bins });
+      const sim = await getSim();
+      return sim.soundboardGetWaveform(browserSettings, id, bins);
+    },
+
+    async preview(id: string, startMs: number, endMs: number): Promise<void> {
+      if (isTauri()) {
+        await invoke("soundboard_preview", { id, startMs, endMs });
+        return;
+      }
+      const sim = await getSim();
+      sim.soundboardPreview(browserSettings, id, startMs, endMs);
     },
   },
 
