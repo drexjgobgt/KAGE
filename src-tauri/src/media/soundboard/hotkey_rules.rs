@@ -3,8 +3,17 @@
 use crate::hotkeys::{combos_equal, parse};
 use crate::settings::Settings;
 
+#[cfg(not(target_os = "macos"))]
 pub const SHIFT_ONLY_ERROR: &str =
     "Add Alt, Ctrl or Win to this hotkey (Shift alone is used for walking in games).";
+#[cfg(target_os = "macos")]
+pub const SHIFT_ONLY_ERROR: &str =
+    "Add Option, Ctrl or Cmd to this hotkey (Shift alone is used for walking in games).";
+
+#[cfg(not(target_os = "macos"))]
+const MODIFIER_ERROR: &str = "Add Alt, Ctrl or Win to this hotkey.";
+#[cfg(target_os = "macos")]
+const MODIFIER_ERROR: &str = "Add Option, Ctrl or Cmd to this hotkey.";
 
 pub const STOP_ALL_SLOT_ID: &str = "__stop_all__";
 
@@ -29,7 +38,7 @@ pub fn validate_soundboard_hotkey(accel: &str) -> Result<(), String> {
         if has_shift {
             return Err(SHIFT_ONLY_ERROR.to_string());
         }
-        return Err("Add Alt, Ctrl or Win to this hotkey.".to_string());
+        return Err(MODIFIER_ERROR.to_string());
     }
 
     Ok(())

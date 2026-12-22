@@ -2,7 +2,11 @@
 
 pub mod hotkey_rules;
 pub mod mixer;
+#[cfg(any(test, all(target_os = "macos", not(feature = "headless-sim"))))]
+pub mod monitor_tap;
 pub mod output;
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+mod output_macos;
 pub mod sounds;
 
 use std::collections::HashMap;

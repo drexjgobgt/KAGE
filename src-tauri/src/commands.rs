@@ -1726,22 +1726,8 @@ pub fn quit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String
 }
 
 // ---------------------------------------------------------------------------
-// Soundboard & Virtual Mic (Windows only; macOS returns an explicit error)
+// Soundboard & Virtual Mic
 // ---------------------------------------------------------------------------
-
-#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
-const SOUNDBOARD_WINDOWS_ONLY: &str = "Soundboard is only available on Windows";
-
-fn ensure_soundboard_supported() -> Result<(), String> {
-    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
-    {
-        Err(SOUNDBOARD_WINDOWS_ONLY.to_string())
-    }
-    #[cfg(not(all(target_os = "macos", not(feature = "headless-sim"))))]
-    {
-        Ok(())
-    }
-}
 
 /// Command argument wrapper distinguishing an omitted JSON key (`None`),
 /// an explicit `null` (`Some(None)`), and a value (`Some(Some(T))`).
@@ -1777,7 +1763,6 @@ impl<'de, T: serde::Deserialize<'de>, R: tauri::Runtime> tauri::ipc::CommandArg<
 pub async fn soundboard_get_state(
     state: State<'_, AppState>,
 ) -> Result<crate::media::soundboard::SoundboardRuntime, String> {
-    ensure_soundboard_supported()?;
     let sb = Arc::clone(&state.soundboard);
     tauri::async_runtime::spawn_blocking(move || sb.snapshot())
         .await
@@ -1790,7 +1775,6 @@ pub fn soundboard_set_enabled(
     app: AppHandle,
     enabled: bool,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
     s.soundboard_enabled = enabled;
     s.save()?;
@@ -1818,7 +1802,6 @@ pub async fn soundboard_set_virtual_mic(
     enabled: bool,
     device_id: Option<String>,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
     s.virtual_mic_enabled = enabled;
     s.virtual_mic_input_device_id =
@@ -1844,7 +1827,6 @@ pub fn soundboard_set_audio(
     friends_volume: Option<u32>,
     repress_stops: Option<bool>,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
     if let Some(r) = repress_stops {
         s.soundboard_repress_stops = r;
@@ -1876,7 +1858,6 @@ pub async fn soundboard_add_slot(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let trimmed = path.trim().to_string();
     if trimmed.is_empty() {
         return Err("Select an audio file to add.".to_string());
@@ -1933,7 +1914,6 @@ pub fn soundboard_update_slot(
     trim_start_ms: Option<u32>,
     trim_end_ms: PatchOption<u32>,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
     let outcome = crate::media::soundboard::apply_slot_patch(
         &mut s,
@@ -1994,7 +1974,6 @@ pub fn soundboard_delete_slot(
     app: AppHandle,
     id: String,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let mut s = state.settings.read().clone();
     let removed = crate::media::soundboard::remove_slot(&mut s, &id)?;
     s.save()?;
@@ -2017,7 +1996,6 @@ pub fn soundboard_set_stop_all_hotkey(
     app: AppHandle,
     hotkey: String,
 ) -> Result<Settings, String> {
-    ensure_soundboard_supported()?;
     let trimmed = hotkey.trim().to_string();
     crate::media::soundboard::hotkey_rules::validate_soundboard_hotkey(&trimmed)?;
 
@@ -2058,7 +2036,6 @@ pub fn soundboard_set_stop_all_hotkey(
 
 #[tauri::command]
 pub async fn soundboard_play(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    ensure_soundboard_supported()?;
     let (slot, monitor_on, repress_stops) = {
         let s = state.settings.read();
         let slot = s
@@ -2080,14 +2057,12 @@ pub async fn soundboard_play(state: State<'_, AppState>, id: String) -> Result<(
 
 #[tauri::command]
 pub fn soundboard_stop_all(state: State<'_, AppState>) -> Result<(), String> {
-    ensure_soundboard_supported()?;
     state.soundboard.stop_all();
     Ok(())
 }
 
 #[tauri::command]
 pub fn soundboard_test_chime(state: State<'_, AppState>) -> Result<(), String> {
-    ensure_soundboard_supported()?;
     state.soundboard.play_test_chime();
     Ok(())
 }
@@ -2096,7 +2071,6 @@ pub fn soundboard_test_chime(state: State<'_, AppState>) -> Result<(), String> {
 pub fn soundboard_get_meter(
     state: State<'_, AppState>,
 ) -> Result<crate::media::denoise::MicMeterSnapshot, String> {
-    ensure_soundboard_supported()?;
     Ok(state.soundboard.meter_snapshot())
 }
 
@@ -2106,7 +2080,6 @@ pub async fn soundboard_get_waveform(
     id: String,
     bins: u32,
 ) -> Result<crate::media::soundboard::sounds::WaveformData, String> {
-    ensure_soundboard_supported()?;
     let file_path = {
         let s = state.settings.read();
         s.soundboard_slots
@@ -2133,7 +2106,6 @@ pub async fn soundboard_preview(
     start_ms: u32,
     end_ms: u32,
 ) -> Result<(), String> {
-    ensure_soundboard_supported()?;
     let slot = {
         let s = state.settings.read();
         s.soundboard_slots

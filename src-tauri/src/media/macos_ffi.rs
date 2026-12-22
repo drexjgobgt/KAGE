@@ -19,6 +19,15 @@ type KageAudioPacketCb = extern "C" fn(
     duration_hns: i64,
 );
 
+type KageAudioPcmHook = extern "C" fn(
+    ctx: *mut c_void,
+    source: u8,
+    samples: *const f32,
+    count: usize,
+    out: *mut f32,
+    out_capacity: usize,
+) -> usize;
+
 type KageAudioErrorCb = extern "C" fn(ctx: *mut c_void, msg_utf8: *const c_char);
 
 type KageAudioDriftCb = extern "C" fn(ctx: *mut c_void, drift_tenths_ms: i32);
@@ -124,6 +133,7 @@ extern "C" {
         performance_mode: bool,
         ctx: *mut c_void,
         on_packet: Option<KageAudioPacketCb>,
+        pcm_hook: Option<KageAudioPcmHook>,
         on_error: Option<KageAudioErrorCb>,
         on_drift: Option<KageAudioDriftCb>,
         out_err: *mut *mut c_char,
@@ -670,9 +680,54 @@ pub trait MacAudioCallbacks: Send + Sync + 'static {
     fn on_packet(&self, track: u8, data: &[u8], pts_hns: i64, duration_hns: i64);
     fn on_error(&self, message: &str);
     fn on_drift(&self, drift_tenths_ms: i32);
+    /// Processes captured 48 kHz stereo PCM into `out`. Empty `samples` means the source restarted.
+    fn on_pcm(&self, source: PcmSource, samples: &[f32], out: &mut Vec<f32>);
 }
 
-struct AudioCallbackCtx(Arc<dyn MacAudioCallbacks>);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PcmSource {
+    System,
+    Mic,
+}
+
+struct AudioCallbackCtx {
+    callbacks: Arc<dyn MacAudioCallbacks>,
+    /// Reused output buffers, one per source. Each source has its own capture queue.
+    scratch: [parking_lot::Mutex<Vec<f32>>; 2],
+}
+
+extern "C" fn audio_pcm_trampoline(
+    ctx: *mut c_void,
+    source: u8,
+    samples: *const f32,
+    count: usize,
+    out: *mut f32,
+    out_capacity: usize,
+) -> usize {
+    if ctx.is_null() || out.is_null() {
+        return 0;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let cb_ctx = unsafe { &*(ctx as *const AudioCallbackCtx) };
+        let input = if samples.is_null() || count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(samples, count) }
+        };
+        let source = if source == 0 {
+            PcmSource::System
+        } else {
+            PcmSource::Mic
+        };
+        let mut scratch = cb_ctx.scratch[source as usize].lock();
+        scratch.clear();
+        cb_ctx.callbacks.on_pcm(source, input, &mut scratch);
+        let n = scratch.len().min(out_capacity);
+        unsafe { std::ptr::copy_nonoverlapping(scratch.as_ptr(), out, n) };
+        n
+    }))
+    .unwrap_or(0)
+}
 
 extern "C" fn audio_packet_trampoline(
     ctx: *mut c_void,
@@ -692,7 +747,7 @@ extern "C" fn audio_packet_trampoline(
         } else {
             &[]
         };
-        cb_ctx.0.on_packet(track, slice, pts_hns, duration_hns);
+        cb_ctx.callbacks.on_packet(track, slice, pts_hns, duration_hns);
     }));
 }
 
@@ -709,7 +764,7 @@ extern "C" fn audio_error_trampoline(ctx: *mut c_void, msg_utf8: *const c_char) 
                 .to_string_lossy()
                 .into_owned()
         };
-        cb_ctx.0.on_error(&msg);
+        cb_ctx.callbacks.on_error(&msg);
     }));
 }
 
@@ -719,7 +774,7 @@ extern "C" fn audio_drift_trampoline(ctx: *mut c_void, drift_tenths_ms: i32) {
     }
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let cb_ctx = unsafe { &*(ctx as *const AudioCallbackCtx) };
-        cb_ctx.0.on_drift(drift_tenths_ms);
+        cb_ctx.callbacks.on_drift(drift_tenths_ms);
     }));
 }
 
@@ -739,7 +794,10 @@ impl MacAudioHandle {
         let targets_json = serde_json::to_string(cfg.isolation_targets).unwrap_or_else(|_| "[]".into());
         let targets_cstr = CString::new(targets_json).unwrap_or_else(|_| CString::new("[]").unwrap());
 
-        let ctx_ptr = Box::into_raw(Box::new(AudioCallbackCtx(callbacks)));
+        let ctx_ptr = Box::into_raw(Box::new(AudioCallbackCtx {
+            callbacks,
+            scratch: Default::default(),
+        }));
         let mut err_ptr: *mut c_char = std::ptr::null_mut();
 
         let handle = unsafe {
@@ -756,6 +814,7 @@ impl MacAudioHandle {
                 cfg.performance_mode,
                 ctx_ptr as *mut c_void,
                 Some(audio_packet_trampoline),
+                Some(audio_pcm_trampoline),
                 Some(audio_error_trampoline),
                 Some(audio_drift_trampoline),
                 &mut err_ptr,

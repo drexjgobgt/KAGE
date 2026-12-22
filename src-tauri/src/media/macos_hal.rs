@@ -1,0 +1,713 @@
+//! CoreAudio HAL output and Swift-backed microphone input for live audio on macOS
+//! (Virtual Mic, soundboard monitor and mic test).
+//!
+//! Rendering runs in a Rust callback on CoreAudio's real-time thread, so that callback only
+//! touches atomics and a preallocated ring: no allocation, no locks, no logging.
+//! Microphone input reuses the Swift `AVCaptureSession` path because it already resamples every
+//! device to 48 kHz stereo and shares device ids with the microphone picker.
+
+use std::cell::UnsafeCell;
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+
+type OSStatus = i32;
+type AudioObjectID = u32;
+type AudioUnit = *mut c_void;
+type CFStringRef = *const c_void;
+
+const SAMPLE_RATE: f64 = 48_000.0;
+
+const fn fourcc(s: &[u8; 4]) -> u32 {
+    u32::from_be_bytes(*s)
+}
+
+const SYSTEM_OBJECT: AudioObjectID = 1;
+const SCOPE_GLOBAL: u32 = fourcc(b"glob");
+const SCOPE_INPUT: u32 = fourcc(b"inpt");
+const SCOPE_OUTPUT: u32 = fourcc(b"outp");
+const PROP_DEVICES: u32 = fourcc(b"dev#");
+const PROP_DEFAULT_OUTPUT: u32 = fourcc(b"dOut");
+const PROP_NAME: u32 = fourcc(b"lnam");
+const PROP_UID: u32 = fourcc(b"uid ");
+const PROP_STREAM_CONFIG: u32 = fourcc(b"slay");
+const PROP_IS_ALIVE: u32 = fourcc(b"livn");
+
+const UNIT_SCOPE_GLOBAL: u32 = 0;
+const UNIT_SCOPE_INPUT: u32 = 1;
+const UNIT_PROP_STREAM_FORMAT: u32 = 8;
+const UNIT_PROP_RENDER_CALLBACK: u32 = 23;
+const UNIT_PROP_CURRENT_DEVICE: u32 = 2000;
+
+#[repr(C)]
+struct PropertyAddress {
+    selector: u32,
+    scope: u32,
+    element: u32,
+}
+
+#[repr(C)]
+struct ComponentDescription {
+    kind: u32,
+    sub_kind: u32,
+    manufacturer: u32,
+    flags: u32,
+    flags_mask: u32,
+}
+
+#[repr(C)]
+struct StreamDescription {
+    sample_rate: f64,
+    format_id: u32,
+    format_flags: u32,
+    bytes_per_packet: u32,
+    frames_per_packet: u32,
+    bytes_per_frame: u32,
+    channels_per_frame: u32,
+    bits_per_channel: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct AudioBuffer {
+    channels: u32,
+    byte_size: u32,
+    data: *mut c_void,
+}
+
+#[repr(C)]
+struct AudioBufferList {
+    count: u32,
+    buffers: [AudioBuffer; 1],
+}
+
+type RenderProc = extern "C" fn(
+    ctx: *mut c_void,
+    flags: *mut u32,
+    timestamp: *const c_void,
+    bus: u32,
+    frames: u32,
+    data: *mut AudioBufferList,
+) -> OSStatus;
+
+#[repr(C)]
+struct RenderCallback {
+    proc_: RenderProc,
+    ctx: *mut c_void,
+}
+
+type MicPcmCb = extern "C" fn(ctx: *mut c_void, samples: *const f32, count: usize);
+
+extern "C" {
+    fn AudioObjectGetPropertyDataSize(
+        object: AudioObjectID,
+        address: *const PropertyAddress,
+        qualifier_size: u32,
+        qualifier: *const c_void,
+        size: *mut u32,
+    ) -> OSStatus;
+    fn AudioObjectGetPropertyData(
+        object: AudioObjectID,
+        address: *const PropertyAddress,
+        qualifier_size: u32,
+        qualifier: *const c_void,
+        size: *mut u32,
+        data: *mut c_void,
+    ) -> OSStatus;
+    fn AudioComponentFindNext(after: *mut c_void, desc: *const ComponentDescription) -> *mut c_void;
+    fn AudioComponentInstanceNew(component: *mut c_void, out: *mut AudioUnit) -> OSStatus;
+    fn AudioComponentInstanceDispose(unit: AudioUnit) -> OSStatus;
+    fn AudioUnitSetProperty(
+        unit: AudioUnit,
+        prop: u32,
+        scope: u32,
+        element: u32,
+        data: *const c_void,
+        size: u32,
+    ) -> OSStatus;
+    fn AudioUnitInitialize(unit: AudioUnit) -> OSStatus;
+    fn AudioUnitUninitialize(unit: AudioUnit) -> OSStatus;
+    fn AudioOutputUnitStart(unit: AudioUnit) -> OSStatus;
+    fn AudioOutputUnitStop(unit: AudioUnit) -> OSStatus;
+    fn CFStringGetCString(s: CFStringRef, buf: *mut c_char, size: isize, encoding: u32) -> u8;
+    fn CFRelease(obj: *const c_void);
+
+    fn kage_mac_mic_open(
+        device_utf8: *const c_char,
+        blocked_uid_utf8: *const c_char,
+        ctx: *mut c_void,
+        on_pcm: MicPcmCb,
+        out_err: *mut *mut c_char,
+    ) -> *mut c_void;
+    fn kage_mac_mic_close(handle: *mut c_void);
+    fn kage_mac_free_cstring(ptr: *mut c_char);
+}
+
+// ---------------------------------------------------------------- Devices
+
+fn property<T: Copy>(object: AudioObjectID, selector: u32, init: T) -> Option<T> {
+    let addr = PropertyAddress {
+        selector,
+        scope: SCOPE_GLOBAL,
+        element: 0,
+    };
+    let mut value = init;
+    let mut size = std::mem::size_of::<T>() as u32;
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            &addr,
+            0,
+            ptr::null(),
+            &mut size,
+            &mut value as *mut T as *mut c_void,
+        )
+    };
+    (status == 0).then_some(value)
+}
+
+fn string_property(object: AudioObjectID, selector: u32) -> Option<String> {
+    let cf: CFStringRef = property(object, selector, ptr::null())?;
+    if cf.is_null() {
+        return None;
+    }
+    let mut buf = [0 as c_char; 512];
+    const UTF8: u32 = 0x0800_0100;
+    unsafe {
+        let ok = CFStringGetCString(cf, buf.as_mut_ptr(), buf.len() as isize, UTF8) != 0;
+        CFRelease(cf);
+        ok.then(|| CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+    }
+}
+
+fn channel_count(object: AudioObjectID, scope: u32) -> u32 {
+    let addr = PropertyAddress {
+        selector: PROP_STREAM_CONFIG,
+        scope,
+        element: 0,
+    };
+    unsafe {
+        let mut size = 0u32;
+        if AudioObjectGetPropertyDataSize(object, &addr, 0, ptr::null(), &mut size) != 0
+            || (size as usize) < std::mem::size_of::<AudioBufferList>()
+        {
+            return 0;
+        }
+        // u64 storage keeps the AudioBufferList 8-byte aligned.
+        let mut storage = vec![0u64; (size as usize).div_ceil(8)];
+        if AudioObjectGetPropertyData(
+            object,
+            &addr,
+            0,
+            ptr::null(),
+            &mut size,
+            storage.as_mut_ptr() as *mut c_void,
+        ) != 0
+        {
+            return 0;
+        }
+        let list = storage.as_ptr() as *const AudioBufferList;
+        let buffers = ptr::addr_of!((*list).buffers) as *const AudioBuffer;
+        (0..(*list).count as usize)
+            .map(|i| (*buffers.add(i)).channels)
+            .sum()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct HalDevice {
+    pub id: u32,
+    pub uid: String,
+    pub name: String,
+}
+
+/// Every device that has both an input and an output side, which is what a virtual cable is.
+pub fn duplex_devices() -> Vec<HalDevice> {
+    let addr = PropertyAddress {
+        selector: PROP_DEVICES,
+        scope: SCOPE_GLOBAL,
+        element: 0,
+    };
+    let mut size = 0u32;
+    let mut ids: Vec<AudioObjectID>;
+    unsafe {
+        if AudioObjectGetPropertyDataSize(SYSTEM_OBJECT, &addr, 0, ptr::null(), &mut size) != 0 {
+            return Vec::new();
+        }
+        ids = vec![0; size as usize / 4];
+        if AudioObjectGetPropertyData(
+            SYSTEM_OBJECT,
+            &addr,
+            0,
+            ptr::null(),
+            &mut size,
+            ids.as_mut_ptr() as *mut c_void,
+        ) != 0
+        {
+            return Vec::new();
+        }
+    }
+    ids.truncate(size as usize / 4);
+    ids.into_iter()
+        .filter(|&id| channel_count(id, SCOPE_INPUT) > 0 && channel_count(id, SCOPE_OUTPUT) > 0)
+        .filter_map(|id| {
+            Some(HalDevice {
+                id,
+                uid: string_property(id, PROP_UID)?,
+                name: string_property(id, PROP_NAME)?,
+            })
+        })
+        .collect()
+}
+
+pub fn default_output_id() -> Option<u32> {
+    property(SYSTEM_OBJECT, PROP_DEFAULT_OUTPUT, 0u32).filter(|&id| id != 0)
+}
+
+fn device_is_alive(id: u32) -> bool {
+    property(id, PROP_IS_ALIVE, 0u32).is_some_and(|v| v != 0)
+}
+
+// ------------------------------------------------------------- Sample ring
+
+/// Single-producer single-consumer ring of interleaved stereo samples.
+struct Ring {
+    buf: Box<[UnsafeCell<f32>]>,
+    /// Total samples ever written (owned by the producer).
+    head: AtomicUsize,
+    /// Total samples ever read (owned by the consumer).
+    tail: AtomicUsize,
+}
+
+// SAFETY: `head`/`tail` hand each cell to exactly one side at a time.
+unsafe impl Sync for Ring {}
+unsafe impl Send for Ring {}
+
+impl Ring {
+    fn new(samples: usize) -> Self {
+        Self {
+            buf: (0..samples.next_power_of_two())
+                .map(|_| UnsafeCell::new(0.0))
+                .collect(),
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.head
+            .load(Ordering::Acquire)
+            .wrapping_sub(self.tail.load(Ordering::Acquire))
+    }
+
+    /// Producer side. Returns how many samples fit.
+    fn push(&self, samples: &[f32]) -> usize {
+        let head = self.head.load(Ordering::Relaxed);
+        let used = head.wrapping_sub(self.tail.load(Ordering::Acquire));
+        let n = samples.len().min(self.buf.len() - used) & !1;
+        let mask = self.buf.len() - 1;
+        for (i, &s) in samples[..n].iter().enumerate() {
+            unsafe { *self.buf[head.wrapping_add(i) & mask].get() = s };
+        }
+        self.head.store(head.wrapping_add(n), Ordering::Release);
+        n
+    }
+
+    /// Consumer side. Returns how many samples were copied.
+    fn pop(&self, out: &mut [f32]) -> usize {
+        let tail = self.tail.load(Ordering::Relaxed);
+        let avail = self.head.load(Ordering::Acquire).wrapping_sub(tail);
+        let n = out.len().min(avail) & !1;
+        let mask = self.buf.len() - 1;
+        for (i, o) in out[..n].iter_mut().enumerate() {
+            *o = unsafe { *self.buf[tail.wrapping_add(i) & mask].get() };
+        }
+        self.tail.store(tail.wrapping_add(n), Ordering::Release);
+        n
+    }
+
+    /// Consumer side: forget the oldest `samples`.
+    fn skip(&self, samples: usize) {
+        let tail = self.tail.load(Ordering::Relaxed);
+        self.tail
+            .store(tail.wrapping_add(samples.min(self.len()) & !1), Ordering::Release);
+    }
+}
+
+// ----------------------------------------------------------------- Output
+
+struct RenderState {
+    ring: Ring,
+    /// Samples that must be queued before playback starts (or restarts after running dry).
+    prime: usize,
+    /// Above this the oldest audio is dropped so latency cannot build up.
+    max: usize,
+    primed: AtomicBool,
+    callbacks: AtomicU64,
+    underruns: AtomicU64,
+}
+
+extern "C" fn render_proc(
+    ctx: *mut c_void,
+    _flags: *mut u32,
+    _timestamp: *const c_void,
+    _bus: u32,
+    frames: u32,
+    data: *mut AudioBufferList,
+) -> OSStatus {
+    // SAFETY: `ctx` is the RenderState kept alive by HalRender until the unit is disposed, and
+    // `data` holds one interleaved stereo buffer because that is the format set on the unit.
+    let (state, out) = unsafe {
+        let state = &*(ctx as *const RenderState);
+        let buffer = &mut (*data).buffers[0];
+        if buffer.data.is_null() {
+            return 0;
+        }
+        let samples = (frames as usize * 2).min(buffer.byte_size as usize / 4);
+        (
+            state,
+            std::slice::from_raw_parts_mut(buffer.data as *mut f32, samples),
+        )
+    };
+    state.callbacks.fetch_add(1, Ordering::Relaxed);
+
+    let mut queued = state.ring.len();
+    let limit = state.max.max(out.len() * 2);
+    if queued > limit {
+        state.ring.skip(queued - limit);
+        queued = limit;
+    }
+    if !state.primed.load(Ordering::Relaxed) {
+        if queued < state.prime.max(out.len()) {
+            out.fill(0.0);
+            return 0;
+        }
+        state.primed.store(true, Ordering::Relaxed);
+    }
+    let n = state.ring.pop(out);
+    if n < out.len() {
+        out[n..].fill(0.0);
+        state.primed.store(false, Ordering::Relaxed);
+        state.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+    0
+}
+
+/// A running 48 kHz stereo output. CoreAudio converts to the device's own sample rate.
+pub struct HalRender {
+    unit: AudioUnit,
+    state: Box<RenderState>,
+    device: Option<u32>,
+    health: Health,
+}
+
+// SAFETY: the unit is only touched through `&mut self` or in `Drop`.
+unsafe impl Send for HalRender {}
+
+impl HalRender {
+    /// `device: None` follows the user's default output, including when they change it.
+    pub fn open(device: Option<u32>, prime_frames: usize, max_frames: usize) -> Result<Self, String> {
+        let desc = ComponentDescription {
+            kind: fourcc(b"auou"),
+            sub_kind: fourcc(if device.is_some() { b"ahal" } else { b"def " }),
+            manufacturer: fourcc(b"appl"),
+            flags: 0,
+            flags_mask: 0,
+        };
+        let state = Box::new(RenderState {
+            ring: Ring::new(max_frames * 4),
+            prime: prime_frames * 2,
+            max: max_frames * 2,
+            primed: AtomicBool::new(false),
+            callbacks: AtomicU64::new(0),
+            underruns: AtomicU64::new(0),
+        });
+
+        let mut unit: AudioUnit = ptr::null_mut();
+        unsafe {
+            let component = AudioComponentFindNext(ptr::null_mut(), &desc);
+            if component.is_null() {
+                return Err("CoreAudio output unit is not available".into());
+            }
+            check("create", AudioComponentInstanceNew(component, &mut unit))?;
+        }
+        // From here `Drop` disposes the unit on every error path.
+        let render = Self {
+            unit,
+            state,
+            device,
+            health: Health::new(),
+        };
+        let format = StreamDescription {
+            sample_rate: SAMPLE_RATE,
+            format_id: fourcc(b"lpcm"),
+            format_flags: 1 | 8, // float, packed
+            bytes_per_packet: 8,
+            frames_per_packet: 1,
+            bytes_per_frame: 8,
+            channels_per_frame: 2,
+            bits_per_channel: 32,
+            reserved: 0,
+        };
+        let callback = RenderCallback {
+            proc_: render_proc,
+            ctx: &*render.state as *const RenderState as *mut c_void,
+        };
+        if let Some(id) = device {
+            render.set("select device", UNIT_PROP_CURRENT_DEVICE, UNIT_SCOPE_GLOBAL, &id)?;
+        }
+        render.set("set format", UNIT_PROP_STREAM_FORMAT, UNIT_SCOPE_INPUT, &format)?;
+        render.set("set callback", UNIT_PROP_RENDER_CALLBACK, UNIT_SCOPE_INPUT, &callback)?;
+        unsafe {
+            check("initialize", AudioUnitInitialize(unit))?;
+            check("start", AudioOutputUnitStart(unit))?;
+        }
+        Ok(render)
+    }
+
+    fn set<T>(&self, what: &str, prop: u32, scope: u32, value: &T) -> Result<(), String> {
+        check(what, unsafe {
+            AudioUnitSetProperty(
+                self.unit,
+                prop,
+                scope,
+                0,
+                value as *const T as *const c_void,
+                std::mem::size_of::<T>() as u32,
+            )
+        })
+    }
+
+    /// Queues interleaved stereo samples. Samples that do not fit are dropped.
+    pub fn write(&self, samples: &[f32]) {
+        self.state.ring.push(samples);
+    }
+
+    pub fn queued_frames(&self) -> usize {
+        self.state.ring.len() / 2
+    }
+
+    #[cfg(test)]
+    pub fn underruns(&self) -> u64 {
+        self.state.underruns.load(Ordering::Relaxed)
+    }
+
+    /// False once the device is gone or CoreAudio stopped calling back.
+    pub fn is_alive(&mut self) -> bool {
+        let device = self.device;
+        self.health
+            .check(self.state.callbacks.load(Ordering::Relaxed), || {
+                device.is_none_or(device_is_alive)
+            })
+    }
+}
+
+impl Drop for HalRender {
+    fn drop(&mut self) {
+        // Stop returns only after the last callback, so `state` outlives every use of it.
+        unsafe {
+            AudioOutputUnitStop(self.unit);
+            AudioUnitUninitialize(self.unit);
+            AudioComponentInstanceDispose(self.unit);
+        }
+    }
+}
+
+fn check(what: &str, status: OSStatus) -> Result<(), String> {
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(format!("CoreAudio could not {what} the output (OSStatus {status})"))
+    }
+}
+
+// ----------------------------------------------------------------- Health
+
+/// Turns "is the callback counter still moving" into a device-lost signal.
+struct Health {
+    last_count: u64,
+    last_change: Instant,
+    last_probe: Instant,
+}
+
+impl Health {
+    /// Bluetooth devices can take a few seconds to deliver their first buffer.
+    const START_GRACE: Duration = Duration::from_secs(4);
+    const STALL: Duration = Duration::from_millis(1500);
+    const PROBE_EVERY: Duration = Duration::from_millis(500);
+
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            last_count: 0,
+            last_change: now,
+            last_probe: now,
+        }
+    }
+
+    fn check(&mut self, count: u64, probe: impl FnOnce() -> bool) -> bool {
+        let now = Instant::now();
+        if count != self.last_count {
+            self.last_count = count;
+            self.last_change = now;
+        }
+        let allowed = if count == 0 {
+            Self::START_GRACE
+        } else {
+            Self::STALL
+        };
+        if now - self.last_change > allowed {
+            return false;
+        }
+        if now - self.last_probe >= Self::PROBE_EVERY {
+            self.last_probe = now;
+            return probe();
+        }
+        true
+    }
+}
+
+// -------------------------------------------------------------- Microphone
+
+/// 200 ms of 48 kHz stereo: far more than a healthy reader ever leaves behind.
+const MIC_QUEUE_MAX: usize = 9600 * 2;
+
+struct MicState {
+    /// Filled on a normal dispatch queue (not a real-time thread), so a mutex is fine.
+    queue: Mutex<Vec<f32>>,
+    buffers: AtomicU64,
+}
+
+extern "C" fn mic_pcm(ctx: *mut c_void, samples: *const f32, count: usize) {
+    if ctx.is_null() || samples.is_null() || count == 0 {
+        return;
+    }
+    // SAFETY: `ctx` is the Arc<MicState> kept alive by HalMic until `kage_mac_mic_close`
+    // returns, which waits for the last callback.
+    let (state, incoming) = unsafe {
+        (
+            &*(ctx as *const MicState),
+            std::slice::from_raw_parts(samples, count),
+        )
+    };
+    state.buffers.fetch_add(1, Ordering::Relaxed);
+    let mut queue = state.queue.lock();
+    if queue.len() + count > MIC_QUEUE_MAX {
+        queue.clear();
+    }
+    queue.extend_from_slice(incoming);
+}
+
+/// A live microphone delivering 48 kHz stereo.
+pub struct HalMic {
+    handle: *mut c_void,
+    state: Arc<MicState>,
+    health: Health,
+}
+
+// SAFETY: the Swift handle is only used to close the session.
+unsafe impl Send for HalMic {}
+
+impl HalMic {
+    /// `blocked_uid` is the virtual cable: reading it back would feed KAGE its own output.
+    pub fn open(device_uid: Option<&str>, blocked_uid: Option<&str>) -> Result<Self, String> {
+        let state = Arc::new(MicState {
+            queue: Mutex::new(Vec::with_capacity(MIC_QUEUE_MAX)),
+            buffers: AtomicU64::new(0),
+        });
+        let device = device_uid.and_then(|s| CString::new(s).ok());
+        let blocked = blocked_uid.and_then(|s| CString::new(s).ok());
+        let as_ptr = |s: &Option<CString>| s.as_ref().map_or(ptr::null(), |c| c.as_ptr());
+        let mut err: *mut c_char = ptr::null_mut();
+        let handle = unsafe {
+            kage_mac_mic_open(
+                as_ptr(&device),
+                as_ptr(&blocked),
+                Arc::as_ptr(&state) as *mut c_void,
+                mic_pcm,
+                &mut err,
+            )
+        };
+        if handle.is_null() {
+            let msg = if err.is_null() {
+                "Microphone could not be opened.".to_string()
+            } else {
+                unsafe {
+                    let msg = CStr::from_ptr(err).to_string_lossy().into_owned();
+                    kage_mac_free_cstring(err);
+                    msg
+                }
+            };
+            return Err(msg);
+        }
+        Ok(Self {
+            handle,
+            state,
+            health: Health::new(),
+        })
+    }
+
+    /// Appends everything captured since the last call. Returns false once the mic is lost.
+    pub fn drain(&mut self, out: &mut Vec<f32>) -> bool {
+        {
+            let mut queue = self.state.queue.lock();
+            out.extend_from_slice(&queue);
+            queue.clear();
+        }
+        self.health
+            .check(self.state.buffers.load(Ordering::Relaxed), || true)
+    }
+}
+
+impl Drop for HalMic {
+    fn drop(&mut self) {
+        unsafe { kage_mac_mic_close(self.handle) };
+    }
+}
+
+/// Live audio loops wake every few milliseconds, so ask the scheduler for low latency.
+pub fn use_audio_thread_qos() {
+    unsafe {
+        let _ = libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ring_keeps_order_across_wraparound() {
+        let ring = Ring::new(8);
+        let mut next = 0.0f32;
+        let mut expected = 0.0f32;
+        for _ in 0..50 {
+            let chunk: Vec<f32> = (0..6)
+                .map(|_| {
+                    next += 1.0;
+                    next
+                })
+                .collect();
+            assert_eq!(ring.push(&chunk), 6);
+            let mut out = [0.0; 6];
+            assert_eq!(ring.pop(&mut out), 6);
+            for v in out {
+                expected += 1.0;
+                assert_eq!(v, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn ring_refuses_overflow_and_skips_oldest() {
+        let ring = Ring::new(8);
+        assert_eq!(ring.push(&[1.0; 20]), 8);
+        assert_eq!(ring.push(&[1.0; 2]), 0);
+        ring.skip(6);
+        assert_eq!(ring.len(), 2);
+    }
+}

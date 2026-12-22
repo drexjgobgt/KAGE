@@ -17,6 +17,17 @@ public typealias KageAudioPacketCb = @convention(c) (
     Int64
 ) -> Void
 
+/// Lets Rust process captured 48 kHz stereo PCM before mixing. `source` is 0 for system audio
+/// and 1 for the microphone. A zero `count` means the source restarted. Returns samples written.
+public typealias KageAudioPcmHook = @convention(c) (
+    _ ctx: UnsafeMutableRawPointer?,
+    _ source: UInt8,
+    _ samples: UnsafePointer<Float>?,
+    _ count: Int,
+    _ out: UnsafeMutablePointer<Float>?,
+    _ outCapacity: Int
+) -> Int
+
 public typealias KageAudioErrorCb = @convention(c) (
     UnsafeMutableRawPointer?,
     UnsafePointer<CChar>?
@@ -411,7 +422,7 @@ private let kResamplerInputProc: AudioConverterComplexInputDataProc = {
     return noErr
 }
 
-private final class KagePcmResampler {
+internal final class KagePcmResampler {
     let inputRate: Double
     private var converter: AudioConverterRef?
     private let feed = PcmFeedState()
@@ -849,7 +860,7 @@ private func extractAndResampleAudioBufferList(
     resampler?.resample(stereoAtInRate: scratchStereo, out: &out48k)
 }
 
-private func extractSampleBufferTo48kStereo(
+internal func extractSampleBufferTo48kStereo(
     _ sampleBuffer: CMSampleBuffer,
     resampler: inout KagePcmResampler?,
     scratchStereo: inout [Float]
@@ -926,6 +937,7 @@ internal final class KageAudioSession: NSObject,
     private let callbackLock = NSLock()
     private var ctx: UnsafeMutableRawPointer?
     private var onPacket: KageAudioPacketCb?
+    private let pcmHook: KageAudioPcmHook?
     private var onError: KageAudioErrorCb?
     private var onDrift: KageAudioDriftCb?
     private var stopped = false
@@ -1004,6 +1016,7 @@ internal final class KageAudioSession: NSObject,
         performanceMode: Bool,
         ctx: UnsafeMutableRawPointer?,
         onPacket: KageAudioPacketCb?,
+        pcmHook: KageAudioPcmHook?,
         onError: KageAudioErrorCb?,
         onDrift: KageAudioDriftCb?,
         outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
@@ -1032,6 +1045,7 @@ internal final class KageAudioSession: NSObject,
         self.performanceMode = performanceMode
         self.ctx = ctx
         self.onPacket = onPacket
+        self.pcmHook = pcmHook
         self.onError = onError
         self.onDrift = onDrift
 
@@ -1099,6 +1113,7 @@ internal final class KageAudioSession: NSObject,
             self.stopMicrophoneCaptureLocked()
             self.micQueue.async { [weak self] in
                 self?.micResampler?.reset()
+                _ = self?.runPcmHook(source: 1, [])
             }
             self.mixerQueue.async { [weak self] in
                 self?.micPending.removeAll(keepingCapacity: true)
@@ -1954,7 +1969,25 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    private func enqueueSystem48kSamples(_ samples: [Float], sourceGen: UInt64) {
+    /// Runs on the capture queue that produced `samples`. `stop()` drains those queues before
+    /// `ctx` is released, so calling out without `callbackLock` is safe.
+    private func runPcmHook(source: UInt8, _ samples: [Float]) -> [Float] {
+        guard let hook = pcmHook else { return samples }
+        callbackLock.lock()
+        let ctx = stopped ? nil : self.ctx
+        callbackLock.unlock()
+        guard let ctx = ctx else { return [] }
+        // The denoiser works in 10 ms blocks, so it can return one leftover block extra.
+        let capacity = samples.count + 1920
+        return [Float](unsafeUninitializedCapacity: capacity) { out, written in
+            written = samples.withUnsafeBufferPointer {
+                min(capacity, hook(ctx, source, $0.baseAddress, $0.count, out.baseAddress, capacity))
+            }
+        }
+    }
+
+    private func enqueueSystem48kSamples(_ captured: [Float], sourceGen: UInt64) {
+        let samples = runPcmHook(source: 0, captured)
         mixerQueue.async { [weak self] in
             guard let self = self,
                   !self.isStopped(),
@@ -1966,7 +1999,8 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    private func enqueueMic48kSamples(_ samples: [Float]) {
+    private func enqueueMic48kSamples(_ captured: [Float]) {
+        let samples = runPcmHook(source: 1, captured)
         mixerQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else { return }
             self.micPending.append(contentsOf: samples)
@@ -2339,6 +2373,7 @@ public func kage_mac_audio_start(
     _ performanceMode: Bool,
     _ ctx: UnsafeMutableRawPointer?,
     _ onPacket: KageAudioPacketCb?,
+    _ pcmHook: KageAudioPcmHook?,
     _ onError: KageAudioErrorCb?,
     _ onDrift: KageAudioDriftCb?,
     _ outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
@@ -2364,6 +2399,7 @@ public func kage_mac_audio_start(
         performanceMode: performanceMode,
         ctx: ctx,
         onPacket: onPacket,
+        pcmHook: pcmHook,
         onError: onError,
         onDrift: onDrift,
         outErr: outErr
