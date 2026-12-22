@@ -1,0 +1,377 @@
+// End-to-end audio check for KAGE on macOS. Launches the real app, drives it with real global
+// hotkeys, and records what comes out of the virtual cable and the "headphones".
+//
+//   node scripts/macos-e2e/run.mjs <KAGE binary> <cable tool> [mic test binary]
+//
+// Needs three loopback drivers: BlackHole 16ch stands in for the microphone, BlackHole 64ch for
+// the headphones, and VB-Cable or BlackHole 2ch is the virtual cable under test.
+import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const [app, tool, micTestBin] = process.argv.slice(2);
+const MIC = "BlackHole 16ch";
+const PHONES = "BlackHole 64ch";
+const RATE = 48000;
+const work = mkdtempSync(join(tmpdir(), "kage-e2e-"));
+const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+const now = () => Date.now() / 1000;
+const results = [];
+
+function check(name, ok, detail) {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${detail}`);
+}
+const near = (v, want, tol) => Math.abs(v - want) <= want * tol;
+
+// ------------------------------------------------------------------ analysis
+
+/** Amplitude of one frequency. */
+function amp(x, hz) {
+  let re = 0;
+  let im = 0;
+  for (let i = 0; i < x.length; i++) {
+    const w = (2 * Math.PI * hz * i) / RATE;
+    re += x[i] * Math.cos(w);
+    im -= x[i] * Math.sin(w);
+  }
+  return (2 * Math.hypot(re, im)) / Math.max(1, x.length);
+}
+const rms = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / Math.max(1, x.length));
+const peak = (x) => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+const db = (r) => 20 * Math.log10(Math.max(r, 1e-9));
+
+/** Places where a steady tone jumps in phase or drops out: lost, repeated or silent samples. */
+function glitches(x, hz) {
+  const block = 480;
+  let last = null;
+  let count = 0;
+  const level = amp(x, hz);
+  for (let s = 0; s + block <= x.length; s += block) {
+    let re = 0;
+    let im = 0;
+    for (let i = s; i < s + block; i++) {
+      const w = (2 * Math.PI * hz * i) / RATE;
+      re += x[i] * Math.cos(w);
+      im -= x[i] * Math.sin(w);
+    }
+    const phase = Math.atan2(im, re);
+    const mag = (2 * Math.hypot(re, im)) / block;
+    if (last !== null) {
+      let d = Math.abs(phase - last);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      if (d > 0.15 || mag < level * 0.7) count++;
+    }
+    last = phase;
+  }
+  return count;
+}
+
+// ------------------------------------------------------------------- devices
+
+function startRec(seconds, names) {
+  const prefix = join(work, `rec${Math.random().toString(36).slice(2)}-`);
+  const p = spawn(tool, ["rec", String(seconds), prefix, ...names], { stdio: ["ignore", "pipe", "inherit"] });
+  const ready = new Promise((r) => p.stdout.once("data", r));
+  const done = new Promise((resolve, reject) =>
+    p.on("exit", (code) => {
+      if (code !== 0) return reject(new Error(`recorder exited ${code}`));
+      resolve(
+        names.map((name, i) => {
+          const raw = readFileSync(`${prefix}${i}.f32`);
+          const info = JSON.parse(readFileSync(`${prefix}${i}.json`, "utf8"));
+          const pcm = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+          return {
+            name,
+            info,
+            pcm,
+            at: (t, len) => {
+              const s = Math.max(0, Math.round((t - info.start) * RATE));
+              return pcm.subarray(s, s + Math.round(len * RATE));
+            },
+          };
+        }),
+      );
+    }),
+  );
+  return { ready, done };
+}
+const play = (what, amplitude, seconds, device = MIC) =>
+  spawn(tool, ["play", device, what, String(amplitude), String(seconds)], { stdio: "inherit" });
+const key = (k) => Number(execFileSync(tool, ["key", k], { encoding: "utf8" }));
+const setDefault = (name) => execFileSync(tool, ["default", name]);
+
+// ----------------------------------------------------------------------- app
+
+function toneWav(path, hz, amplitude, seconds, rate = 44100) {
+  const n = Math.round(rate * seconds);
+  const b = Buffer.alloc(44 + n * 2);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(36 + n * 2, 4);
+  b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / rate) * amplitude * 32767), 44 + i * 2);
+  }
+  writeFileSync(path, b);
+}
+
+const clips = join(work, "clips");
+mkdirSync(clips);
+const tone = join(work, "tone1000.wav");
+toneWav(tone, 1000, 0.5, 6);
+
+const RAW = { micNoiseSuppression: false, micVoiceGate: false, micHighpassFilter: false };
+
+function settings(over = {}) {
+  return {
+    bufferSeconds: 30, targetFps: 30, bitrateKbps: 6000, codec: "h264", monitorIndex: 0,
+    captureSystemAudio: true, captureMicrophone: false, outputDir: clips,
+    hotkeySave: "Alt+C", hotkeyToggle: "Alt+Shift+C", hotkeyRecord: "Alt+R",
+    openTrimmerAfterSave: false, minimizeToTray: true, autostartBuffer: false, playSaveSound: false,
+    micDeviceId: MIC_UID, soundboardEnabled: true, virtualMicEnabled: true,
+    virtualMicInputDeviceId: MIC_UID, soundboardMonitor: true, soundboardMonitorVolume: 80,
+    soundboardFriendsVolume: 80, soundboardStopAllHotkey: "Alt+0", soundboardRepressStops: true,
+    soundboardSlots: [{ id: "tone", name: "Tone", file: tone, hotkey: "Alt+1", volume: 100 }],
+    ...RAW, ...over,
+  };
+}
+
+let runs = 0;
+async function withApp(over, body) {
+  const home = join(work, `home${++runs}`);
+  const dir = join(home, "Library", "Application Support", "KAGE");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "settings.json"), JSON.stringify(settings(over)));
+  const logPath = join(work, `app${runs}.log`);
+  const log = openSync(logPath, "w");
+  const p = spawn(app, [], { env: { ...process.env, HOME: home }, stdio: ["ignore", log, log] });
+  try {
+    await sleep(6);
+    // The hotkeys must work while another app is in front, as in a game.
+    spawnSync("open", ["-a", "TextEdit"]);
+    await sleep(1.5);
+    if (p.exitCode !== null) throw new Error(`KAGE exited with ${p.exitCode}`);
+    await body(p);
+  } catch (e) {
+    check("scenario completed", false, String(e));
+  } finally {
+    p.kill("SIGKILL");
+    const text = readFileSync(logPath, "utf8").trim().split("\n");
+    console.log(`--- KAGE log (last 25 of ${text.length} lines)\n${text.slice(-25).join("\n")}\n---`);
+    await sleep(1.5);
+  }
+}
+
+// ----------------------------------------------------------------- scenarios
+
+const list = execFileSync(tool, ["list"], { encoding: "utf8" });
+console.log(list);
+const rows = list.split("\n").map((l) => l.split("\t"));
+const MIC_UID = rows.find((r) => r[1] === MIC)?.[2];
+const CABLE = ["VB-Cable", "BlackHole 2ch"].find((n) => rows.some((r) => r[1] === n));
+if (!MIC_UID || !CABLE) throw new Error("loopback drivers are missing");
+console.log(`cable under test: ${CABLE}\n`);
+setDefault(PHONES);
+
+async function voiceAndSounds() {
+  await withApp({}, async () => {
+    const rec = startRec(34, [MIC, CABLE, PHONES]);
+    await rec.ready;
+    const quiet = now();
+    await sleep(2.5);
+    const voice = now();
+    play("tone:440", 0.25, 30);
+    await sleep(11.5);
+    const t1 = key("1");
+    await sleep(2.5);
+    const t2 = key("1"); // press again = stop
+    await sleep(2);
+    const t3 = key("1");
+    await sleep(1.5);
+    const t4 = key("0"); // stop all
+    await sleep(2);
+    const t5 = key("1"); // left alone: must end by itself after 6 s
+    const [mic, cable, phones] = await rec.done;
+
+    const silent = rms(cable.at(quiet + 0.3, 1.8));
+    check("control: silent mic gives a silent cable", silent < 1e-4, `rms ${silent.toExponential(1)}`);
+
+    const steady = cable.at(voice + 1.5, 9);
+    check("real mic reaches the cable", near(amp(steady, 440), 0.25, 0.05), `440 Hz ${amp(steady, 440).toFixed(3)}, want 0.250`);
+    const g = glitches(steady, 440);
+    const gRef = glitches(mic.at(voice + 1.5, 9), 440);
+    check("mic audio has no gaps for 9 s", g === 0, `${g} glitches (mic itself ${gRef})`);
+
+    const onset = (r) => {
+      const x = r.at(quiet, 34);
+      const i = x.findIndex((v) => Math.abs(v) > 0.02);
+      return Math.max(quiet, r.info.start) + i / RATE;
+    };
+    const delay = (onset(cable) - onset(mic)) * 1000;
+    check("mic to cable delay under 100 ms", delay > 0 && delay < 100, `${delay.toFixed(1)} ms`);
+
+    const w = cable.at(t1 + 0.6, 1.6);
+    check("Option+1 reaches friends", near(amp(w, 1000), 0.4, 0.05), `1 kHz ${amp(w, 1000).toFixed(3)}, want 0.400`);
+    check("voice continues under the sound", near(amp(w, 440), 0.25, 0.05), `440 Hz ${amp(w, 440).toFixed(3)}`);
+    check("no clipping", peak(w) < 0.999, `peak ${peak(w).toFixed(3)}`);
+    const h = phones.at(t1 + 0.6, 1.6);
+    check("Option+1 reaches headphones", near(amp(h, 1000), 0.4, 0.05), `1 kHz ${amp(h, 1000).toFixed(3)}, want 0.400`);
+    const hg = glitches(h, 1000);
+    check("headphone sound has no gaps", hg === 0, `${hg} glitches`);
+    check("own voice is not in headphones", amp(h, 440) < 1e-3, `440 Hz ${amp(h, 440).toExponential(1)}`);
+    for (const [label, t] of [["pressing Option+1 again stops", t2], ["Option+0 stops all", t4]]) {
+      const c = amp(cable.at(t + 0.6, 1.2), 1000);
+      const p = amp(phones.at(t + 0.6, 1.2), 1000);
+      check(label, c < 1e-3 && p < 1e-3, `cable ${c.toExponential(1)}, headphones ${p.toExponential(1)}`);
+    }
+    check("sound plays again after a stop", amp(cable.at(t3 + 0.5, 0.8), 1000) > 0.35, `1 kHz ${amp(cable.at(t3 + 0.5, 0.8), 1000).toFixed(3)}`);
+    const playing = amp(cable.at(t5 + 4.5, 0.8), 1000);
+    const ended = amp(cable.at(t5 + 6.6, 0.8), 1000);
+    check("sound lasts its full length, then ends", playing > 0.35 && ended < 1e-3, `at 4.5 s ${playing.toFixed(3)}, at 6.6 s ${ended.toExponential(1)}`);
+  });
+}
+
+async function noiseLevel(over) {
+  let level = NaN;
+  await withApp(over, async () => {
+    const rec = startRec(9, [CABLE]);
+    await rec.ready;
+    const t = now();
+    play("noise", 0.05, 10);
+    const [cable] = await rec.done;
+    level = rms(cable.at(t + 5, 3.5));
+  });
+  return level;
+}
+
+async function denoise() {
+  const raw = await noiseLevel({});
+  const clean = await noiseLevel({ micNoiseSuppression: true, micSuppressionStrength: 90, micVoiceGate: false });
+  check("control: noise passes with denoise off", near(raw, 0.05 / Math.sqrt(3), 0.1), `rms ${raw.toFixed(4)}`);
+  check("AI denoise cuts steady noise by 10 dB or more", db(clean / raw) <= -10, `${db(clean / raw).toFixed(1)} dB`);
+}
+
+async function recovery() {
+  await withApp({}, async () => {
+    // Restarting coreaudiod drops every device at once, the harshest form of unplugging.
+    spawnSync("sudo", ["killall", "coreaudiod"]);
+    await sleep(12);
+    setDefault(PHONES);
+    const rec = startRec(7, [CABLE, PHONES]);
+    await rec.ready;
+    play("tone:440", 0.25, 8);
+    await sleep(2);
+    const t = key("1");
+    const [cable, phones] = await rec.done;
+    const v = amp(cable.at(t + 1, 2), 440);
+    const s = amp(phones.at(t + 1, 2), 1000);
+    check("Virtual Mic recovers after audio devices vanish", near(v, 0.25, 0.1), `440 Hz ${v.toFixed(3)}`);
+    check("headphones recover after audio devices vanish", near(s, 0.4, 0.1), `1 kHz ${s.toFixed(3)}`);
+  });
+}
+
+async function cableAsSpeakers() {
+  setDefault(CABLE);
+  await withApp({ soundboardMonitor: false }, async () => {
+    const rec = startRec(5, [CABLE]);
+    await rec.ready;
+    const t = now();
+    play("tone:440", 0.25, 5);
+    const [cable] = await rec.done;
+    const v = amp(cable.at(t + 1.5, 2.5), 440);
+    check("refuses to run while the cable is the Mac's speaker", v < 1e-3, `440 Hz ${v.toExponential(1)}`);
+    setDefault(PHONES);
+    await sleep(8);
+    const rec2 = startRec(4, [CABLE]);
+    await rec2.ready;
+    const t2 = now();
+    play("tone:440", 0.25, 4);
+    const [again] = await rec2.done;
+    const v2 = amp(again.at(t2 + 1.5, 1.5), 440);
+    check("starts by itself once the speaker is switched back", near(v2, 0.25, 0.1), `440 Hz ${v2.toFixed(3)}`);
+  });
+  setDefault(PHONES);
+}
+
+const mp4s = (dir) =>
+  readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith(".mp4")).map((f) => join(dir, f));
+
+async function savedClip() {
+  await withApp({ autostartBuffer: true, captureMicrophone: true }, async () => {
+    await sleep(3);
+    play("tone:440", 0.25, 12);
+    await sleep(3);
+    key("1");
+    await sleep(6);
+    key("c");
+    await sleep(6);
+    const clip = mp4s(clips)[0];
+    if (!clip) {
+      check("replay clip saved", false, "no MP4 (is Screen Recording allowed for this session?)");
+      return;
+    }
+    const wav = join(work, "clip.wav");
+    execFileSync("afconvert", ["-f", "WAVE", "-d", "LEF32@48000", "-c", "2", clip, wav]);
+    const raw = readFileSync(wav);
+    const at = raw.indexOf("data") + 8;
+    const all = new Float32Array(raw.buffer.slice(raw.byteOffset + at, raw.byteOffset + at + ((raw.length - at) >> 3) * 8));
+    const left = all.filter((_, i) => i % 2 === 0);
+    let best = { a: 0, s: 0 };
+    for (let s = 0; s + RATE <= left.length; s += RATE / 4) {
+      const a = amp(left.subarray(s, s + RATE), 1000);
+      if (a > best.a) best = { a, s };
+    }
+    const w = left.subarray(best.s, best.s + RATE);
+    check("clip contains the soundboard sound once", near(best.a, 0.4, 0.15), `1 kHz ${best.a.toFixed(3)}, want 0.400`);
+    check("clip contains the voice once", near(amp(w, 440), 0.25, 0.15), `440 Hz ${amp(w, 440).toFixed(3)}, want 0.250`);
+  });
+}
+
+async function micTest() {
+  if (!micTestBin || !existsSync(micTestBin)) return;
+  const rec = startRec(15, [PHONES]);
+  await rec.ready;
+  play("noise", 0.05, 16);
+  const out = spawn(micTestBin, ["mac_mic_test_live", "--ignored", "--nocapture"], {
+    env: { ...process.env, KAGE_E2E_MIC: MIC_UID },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let text = "";
+  out.stdout.on("data", (d) => (text += d));
+  const [phones] = await rec.done;
+  console.log(text);
+  const t = (m) => Number(text.match(new RegExp(`${m} ([\\d.]+)`))?.[1]);
+  const raw = rms(phones.at(t("RAW") + 1, 3));
+  const clean = rms(phones.at(t("PROCESSED") + 2.5, 2));
+  const off = rms(phones.at(t("OFF") + 0.5, 1));
+  check("mic test Raw plays the mic untouched", near(raw, 0.05 / Math.sqrt(3), 0.1), `rms ${raw.toFixed(4)}`);
+  check("mic test Denoised removes noise", db(clean / raw) <= -10, `${db(clean / raw).toFixed(1)} dB`);
+  check("mic test Off is silent", off < 1e-4, `rms ${off.toExponential(1)}`);
+}
+
+for (const scenario of [voiceAndSounds, denoise, micTest, cableAsSpeakers, savedClip, recovery]) {
+  console.log(`\n== ${scenario.name}`);
+  try {
+    await scenario();
+  } catch (e) {
+    check(`${scenario.name} completed`, false, String(e));
+  }
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed on ${CABLE}`);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const table = results.map((r) => `| ${r.ok ? "pass" : "**FAIL**"} | ${r.name} | ${r.detail} |`).join("\n");
+  writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${CABLE}\n\n| | Check | Measured |\n|---|---|---|\n${table}\n`, { flag: "a" });
+}
+process.exit(failed.length ? 1 : 0);

@@ -1,0 +1,75 @@
+name: macOS audio E2E
+
+on:
+  push:
+    branches: ["feat/macos-parity"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: npm ci
+      - name: Build KAGE.app (release code, faster link)
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: npx tauri build --bundles app
+      - name: Build live test binary and measurement tool
+        run: |
+          mkdir -p out
+          bin=$(cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .executable != null) | .executable' | tail -1)
+          cp "$bin" out/kage-tests
+          swiftc -O -target arm64-apple-macosx13.0 scripts/macos-e2e/cable.swift -o out/cable
+          cp -R src-tauri/target/release/bundle/macos/KAGE.app out/
+          tar -cf e2e.tar out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: e2e.tar
+          retention-days: 3
+
+  audio:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        cable: [vb-cable, blackhole-2ch]
+    name: ${{ matrix.os }} / ${{ matrix.cable }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e
+      - name: Install loopback drivers
+        run: |
+          tar -xf e2e.tar
+          brew install --cask blackhole-16ch blackhole-64ch ${{ matrix.cable }}
+          sudo killall coreaudiod || true
+          sleep 5
+      - name: Rust ring and tap tests
+        run: ./out/kage-tests macos_hal monitor_tap mac_cables
+      - name: End-to-end audio
+        timeout-minutes: 10
+        run: node scripts/macos-e2e/run.mjs out/KAGE.app/Contents/MacOS/* out/cable out/kage-tests

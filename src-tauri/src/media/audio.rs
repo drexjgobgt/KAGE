@@ -3334,3 +3334,42 @@ mod tests {
         assert!(off.test_error.is_none());
     }
 }
+
+/// Driven by `scripts/macos-e2e/run.mjs`, which listens to the output while this runs.
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+mod mac_live_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs loopback audio devices; run through scripts/macos-e2e"]
+    fn mac_mic_test_live() {
+        let mic = std::env::var("KAGE_E2E_MIC").expect("KAGE_E2E_MIC");
+        let device = Arc::new(parking_lot::RwLock::new(Some(mic)));
+        let controller = MicTestController::new(MicDenoiseConfig {
+            enabled: true,
+            voice_gate: false,
+            ..MicDenoiseConfig::default()
+        });
+        let stamp = |label: &str| {
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64();
+            println!("{label} {t:.3}");
+        };
+        for (label, mode, secs) in [
+            ("RAW", MicTestMode::Raw, 5),
+            ("PROCESSED", MicTestMode::Processed, 5),
+        ] {
+            controller.set_mode(mode, 100, Arc::clone(&device)).unwrap();
+            stamp(label);
+            std::thread::sleep(Duration::from_secs(secs));
+            assert_eq!(controller.last_error(), None);
+            assert!(controller.is_active());
+        }
+        controller.stop();
+        stamp("OFF");
+        assert!(!controller.is_active());
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
