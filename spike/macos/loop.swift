@@ -1,4 +1,5 @@
 // Throwaway probe: play a tone into a virtual cable, record it back, check it.
+import AppKit
 import AVFoundation
 import AudioToolbox
 import Carbon.HIToolbox
