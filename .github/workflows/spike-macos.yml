@@ -1,0 +1,28 @@
+name: Spike macOS audio
+on:
+  push:
+    branches: ["spike/macos-audio"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+        cable: [blackhole-2ch, vb-cable]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build probe
+        run: swiftc -O spike/macos/loop.swift -o probe
+      - name: Install cable
+        run: |
+          brew install --cask ${{ matrix.cable }} || echo "CASK_FAILED"
+          sudo killall coreaudiod || true
+          sleep 5
+          ls /Library/Audio/Plug-Ins/HAL || true
+      - name: Probe
+        timeout-minutes: 4
+        run: ./probe
