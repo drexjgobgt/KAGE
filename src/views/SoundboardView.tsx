@@ -16,6 +16,8 @@ import { SoundTrimModal } from "../components/SoundTrimModal";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { kage } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
+import { isMacPlatform } from "../lib/platform";
+import { soundboardCopy } from "../lib/soundboardCopy";
 import {
   MISSING_MODIFIER_ERROR,
   STOP_ALL_SLOT_ID,
@@ -32,6 +34,7 @@ import {
 import type {
   AppSettings,
   AudioDevice,
+  MacPermissionsStatus,
   MicMeterSnapshot,
   SoundSlot,
   SoundboardRuntime,
@@ -45,6 +48,10 @@ interface SoundboardViewProps {
   onToast: (kind: "ok" | "err" | "warn" | "info", title: string, detail?: string) => void;
   autoTrimSlotId?: string | null;
   onAutoTrimConsumed?: () => void;
+  macPermissions: MacPermissionsStatus | null;
+  permissionBusy: boolean;
+  onRequestPermission: (kind: "microphone") => void;
+  onOpenPrivacySettings: (kind: "microphone") => void;
 }
 
 const EMPTY_RUNTIME: SoundboardRuntime = {
@@ -54,6 +61,7 @@ const EMPTY_RUNTIME: SoundboardRuntime = {
     detected: false,
     deviceId: null,
     isDefaultOutput: false,
+    inputName: null,
   },
   playing: 0,
   cacheBytes: 0,
@@ -107,9 +115,15 @@ export function SoundboardView({
   onToast,
   autoTrimSlotId,
   onAutoTrimConsumed,
+  macPermissions,
+  permissionBusy,
+  onRequestPermission,
+  onOpenPrivacySettings,
 }: SoundboardViewProps) {
   const native = kage.isTauri();
+  const mac = isMacPlatform();
   const [runtime, setRuntime] = useState<SoundboardRuntime>(EMPTY_RUNTIME);
+  const copy = soundboardCopy(runtime.cable.inputName, mac);
   const [meter, setMeter] = useState<MicMeterSnapshot>(EMPTY_METER);
   const [guideOverride, setGuideOverride] = useState<boolean | null>(null);
   const [checkingCable, setCheckingCable] = useState(false);
@@ -571,8 +585,8 @@ export function SoundboardView({
           <h1 className="font-display text-4xl leading-none text-[#F3ECE4]">Soundboard</h1>
           <p className="mt-1.5 text-xs text-[#B5AA9F]">
             {settings.soundboardEnabled && canFriendsHear
-              ? "Press a slot hotkey in-game to play sounds to Discord, Valorant, and your headphones."
-              : "Play sounds to Discord, Valorant, and your headphones. Zero CPU or RAM when off."}
+              ? `Press a slot hotkey in-game to play sounds to ${copy.listeners}.`
+              : `Play sounds to ${copy.listeners}. Zero CPU or RAM when off.`}
           </p>
         </div>
 
@@ -600,7 +614,7 @@ export function SoundboardView({
             className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2 py-0.5 font-mono text-[10px] font-semibold ${vmStyle.pill}`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${vmStyle.dot}`} />
-            <span>{virtualMicStatusLabel(runtime.virtualMic)}</span>
+            <span>{virtualMicStatusLabel(runtime.virtualMic, copy)}</span>
           </span>
         </div>
       </div>
@@ -641,7 +655,7 @@ export function SoundboardView({
               <span>Setup complete</span>
             </span>
             <span className="text-xs text-[#B5AA9F]">
-              VB-Cable detected · Virtual Mic running · Discord &amp; Valorant receive voice + sounds.
+              {copy.cableName} detected · Virtual Mic running · {mac ? copy.voiceApps : "Discord & Valorant"} receive voice + sounds.
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -703,7 +717,7 @@ export function SoundboardView({
                         Install VB-Audio Virtual Cable
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-[#B5AA9F]">
-                        Download and install the free driver, then restart Windows if the installer asks.
+                        {copy.installHint}
                       </p>
                     </div>
                   </div>
@@ -741,7 +755,7 @@ export function SoundboardView({
                           : "border-[#F5B971]/60 bg-[#1B1610] text-[#F5B971]"
                       }`}
                     >
-                      {steps.cable ? "VB-Cable detected" : "VB-Cable not detected"}
+                      {steps.cable ? `${copy.cableName} detected` : "VB-Cable not detected"}
                     </span>
                     <button
                       type="button"
@@ -786,7 +800,7 @@ export function SoundboardView({
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[#F3ECE4]">
-                      Discord: Input Device = &quot;CABLE Output (VB-Audio Virtual Cable)&quot;
+                      Discord: Input Device = &quot;{copy.discordDevice}&quot;
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-[#B5AA9F]">
                       Settings → Voice → Input Device.{" "}
@@ -802,10 +816,10 @@ export function SoundboardView({
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[#F3ECE4]">
-                      Valorant: Voice Chat Input Device = &quot;CABLE Output&quot;
+                      {copy.gameTitle}
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-[#B5AA9F]">
-                      Settings → Audio → Voice Chat → Input Device.{" "}
+                      {copy.gamePath}{" "}
                       <strong className="font-semibold text-[#F3ECE4]">
                         Required for sounds to reach teammates:
                       </strong>{" "}
@@ -863,7 +877,7 @@ export function SoundboardView({
                   className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2 py-0.5 font-mono text-[10px] font-semibold ${vmStyle.pill}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${vmStyle.dot}`} />
-                  <span>{virtualMicStatusLabel(runtime.virtualMic)}</span>
+                  <span>{virtualMicStatusLabel(runtime.virtualMic, copy)}</span>
                 </span>
               </div>
               <ToggleSwitch
@@ -902,6 +916,31 @@ export function SoundboardView({
               </select>
             </label>
 
+            {mac && macPermissions && macPermissions.microphone !== "granted" && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#F5B971]/60 bg-[#1B1610] px-3 py-2 text-[11px] text-[#F5B971]"
+              >
+                <span className="min-w-0 flex-1 leading-snug">
+                  {macPermissions.microphone === "denied"
+                    ? "Microphone access is denied, so friends can't hear you. Allow KAGE in System Settings."
+                    : "KAGE needs microphone access before Virtual Mic can start."}
+                </span>
+                <button
+                  type="button"
+                  disabled={permissionBusy}
+                  onClick={() =>
+                    macPermissions.microphone === "denied"
+                      ? onOpenPrivacySettings("microphone")
+                      : onRequestPermission("microphone")
+                  }
+                  className="shrink-0 rounded-[6px] border border-[#F5B971]/60 bg-[#12100E] px-2.5 py-1 font-medium text-[#F5B971] hover:border-[#F5B971] disabled:opacity-50"
+                >
+                  {macPermissions.microphone === "denied" ? "Open System Settings" : "Grant"}
+                </button>
+              </div>
+            )}
+
             {showVirtualMicIssue && (
               <div
                 role="alert"
@@ -914,11 +953,12 @@ export function SoundboardView({
               >
                 <span className="min-w-0 flex-1 text-[11px] leading-snug">
                   {runtime.virtualMic === "no-cable" &&
-                    "Install VB-Audio Virtual Cable, then click Re-check so Discord and Valorant can use it."}
+                    `Install VB-Audio Virtual Cable, then click Re-check so ${copy.voiceApps} can use it.`}
                   {runtime.virtualMic === "mic-missing" &&
-                    "Your selected microphone was unplugged or disabled. Reconnect it or choose another mic above."}
+                    ((mac && runtime.virtualMicError) ||
+                      "Your selected microphone was unplugged or disabled. Reconnect it or choose another mic above.")}
                   {runtime.virtualMic === "cable-is-default-output" &&
-                    "Virtual Mic stopped to prevent echo. Set Windows default speakers back to your headphones."}
+                    copy.echoWarning}
                   {runtime.virtualMic === "error" &&
                     (runtime.virtualMicError ||
                       "Audio device disconnected unexpectedly. Retrying automatically.")}
@@ -974,8 +1014,8 @@ export function SoundboardView({
 
               <div className="mt-1.5 text-[10px] text-[#94897E]">
                 {settings.virtualMicEnabled
-                  ? "Sent to CABLE Input · Restores automatically when KAGE launches"
-                  : "Turn on Virtual Mic to send your cleaned mic and sounds to Discord and Valorant."}
+                  ? `Sent to ${copy.sentTo} · Restores automatically when KAGE launches`
+                  : `Turn on Virtual Mic to send your cleaned mic and sounds to ${copy.voiceApps}.`}
               </div>
             </div>
           </div>
@@ -1069,9 +1109,9 @@ export function SoundboardView({
                 <HotkeyField
                   value={settings.soundboardStopAllHotkey}
                   capturing={capturingTarget === STOP_ALL_SLOT_ID}
-                  capturingLabel="Press Alt/Ctrl/Win + key"
+                  capturingLabel={`Press ${copy.modifiersShort} + key`}
                   ariaLabel="Stop all sounds hotkey"
-                  title="Press Alt, Ctrl, or Win plus a key (Esc to cancel)"
+                  title={`Press ${copy.modifiers} plus a key (Esc to cancel)`}
                   onToggleCapture={() => {
                     setGlobalError(null);
                     setCapturingTarget(
@@ -1164,7 +1204,7 @@ export function SoundboardView({
             <div className="flex flex-col items-center justify-center gap-2 rounded-[10px] border border-[#282320] bg-[#0D0B0A] px-6 py-8 text-center">
               <div className="text-sm font-medium text-[#F3ECE4]">No sounds added yet</div>
               <p className="max-w-lg text-xs text-[#94897E]">
-                Add or drop WAV, MP3, OGG, or FLAC sounds, trim them in-app, and pick a hotkey with Alt, Ctrl, or Win.
+                Add or drop WAV, MP3, OGG, or FLAC sounds, trim them in-app, and pick a hotkey with {copy.modifiers}.
               </p>
               <button
                 type="button"
@@ -1265,7 +1305,7 @@ export function SoundboardView({
                           allowClear
                           capturingLabel="Press key..."
                           ariaLabel={`Hotkey for ${slot.name}`}
-                          title="Click to set hotkey with Alt, Ctrl, or Win (Backspace to clear, Esc to cancel)"
+                          title={`Click to set hotkey with ${copy.modifiers} (Backspace to clear, Esc to cancel)`}
                           className="shrink-0 px-2.5 py-1 text-[11px]"
                           onToggleCapture={() => {
                             setSlotError(slot.id, null);

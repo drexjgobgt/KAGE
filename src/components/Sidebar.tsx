@@ -90,7 +90,7 @@ export function Sidebar({
 
         {/* Navigation Rail */}
         <nav aria-label="Main sections" className="flex flex-col gap-1">
-          {NAV_ITEMS.filter(({ id }) => !(mac && id === "soundboard")).map(({ id, label, Icon }) => {
+          {NAV_ITEMS.map(({ id, label, Icon }) => {
             const active = tab === id;
             return (
               <button

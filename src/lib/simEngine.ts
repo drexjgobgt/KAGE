@@ -939,6 +939,7 @@ export class SimEngine {
     detected: true,
     deviceId: "sim-vb-cable-input",
     isDefaultOutput: false,
+    inputName: null,
   };
   private soundboardPlayingUntil = new Map<string, number>();
   private soundboardCacheIds = new Set<string>();

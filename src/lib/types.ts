@@ -188,6 +188,8 @@ export interface CableInfo {
   detected: boolean;
   deviceId: string | null;
   isDefaultOutput: boolean;
+  /** Microphone name to pick in voice apps, when the cable has one name for both ends (macOS). */
+  inputName: string | null;
 }
 
 export interface SoundboardRuntime {

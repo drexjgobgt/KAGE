@@ -1,13 +1,16 @@
+import { isMacPlatform } from "./platform";
+import { soundboardCopy, type SoundboardCopy } from "./soundboardCopy";
 import type { AppSettings, SoundSlot, SoundboardRuntime, VirtualMicStatus } from "./types";
 
-export const SHIFT_ONLY_ERROR =
-  "Add Alt, Ctrl or Win to this hotkey (Shift alone is used for walking in games).";
+const [MODIFIERS, EXAMPLE_HOTKEY] = isMacPlatform()
+  ? ["Option, Ctrl or Cmd", "Option+1"]
+  : ["Alt, Ctrl or Win", "Alt+1"];
 
-export const MISSING_MODIFIER_ERROR =
-  "Add Alt, Ctrl or Win to this hotkey (for example, Alt+1).";
+export const SHIFT_ONLY_ERROR = `Add ${MODIFIERS} to this hotkey (Shift alone is used for walking in games).`;
 
-export const INVALID_HOTKEY_ERROR =
-  "Press Alt, Ctrl or Win plus a key (for example, Alt+1).";
+export const MISSING_MODIFIER_ERROR = `Add ${MODIFIERS} to this hotkey (for example, ${EXAMPLE_HOTKEY}).`;
+
+export const INVALID_HOTKEY_ERROR = `Press ${MODIFIERS} plus a key (for example, ${EXAMPLE_HOTKEY}).`;
 
 export const MISSING_FILE_ERROR = "Sound file is missing. Add it again.";
 
@@ -186,7 +189,10 @@ export function friendsCanHear(
   return settings.virtualMicEnabled && rt.virtualMic === "running";
 }
 
-export function virtualMicStatusLabel(s: VirtualMicStatus): string {
+export function virtualMicStatusLabel(
+  s: VirtualMicStatus,
+  copy: SoundboardCopy = soundboardCopy(),
+): string {
   switch (s) {
     case "off":
       return "Off";
@@ -199,7 +205,7 @@ export function virtualMicStatusLabel(s: VirtualMicStatus): string {
     case "mic-missing":
       return "Microphone not found";
     case "cable-is-default-output":
-      return "CABLE Input is set as your speakers";
+      return copy.cableIsSpeakersLabel;
     case "error":
       return "Error";
   }
@@ -344,19 +350,12 @@ export type DropAction =
 export function classifyDropAction(
   paths: string[],
   activeTab: string,
-  soundboardSupported: boolean,
 ): DropAction {
   if (!Array.isArray(paths) || paths.length === 0) {
     return { kind: "none" };
   }
 
   const videoPath = paths.find(isVideoFilePath);
-
-  if (!soundboardSupported) {
-    return videoPath
-      ? { kind: "open-video", path: videoPath }
-      : { kind: "unsupported-video" };
-  }
 
   const audioPaths = paths.filter(isAudioFilePath);
 

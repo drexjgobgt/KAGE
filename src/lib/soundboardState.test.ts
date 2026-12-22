@@ -24,6 +24,7 @@ function makeRuntime(overrides: Partial<SoundboardRuntime> = {}): SoundboardRunt
       detected: false,
       deviceId: null,
       isDefaultOutput: false,
+      inputName: null,
     },
     playing: 0,
     cacheBytes: 0,
@@ -98,21 +99,21 @@ describe("soundboardConflict", () => {
 
 describe("setupSteps & friendsCanHear", () => {
   it("marks setup complete only when cable is detected and Virtual Mic is running", () => {
-    const offRt = makeRuntime({ cable: { detected: true, deviceId: "c1", isDefaultOutput: false }, virtualMic: "off" });
+    const offRt = makeRuntime({ cable: { detected: true, deviceId: "c1", isDefaultOutput: false, inputName: null }, virtualMic: "off" });
     expect(setupSteps({ virtualMicEnabled: false }, offRt)).toEqual({
       cable: true,
       virtualMicOn: false,
       complete: false,
     });
 
-    const noCableRt = makeRuntime({ cable: { detected: false, deviceId: null, isDefaultOutput: false }, virtualMic: "running" });
+    const noCableRt = makeRuntime({ cable: { detected: false, deviceId: null, isDefaultOutput: false, inputName: null }, virtualMic: "running" });
     expect(setupSteps({ virtualMicEnabled: true }, noCableRt)).toEqual({
       cable: false,
       virtualMicOn: true,
       complete: false,
     });
 
-    const readyRt = makeRuntime({ cable: { detected: true, deviceId: "c1", isDefaultOutput: false }, virtualMic: "running" });
+    const readyRt = makeRuntime({ cable: { detected: true, deviceId: "c1", isDefaultOutput: false, inputName: null }, virtualMic: "running" });
     expect(setupSteps({ virtualMicEnabled: true }, readyRt)).toEqual({
       cable: true,
       virtualMicOn: true,
@@ -203,33 +204,23 @@ describe("trim timecode & duration formatting", () => {
 describe("classifyDropAction", () => {
   it("routes audio drops to Soundboard when on the soundboard tab", () => {
     expect(
-      classifyDropAction(["C:\\a.wav", "C:\\b.mp3"], "soundboard", true),
+      classifyDropAction(["C:\\a.wav", "C:\\b.mp3"], "soundboard"),
     ).toEqual({ kind: "add-sounds", audioPaths: ["C:\\a.wav", "C:\\b.mp3"], skippedNonAudio: 0 });
   });
 
   it("rejects video drops on the soundboard tab without opening trimmer", () => {
-    expect(classifyDropAction(["C:\\clip.mp4"], "soundboard", true)).toEqual({
+    expect(classifyDropAction(["C:\\clip.mp4"], "soundboard")).toEqual({
       kind: "video-on-soundboard",
     });
   });
 
   it("hints to open Soundboard when only audio files are dropped on other tabs", () => {
-    expect(classifyDropAction(["C:\\boom.ogg"], "studio", true)).toEqual({
+    expect(classifyDropAction(["C:\\boom.ogg"], "studio")).toEqual({
       kind: "audio-on-other-tab",
     });
-    expect(classifyDropAction(["C:\\clip.mov"], "library", true)).toEqual({
+    expect(classifyDropAction(["C:\\clip.mov"], "library")).toEqual({
       kind: "open-video",
       path: "C:\\clip.mov",
-    });
-  });
-
-  it("preserves legacy video-only behavior when soundboard is unsupported (macOS)", () => {
-    expect(classifyDropAction(["C:\\boom.wav"], "studio", false)).toEqual({
-      kind: "unsupported-video",
-    });
-    expect(classifyDropAction(["C:\\clip.mp4"], "soundboard", false)).toEqual({
-      kind: "open-video",
-      path: "C:\\clip.mp4",
     });
   });
 });
