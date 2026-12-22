@@ -130,6 +130,41 @@ mkdirSync(clips);
 const tone = join(work, "tone1000.wav");
 toneWav(tone, 1000, 0.5, 6);
 
+/** Spoken-like syllables (0.6 s on, 0.4 s off) over steady noise; same recipe as the Rust test. */
+const speech = join(work, "speech.f32");
+const NOISE_DB = db(0.02 / Math.sqrt(3));
+{
+  const x = new Float32Array(RATE * 6);
+  let seed = 0x12345678;
+  for (let i = 0; i < x.length; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    let v = ((seed >>> 0) / 0xffffffff * 2 - 1) * 0.02;
+    const t = i / RATE;
+    if (t % 1 < 0.6) {
+      const f0 = 140 + 20 * Math.sin(2 * Math.PI * 0.7 * t);
+      for (let h = 1; h <= 20; h++) v += (Math.sin(2 * Math.PI * f0 * h * t) / h) * 0.12;
+    }
+    x[i] = v;
+  }
+  writeFileSync(speech, Buffer.from(x.buffer));
+}
+
+/** Quietest and loudest 100 ms, in dBFS: the noise between words, and the voice. */
+function floorAndVoice(x) {
+  const levels = [];
+  for (let s = 0; s + 4800 <= x.length; s += 4800) levels.push(db(rms(x.subarray(s, s + 4800))));
+  return { floor: Math.min(...levels), voice: Math.max(...levels) };
+}
+
+function checkDenoise(where, raw, clean) {
+  const text = (r) => `between words ${r.floor.toFixed(1)} dB, voice ${r.voice.toFixed(1)} dB`;
+  check(`control: ${where} without denoise keeps the noise`, Math.abs(raw.floor - NOISE_DB) < 1, text(raw));
+  check(`${where} with AI Denoise removes 20 dB of noise`, clean.floor <= raw.floor - 20, text(clean));
+  check(`${where} with AI Denoise keeps the voice`, Math.abs(clean.voice - raw.voice) < 3, `${(clean.voice - raw.voice).toFixed(1)} dB change`);
+}
+
 const RAW = { micNoiseSuppression: false, micVoiceGate: false, micHighpassFilter: false };
 
 function settings(over = {}) {
@@ -241,24 +276,23 @@ async function voiceAndSounds() {
   });
 }
 
-async function noiseLevel(over) {
-  let level = NaN;
+async function speechLevels(over) {
+  let level = { floor: NaN, voice: NaN };
   await withApp(over, async () => {
-    const rec = startRec(9, [CABLE]);
+    const rec = startRec(11, [CABLE]);
     await rec.ready;
     const t = now();
-    play("noise", 0.05, 10);
+    play(`file:${speech}`, 1, 12);
     const [cable] = await rec.done;
-    level = rms(cable.at(t + 5, 3.5));
+    level = floorAndVoice(cable.at(t + 6, 4));
   });
   return level;
 }
 
 async function denoise() {
-  const raw = await noiseLevel({});
-  const clean = await noiseLevel({ micNoiseSuppression: true, micSuppressionStrength: 90, micVoiceGate: false });
-  check("control: noise passes with denoise off", near(raw, 0.05 / Math.sqrt(3), 0.1), `rms ${raw.toFixed(4)}`);
-  check("AI denoise cuts steady noise by 10 dB or more", db(clean / raw) <= -10, `${db(clean / raw).toFixed(1)} dB`);
+  const raw = await speechLevels({});
+  const clean = await speechLevels({ micNoiseSuppression: true, micVoiceGate: true, micHighpassFilter: true });
+  checkDenoise("Virtual Mic", raw, clean);
 }
 
 async function recovery() {
@@ -339,9 +373,9 @@ async function savedClip() {
 
 async function micTest() {
   if (!micTestBin || !existsSync(micTestBin)) return;
-  const rec = startRec(15, [PHONES]);
+  const rec = startRec(18, [PHONES]);
   await rec.ready;
-  play("noise", 0.05, 16);
+  play(`file:${speech}`, 1, 20);
   const out = spawn(micTestBin, ["mac_mic_test_live", "--ignored", "--nocapture"], {
     env: { ...process.env, KAGE_E2E_MIC: MIC_UID },
     stdio: ["ignore", "pipe", "inherit"],
@@ -351,11 +385,10 @@ async function micTest() {
   const [phones] = await rec.done;
   console.log(text);
   const t = (m) => Number(text.match(new RegExp(`${m} ([\\d.]+)`))?.[1]);
-  const raw = rms(phones.at(t("RAW") + 1, 3));
-  const clean = rms(phones.at(t("PROCESSED") + 2.5, 2));
+  const raw = floorAndVoice(phones.at(t("RAW") + 2, 3));
+  const clean = floorAndVoice(phones.at(t("PROCESSED") + 2, 3));
   const off = rms(phones.at(t("OFF") + 0.5, 1));
-  check("mic test Raw plays the mic untouched", near(raw, 0.05 / Math.sqrt(3), 0.1), `rms ${raw.toFixed(4)}`);
-  check("mic test Denoised removes noise", db(clean / raw) <= -10, `${db(clean / raw).toFixed(1)} dB`);
+  checkDenoise("mic test", raw, clean);
   check("mic test Off is silent", off < 1e-4, `rms ${off.toExponential(1)}`);
 }
 

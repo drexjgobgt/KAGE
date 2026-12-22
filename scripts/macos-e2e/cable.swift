@@ -3,7 +3,7 @@
 //
 //   cable list
 //   cable default <uid-or-name>
-//   cable play <uid-or-name> <tone:hz|noise> <amplitude> <seconds>
+//   cable play <uid-or-name> <tone:hz|file:mono48k.f32> <amplitude> <seconds>   (files loop)
 //   cable rec <seconds> <out-prefix> <uid-or-name>...      (writes <prefix><index>.f32 and .json)
 //   cable key <1|0|c>                                      (posts Option+key system-wide)
 import AppKit
@@ -59,7 +59,7 @@ func unix(_ host: UInt64) -> Double {
 final class Stream {
     var unit: AudioUnit!
     // play
-    var phase = 0, hz = 0.0, amplitude: Float = 0, seed: UInt32 = 0x1234_5678
+    var phase = 0, hz = 0.0, amplitude: Float = 0, file: [Float] = []
     // rec
     var out: UnsafeMutablePointer<Float>!, capacity = 0, count = 0, firstHost: UInt64 = 0, status: OSStatus = 0
     let scratch = UnsafeMutablePointer<Float>.allocate(capacity: 32768)
@@ -104,18 +104,23 @@ case "default" where args.count == 2:
 
 case "play" where args.count == 5:
     let s = Stream()
-    s.hz = args[2].hasPrefix("tone:") ? Double(args[2].dropFirst(5))! : 0
+    let source = String(args[2].dropFirst(5))
+    if args[2].hasPrefix("tone:") {
+        s.hz = Double(source)!
+    } else {
+        let data = try! Data(contentsOf: URL(fileURLWithPath: source))
+        s.file = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    }
     s.amplitude = Float(args[3])!
     open(find(args[1]), input: false, s) { ctx, _, _, _, n, list in
         let s = Unmanaged<Stream>.fromOpaque(ctx).takeUnretainedValue()
         let p = UnsafeMutableAudioBufferListPointer(list!)[0].mData!.assumingMemoryBound(to: Float.self)
         for i in 0..<Int(n) {
-            var v: Float
+            let v: Float
             if s.hz > 0 {
                 v = Float(sin(2 * Double.pi * s.hz * Double(s.phase) / 48000)) * s.amplitude
             } else {
-                s.seed ^= s.seed << 13; s.seed ^= s.seed >> 17; s.seed ^= s.seed << 5
-                v = (Float(s.seed) / Float(UInt32.max) * 2 - 1) * s.amplitude
+                v = s.file[s.phase % s.file.count] * s.amplitude
             }
             p[i * 2] = v
             p[i * 2 + 1] = v
@@ -169,5 +174,5 @@ case "key" where args.count == 2:
     }
 
 default:
-    die("usage: cable list | default <dev> | play <dev> <tone:hz|noise> <amp> <s> | rec <s> <prefix> <dev>... | key <1|0|c>")
+    die("usage: cable list | default <dev> | play <dev> <tone:hz|file:path> <amp> <s> | rec <s> <prefix> <dev>... | key <1|0|c>")
 }

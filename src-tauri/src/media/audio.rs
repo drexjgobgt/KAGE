@@ -3345,11 +3345,7 @@ mod mac_live_tests {
     fn mac_mic_test_live() {
         let mic = std::env::var("KAGE_E2E_MIC").expect("KAGE_E2E_MIC");
         let device = Arc::new(parking_lot::RwLock::new(Some(mic)));
-        let controller = MicTestController::new(MicDenoiseConfig {
-            enabled: true,
-            voice_gate: false,
-            ..MicDenoiseConfig::default()
-        });
+        let controller = MicTestController::new(MicDenoiseConfig::default());
         let stamp = |label: &str| {
             let t = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3358,8 +3354,8 @@ mod mac_live_tests {
             println!("{label} {t:.3}");
         };
         for (label, mode, secs) in [
-            ("RAW", MicTestMode::Raw, 5),
-            ("PROCESSED", MicTestMode::Processed, 5),
+            ("RAW", MicTestMode::Raw, 6),
+            ("PROCESSED", MicTestMode::Processed, 6),
         ] {
             controller.set_mode(mode, 100, Arc::clone(&device)).unwrap();
             stamp(label);
