@@ -19,8 +19,9 @@ const VMIC_PRIME_FRAMES: usize = 1440;
 /// Same 60 ms latency ceiling as Windows.
 const VMIC_MAX_FRAMES: usize = 2880;
 const MONITOR_PRIME_FRAMES: usize = 480;
-/// The monitor keeps 30 ms queued.
-const MONITOR_TARGET_FRAMES: usize = 1440;
+/// The monitor keeps 60 ms queued. A sound starts at the front of an empty queue, so this delays
+/// only stopping, not starting.
+const MONITOR_TARGET_FRAMES: usize = 2880;
 const MONITOR_IDLE_RELEASE: Duration = Duration::from_secs(2);
 const LOOP_SLEEP: Duration = Duration::from_millis(5);
 

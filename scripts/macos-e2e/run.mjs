@@ -48,7 +48,7 @@ const db = (r) => 20 * Math.log10(Math.max(r, 1e-9));
 function glitches(x, hz, block = 480) {
   let last = null;
   let count = 0;
-  const level = amp(x, hz);
+  const mags = [];
   for (let s = 0; s + block <= x.length; s += block) {
     let re = 0;
     let im = 0;
@@ -62,11 +62,14 @@ function glitches(x, hz, block = 480) {
     if (last !== null) {
       let d = Math.abs(phase - last);
       if (d > Math.PI) d = 2 * Math.PI - d;
-      if (d > 0.15 || mag < level * 0.7) count++;
+      if (d > 0.15) count++;
     }
+    mags.push(mag);
     last = phase;
   }
-  return count;
+  // A 1 ms hole keeps the phase but takes 10% off its block.
+  const level = [...mags].sort((a, b) => a - b)[mags.length >> 1];
+  return count + mags.filter((m) => m < level * 0.92).length;
 }
 
 // ------------------------------------------------------------------- devices
@@ -197,14 +200,23 @@ function settings(over = {}) {
 }
 
 let runs = 0;
-async function withApp(over, body) {
+/** Opens KAGE like a double-click, so macOS asks permission for KAGE itself, not for this shell. */
+async function openAsApp(home) {
+  const bundle = app.slice(0, app.indexOf(".app/") + 4);
+  execFileSync("open", ["-n", "--env", `HOME=${home}`, bundle]);
+  await sleep(2);
+  const pid = Number(execFileSync("pgrep", ["-n", "-f", app], { encoding: "utf8" }));
+  return { pid, exitCode: null, kill: (s) => process.kill(pid, s) };
+}
+
+async function withApp(over, body, { asApp = false } = {}) {
   const home = join(work, `home${++runs}`);
   const dir = join(home, "Library", "Application Support", "KAGE");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "settings.json"), JSON.stringify(settings(over)));
   const logPath = join(work, `app${runs}.log`);
   const log = openSync(logPath, "w");
-  const p = spawn(app, [], { env: { ...process.env, HOME: home }, stdio: ["ignore", log, log] });
+  const p = asApp ? await openAsApp(home) : spawn(app, [], { env: { ...process.env, HOME: home }, stdio: ["ignore", log, log] });
   try {
     await sleep(6);
     // The hotkeys must work while another app is in front, as in a game.
@@ -363,22 +375,33 @@ async function cableAsSpeakers() {
 const mp4s = (dir) =>
   readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith(".mp4")).map((f) => join(dir, f));
 
-/** Lets the terminal, and so KAGE, record system audio, like pressing Allow in the dialog. */
-function allowSystemAudio() {
-  const sql =
-    "create temp table t as select * from access where service='kTCCServiceMicrophone';" +
-    "update t set service='kTCCServiceAudioCapture', auth_value=2; insert or replace into access select * from t;" +
-    "select service, client, auth_value from access where service='kTCCServiceAudioCapture';";
+/** Answers the permission dialogs for KAGE.app, except system audio unless `audio` is set. */
+function allow({ audio }) {
+  const rows = (source, targets) =>
+    targets
+      .map(
+        (s) =>
+          `delete from t; insert into t select * from access where service='${source}' and auth_value=2 limit 1;` +
+          `update t set service='${s}', client='app.kage.studio', client_type=0, csreq=null; insert or replace into access select * from t;`,
+      )
+      .join("");
+  const audioRow = audio ? ["kTCCServiceAudioCapture"] : [];
+  const show = "select service, client, auth_value from access where client='app.kage.studio';";
+  const start = "create temp table t as select * from access where 0;";
   const db = "Library/Application Support/com.apple.TCC/TCC.db";
-  for (const [cmd, ...args] of [["sqlite3", join(homedir(), db), sql], ["sudo", "sqlite3", `/${db}`, sql]]) {
+  const jobs = [
+    ["sqlite3", join(homedir(), db), start + rows("kTCCServiceMicrophone", ["kTCCServiceMicrophone", ...audioRow]) + show],
+    ["sudo", "sqlite3", `/${db}`, start + rows("kTCCServiceScreenCapture", ["kTCCServiceScreenCapture", ...audioRow]) + show],
+  ];
+  for (const [cmd, ...args] of jobs) {
     const r = spawnSync(cmd, args, { encoding: "utf8" });
-    console.log(`system audio permission: ${r.stdout}${r.stderr}`);
+    console.log(`permissions: ${r.stdout}${r.stderr}`);
   }
   spawnSync("sudo", ["killall", "tccd"]);
 }
 
 /** Records with a tone in the fake mic, plays one sound, saves a replay and returns its samples. */
-async function recordClip(over, during) {
+async function recordClip(over, during, options) {
   let left = null;
   const before = new Set(mp4s(clips));
   await withApp({ autostartBuffer: true, captureMicrophone: true, ...over }, async (p) => {
@@ -389,16 +412,20 @@ async function recordClip(over, during) {
     key("1");
     await sleep(6);
     key("c");
-    await sleep(6);
-    const clip = mp4s(clips).find((f) => !before.has(f));
-    if (!clip) return;
+    // A slow machine needs a while to finish writing the file.
     const wav = join(work, `clip${runs}.wav`);
-    execFileSync("afconvert", ["-f", "WAVE", "-d", "LEF32@48000", "-c", "2", clip, wav]);
+    let saved = false;
+    for (let i = 0; i < 12 && !saved; i++) {
+      await sleep(2);
+      const clip = mp4s(clips).find((f) => !before.has(f));
+      saved = !!clip && spawnSync("afconvert", ["-f", "WAVE", "-d", "LEF32@48000", "-c", "2", clip, wav]).status === 0;
+    }
+    if (!saved) return;
     const raw = readFileSync(wav);
     const at = raw.indexOf("data") + 8;
     const all = new Float32Array(raw.buffer.slice(raw.byteOffset + at, raw.byteOffset + at + ((raw.length - at) >> 3) * 8));
     left = all.filter((_, i) => i % 2 === 0);
-  });
+  }, options);
   return left;
 }
 
@@ -424,18 +451,20 @@ async function savedClip() {
   const s = loudest(plain, 1000).a;
   check("clip contains the soundboard sound once", near(s, 0.4 * MIX, 0.05), `1 kHz ${s.toFixed(3)}, want ${(0.4 * MIX).toFixed(3)}`);
 
-  // Nobody answers the system audio dialog here. The microphone must be recorded anyway.
-  const unanswered = await recordClip(muteTool, (p) => {
+  const stack = (p) => {
     const r = spawnSync("sample", [String(p.pid), "1", "-mayDie"], { encoding: "utf8" });
     const lines = r.stdout.split("\n");
     const at = lines.findIndex((l) => l.includes("com.kage.audio.control"));
     console.log(at < 0 ? "audio control queue is idle" : lines.slice(at, at + 40).join("\n"));
-  });
+  };
+  // Nobody answers the system audio dialog here. The microphone must be recorded anyway.
+  allow({ audio: false });
+  const unanswered = await recordClip(muteTool, stack, { asApp: true });
   const v0 = unanswered ? loudest(unanswered, 440).a : 0;
   check("app filter without system audio permission still records the mic", v0 > 0.25 * MIX * 0.95, `440 Hz ${v0.toFixed(3)}`);
 
-  allowSystemAudio();
-  const clean = await recordClip(muteTool);
+  allow({ audio: true });
+  const clean = await recordClip(muteTool, stack, { asApp: true });
   if (!clean) return check("replay clip saved with the app filter", false, "no MP4");
   const best = loudest(clean, 1000);
   const w = clean.subarray(best.s, best.s + RATE);
@@ -503,7 +532,8 @@ async function soak() {
 }
 
 const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, savedClip, recovery];
-for (const scenario of process.env.SOAK_MINUTES ? [soak] : audio) {
+const only = process.env.KAGE_E2E_ONLY?.split(",");
+for (const scenario of process.env.SOAK_MINUTES ? [soak] : audio.filter((s) => !only || only.includes(s.name))) {
   console.log(`\n== ${scenario.name}`);
   try {
     await scenario();

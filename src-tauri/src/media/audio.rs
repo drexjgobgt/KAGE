@@ -2544,6 +2544,11 @@ mod imp {
         }
 
         fn on_error(&self, message: &str) {
+            // An empty message means the last problem is over.
+            if message.is_empty() {
+                *self.status.lock() = None;
+                return;
+            }
             *self.status.lock() = Some(message.to_string());
             log::warn!("[kage::audio] {message}");
         }

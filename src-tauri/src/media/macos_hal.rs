@@ -783,10 +783,44 @@ impl Drop for HalMic {
     }
 }
 
-/// Live audio loops wake every few milliseconds, so ask the scheduler for low latency.
+/// Live audio loops wake every few milliseconds. High QoS alone still loses the CPU for up to
+/// 100 ms on a busy Mac, so ask for real-time scheduling, like CoreAudio's own threads.
 pub fn use_audio_thread_qos() {
+    #[repr(C)]
+    struct TimeConstraint {
+        period: u32,
+        computation: u32,
+        constraint: u32,
+        preemptible: i32,
+    }
+    const THREAD_TIME_CONSTRAINT_POLICY: u32 = 2;
+    extern "C" {
+        fn mach_timebase_info(info: *mut [u32; 2]) -> i32;
+        fn thread_policy_set(thread: u32, flavor: u32, policy: *const TimeConstraint, count: u32) -> i32;
+        fn pthread_mach_thread_np(thread: libc::pthread_t) -> u32;
+    }
     unsafe {
         let _ = libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+        let mut base = [0u32; 2];
+        if mach_timebase_info(&mut base) != 0 || base[0] == 0 {
+            return;
+        }
+        let ticks = |us: u64| (us * 1000 * base[1] as u64 / base[0] as u64) as u32;
+        let policy = TimeConstraint {
+            period: ticks(5_000),
+            computation: ticks(1_000),
+            constraint: ticks(5_000),
+            preemptible: 1,
+        };
+        let status = thread_policy_set(
+            pthread_mach_thread_np(libc::pthread_self()),
+            THREAD_TIME_CONSTRAINT_POLICY,
+            &policy,
+            4,
+        );
+        if status != 0 {
+            log::warn!("[kage::audio] real-time scheduling refused ({status})");
+        }
     }
 }
 

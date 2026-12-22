@@ -950,8 +950,8 @@ internal final class KageAudioSession: NSObject,
     private var auxGenByStream: [ObjectIdentifier: UInt64] = [:]
 
     private let controlQueue: DispatchQueue
-    // The microphone has its own queue: starting a process tap can wait on a permission dialog,
-    // and that must not keep the microphone from recording.
+    // The microphone has its own queue, and starts first: while macOS asks for permission to
+    // record system audio, coreaudiod holds every new audio call from this process.
     private let micControlQueue: DispatchQueue
     private let systemQueue: DispatchQueue
     private let tapQueue: DispatchQueue
@@ -979,6 +979,10 @@ internal final class KageAudioSession: NSObject,
     private var activeTapMode: UInt8 = 255
     private var processTapBlocked = false
     private var reportedIsolationError = false
+    // Guarded by callbackLock.
+    private var tapStartPending = false
+    // Owned by mixerQueue: when silence was last fed in place of missing system audio.
+    private var silenceFedHns: Int64 = 0
 
     // Auxiliary 2x2 1fps SCStream state (macOS 13.0-14.1 or router-exclusion, owned by controlQueue)
     private var auxStream: SCStream?
@@ -1090,16 +1094,16 @@ internal final class KageAudioSession: NSObject,
             timer.resume()
         }
 
-        controlQueue.async { [weak self] in
-            guard let self = self, !self.isStopped() else { return }
-            if self.systemEnabled {
-                self.applySystemCaptureStateLocked(forceRebuild: true)
-                self.startSystemMonitorTimerIfNeeded()
-            }
-        }
-        micControlQueue.async { [weak self] in
+        let micStart = DispatchGroup()
+        micControlQueue.async(group: micStart) { [weak self] in
             guard let self = self, !self.isStopped(), self.micEnabled else { return }
             self.startMicrophoneCaptureLocked()
+        }
+        controlQueue.async { [weak self] in
+            _ = micStart.wait(timeout: .now() + 3)
+            guard let self = self, !self.isStopped(), self.systemEnabled else { return }
+            self.applySystemCaptureStateLocked(forceRebuild: true)
+            self.startSystemMonitorTimerIfNeeded()
         }
     }
 
@@ -1274,6 +1278,24 @@ internal final class KageAudioSession: NSObject,
         guard !stopped, let cb = onError else { return }
         message.withCString { cStr in
             cb(ctx, cStr)
+        }
+    }
+
+    /// Creating or starting a tap returns only after the user answers the permission dialog.
+    private func setTapStartPending(_ pending: Bool) {
+        callbackLock.lock()
+        tapStartPending = pending
+        callbackLock.unlock()
+        guard pending else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self = self else { return }
+            self.callbackLock.lock()
+            let waiting = self.tapStartPending
+            self.callbackLock.unlock()
+            if waiting {
+                self.emitError("Waiting for permission: allow KAGE to record system audio in the macOS dialog, or in System Settings > Privacy & Security > Screen & System Audio Recording. Until then clips have no app audio.")
+                self.controlQueue.async { [weak self] in self?.emitError("") }
+            }
         }
     }
 
@@ -1544,6 +1566,8 @@ internal final class KageAudioSession: NSObject,
                 mReserved: 0
             )
         }
+        setTapStartPending(true)
+        defer { setTapStartPending(false) }
         let tapGen = bumpSystemSourceGen()
         var ioProcID: AudioDeviceIOProcID?
         let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggID, tapQueue) {
@@ -2063,8 +2087,28 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
+    /// Sounds KAGE plays enter a clip through the system audio hook. While no system audio
+    /// arrives, feed silence through it in real time so those sounds are still recorded.
+    private func feedSilenceWithoutSystemAudio() {
+        guard systemEnabled, !sysLive else {
+            silenceFedHns = 0
+            return
+        }
+        let now = nowUptimeHns()
+        let elapsed = now - silenceFedHns
+        if silenceFedHns == 0 || elapsed > 5_000_000 {
+            silenceFedHns = now
+            return
+        }
+        let frames = elapsed * Int64(kTargetSampleRateU32) / 10_000_000
+        guard frames >= 480 else { return }
+        silenceFedHns += frames * 10_000_000 / Int64(kTargetSampleRateU32)
+        sysPending.append(contentsOf: runPcmHook(source: 0, [Float](repeating: 0, count: Int(frames) * 2)))
+    }
+
     private func drainMixer() {
         if isStopped() { return }
+        feedSilenceWithoutSystemAudio()
         let frameSamples = kAacFrameSize * Int(kTargetChannels)
         let frameDurationHns = (Int64(kAacFrameSize) * 10_000_000) / Int64(kTargetSampleRateU32)
 
@@ -2142,11 +2186,9 @@ internal final class KageAudioSession: NSObject,
             }
 
             if sysPending.isEmpty {
-                let threshold = sysLive ? frameSamples * 3 : frameSamples
-                if micPending.count >= threshold {
-                    let take = sysLive
-                        ? ((micPending.count - frameSamples) / frameSamples) * frameSamples
-                        : (micPending.count / frameSamples) * frameSamples
+                // System audio, or silence in its place, always flows, so give it time to arrive.
+                if micPending.count >= frameSamples * 3 {
+                    let take = ((micPending.count - frameSamples) / frameSamples) * frameSamples
                     if take > 0 {
                         mixedPending.reserveCapacity(mixedPending.count + take)
                         for i in 0..<take {
