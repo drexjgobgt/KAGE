@@ -860,7 +860,7 @@ private func extractAndResampleAudioBufferList(
     resampler?.resample(stereoAtInRate: scratchStereo, out: &out48k)
 }
 
-internal func extractSampleBufferTo48kStereo(
+private func extractSampleBufferTo48kStereo(
     _ sampleBuffer: CMSampleBuffer,
     resampler: inout KagePcmResampler?,
     scratchStereo: inout [Float]

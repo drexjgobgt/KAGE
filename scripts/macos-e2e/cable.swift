@@ -5,9 +5,11 @@
 //   cable default <uid-or-name>
 //   cable play <uid-or-name> <tone:hz|file:mono48k.f32> <amplitude> <seconds>   (files loop)
 //   cable rec <seconds> <out-prefix> <uid-or-name>...      (writes <prefix><index>.f32 and .json)
+//   cable capture <uid> <seconds>                         (AVCaptureSession buffer size and delay)
 //   cable key <1|0|c>                                      (posts Option+key system-wide)
 import AppKit
 import AudioToolbox
+import AVFoundation
 import Carbon.HIToolbox
 import CoreAudio
 import Foundation
@@ -90,6 +92,15 @@ func open(_ device: AudioDeviceID, input: Bool, _ stream: Stream, _ callback: @e
     must("start", AudioOutputUnitStart(u))
 }
 
+final class CaptureProbe: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    var frames: [Int] = [], late: [Double] = []
+    func captureOutput(_ o: AVCaptureOutput, didOutput b: CMSampleBuffer, from c: AVCaptureConnection) {
+        frames.append(CMSampleBufferGetNumSamples(b))
+        let end = CMTimeAdd(CMSampleBufferGetPresentationTimeStamp(b), CMSampleBufferGetDuration(b))
+        late.append(CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(CMClockGetHostTimeClock()), end)) * 1000)
+    }
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "list":
@@ -163,6 +174,19 @@ case "rec" where args.count >= 4:
         try! info.write(toFile: "\(args[2])\(i).json", atomically: true, encoding: .utf8)
     }
 
+case "capture" where args.count == 3:
+    guard let device = AVCaptureDevice(uniqueID: args[1]) else { die("no capture device") }
+    let session = AVCaptureSession(), output = AVCaptureAudioDataOutput(), probe = CaptureProbe()
+    session.addInput(try! AVCaptureDeviceInput(device: device))
+    output.setSampleBufferDelegate(probe, queue: DispatchQueue(label: "probe"))
+    session.addOutput(output)
+    session.startRunning()
+    Thread.sleep(forTimeInterval: Double(args[2])!)
+    session.stopRunning()
+    let late = probe.late.sorted()
+    if late.isEmpty { die("no buffers") }
+    print("AVCaptureSession: \(probe.frames.count) buffers, frames \(probe.frames.min()!)-\(probe.frames.max()!), delay after last sample ms median \(late[late.count / 2]) max \(late.last!)")
+
 case "key" where args.count == 2:
     guard let code = ["1": kVK_ANSI_1, "0": kVK_ANSI_0, "c": kVK_ANSI_C][args[1]] else { die("unknown key") }
     print(Date().timeIntervalSince1970)
@@ -174,5 +198,5 @@ case "key" where args.count == 2:
     }
 
 default:
-    die("usage: cable list | default <dev> | play <dev> <tone:hz|file:path> <amp> <s> | rec <s> <prefix> <dev>... | key <1|0|c>")
+    die("usage: cable list | default <dev> | play <dev> <tone:hz|file:path> <amp> <s> | rec <s> <prefix> <dev>... | capture <uid> <s> | key <1|0|c>")
 }

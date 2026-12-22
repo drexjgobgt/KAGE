@@ -1,19 +1,15 @@
-//! CoreAudio HAL output and Swift-backed microphone input for live audio on macOS
+//! CoreAudio HAL output and microphone input for live audio on macOS
 //! (Virtual Mic, soundboard monitor and mic test).
 //!
-//! Rendering runs in a Rust callback on CoreAudio's real-time thread, so that callback only
-//! touches atomics and a preallocated ring: no allocation, no locks, no logging.
-//! Microphone input reuses the Swift `AVCaptureSession` path because it already resamples every
-//! device to 48 kHz stereo and shares device ids with the microphone picker.
+//! Both directions run Rust callbacks on CoreAudio's real-time threads, so those callbacks only
+//! touch atomics and preallocated buffers: no allocation, no locks, no logging.
+//! Swift only handles microphone permission, device choice and sample-rate conversion.
 
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use parking_lot::Mutex;
 
 type OSStatus = i32;
 type AudioObjectID = u32;
@@ -33,6 +29,7 @@ const SCOPE_OUTPUT: u32 = fourcc(b"outp");
 const PROP_DEVICES: u32 = fourcc(b"dev#");
 const PROP_DEFAULT_OUTPUT: u32 = fourcc(b"dOut");
 const PROP_NAME: u32 = fourcc(b"lnam");
+const PROP_NOMINAL_RATE: u32 = fourcc(b"nsrt");
 const PROP_UID: u32 = fourcc(b"uid ");
 const PROP_STREAM_CONFIG: u32 = fourcc(b"slay");
 const PROP_IS_ALIVE: u32 = fourcc(b"livn");
@@ -41,7 +38,10 @@ const UNIT_SCOPE_GLOBAL: u32 = 0;
 const UNIT_SCOPE_INPUT: u32 = 1;
 const UNIT_PROP_STREAM_FORMAT: u32 = 8;
 const UNIT_PROP_RENDER_CALLBACK: u32 = 23;
+const UNIT_SCOPE_OUTPUT: u32 = 2;
 const UNIT_PROP_CURRENT_DEVICE: u32 = 2000;
+const UNIT_PROP_ENABLE_IO: u32 = 2003;
+const UNIT_PROP_INPUT_CALLBACK: u32 = 2005;
 
 #[repr(C)]
 struct PropertyAddress {
@@ -100,8 +100,6 @@ struct RenderCallback {
     ctx: *mut c_void,
 }
 
-type MicPcmCb = extern "C" fn(ctx: *mut c_void, samples: *const f32, count: usize);
-
 extern "C" {
     fn AudioObjectGetPropertyDataSize(
         object: AudioObjectID,
@@ -131,6 +129,14 @@ extern "C" {
     ) -> OSStatus;
     fn AudioUnitInitialize(unit: AudioUnit) -> OSStatus;
     fn AudioUnitUninitialize(unit: AudioUnit) -> OSStatus;
+    fn AudioUnitRender(
+        unit: AudioUnit,
+        flags: *mut u32,
+        timestamp: *const c_void,
+        bus: u32,
+        frames: u32,
+        data: *mut AudioBufferList,
+    ) -> OSStatus;
     fn AudioOutputUnitStart(unit: AudioUnit) -> OSStatus;
     fn AudioOutputUnitStop(unit: AudioUnit) -> OSStatus;
     fn CFStringGetCString(s: CFStringRef, buf: *mut c_char, size: isize, encoding: u32) -> u8;
@@ -139,10 +145,17 @@ extern "C" {
     fn kage_mac_mic_open(
         device_utf8: *const c_char,
         blocked_uid_utf8: *const c_char,
-        ctx: *mut c_void,
-        on_pcm: MicPcmCb,
+        out_device: *mut u32,
         out_err: *mut *mut c_char,
     ) -> *mut c_void;
+    fn kage_mac_mic_resample(
+        handle: *mut c_void,
+        in_rate: f64,
+        samples: *const f32,
+        count: usize,
+        out: *mut f32,
+        capacity: usize,
+    ) -> usize;
     fn kage_mac_mic_close(handle: *mut c_void);
     fn kage_mac_free_cstring(ptr: *mut c_char);
 }
@@ -411,13 +424,6 @@ unsafe impl Send for HalRender {}
 impl HalRender {
     /// `device: None` follows the user's default output, including when they change it.
     pub fn open(device: Option<u32>, prime_frames: usize, max_frames: usize) -> Result<Self, String> {
-        let desc = ComponentDescription {
-            kind: fourcc(b"auou"),
-            sub_kind: fourcc(if device.is_some() { b"ahal" } else { b"def " }),
-            manufacturer: fourcc(b"appl"),
-            flags: 0,
-            flags_mask: 0,
-        };
         let state = Box::new(RenderState {
             ring: Ring::new(max_frames * 4),
             prime: prime_frames * 2,
@@ -427,14 +433,7 @@ impl HalRender {
             underruns: AtomicU64::new(0),
         });
 
-        let mut unit: AudioUnit = ptr::null_mut();
-        unsafe {
-            let component = AudioComponentFindNext(ptr::null_mut(), &desc);
-            if component.is_null() {
-                return Err("CoreAudio output unit is not available".into());
-            }
-            check("create", AudioComponentInstanceNew(component, &mut unit))?;
-        }
+        let unit = new_unit(if device.is_some() { b"ahal" } else { b"def " })?;
         // From here `Drop` disposes the unit on every error path.
         let render = Self {
             unit,
@@ -442,44 +441,21 @@ impl HalRender {
             device,
             health: Health::new(),
         };
-        let format = StreamDescription {
-            sample_rate: SAMPLE_RATE,
-            format_id: fourcc(b"lpcm"),
-            format_flags: 1 | 8, // float, packed
-            bytes_per_packet: 8,
-            frames_per_packet: 1,
-            bytes_per_frame: 8,
-            channels_per_frame: 2,
-            bits_per_channel: 32,
-            reserved: 0,
-        };
+        let format = float_format(SAMPLE_RATE, 2);
         let callback = RenderCallback {
             proc_: render_proc,
             ctx: &*render.state as *const RenderState as *mut c_void,
         };
         if let Some(id) = device {
-            render.set("select device", UNIT_PROP_CURRENT_DEVICE, UNIT_SCOPE_GLOBAL, &id)?;
+            set(unit, "select", UNIT_PROP_CURRENT_DEVICE, UNIT_SCOPE_GLOBAL, 0, &id)?;
         }
-        render.set("set format", UNIT_PROP_STREAM_FORMAT, UNIT_SCOPE_INPUT, &format)?;
-        render.set("set callback", UNIT_PROP_RENDER_CALLBACK, UNIT_SCOPE_INPUT, &callback)?;
+        set(unit, "set the format of", UNIT_PROP_STREAM_FORMAT, UNIT_SCOPE_INPUT, 0, &format)?;
+        set(unit, "connect", UNIT_PROP_RENDER_CALLBACK, UNIT_SCOPE_INPUT, 0, &callback)?;
         unsafe {
             check("initialize", AudioUnitInitialize(unit))?;
             check("start", AudioOutputUnitStart(unit))?;
         }
         Ok(render)
-    }
-
-    fn set<T>(&self, what: &str, prop: u32, scope: u32, value: &T) -> Result<(), String> {
-        check(what, unsafe {
-            AudioUnitSetProperty(
-                self.unit,
-                prop,
-                scope,
-                0,
-                value as *const T as *const c_void,
-                std::mem::size_of::<T>() as u32,
-            )
-        })
     }
 
     /// Queues interleaved stereo samples. Samples that do not fit are dropped.
@@ -508,12 +484,7 @@ impl HalRender {
 
 impl Drop for HalRender {
     fn drop(&mut self) {
-        // Stop returns only after the last callback, so `state` outlives every use of it.
-        unsafe {
-            AudioOutputUnitStop(self.unit);
-            AudioUnitUninitialize(self.unit);
-            AudioComponentInstanceDispose(self.unit);
-        }
+        dispose_unit(self.unit);
     }
 }
 
@@ -521,8 +492,70 @@ fn check(what: &str, status: OSStatus) -> Result<(), String> {
     if status == 0 {
         Ok(())
     } else {
-        Err(format!("CoreAudio could not {what} the output (OSStatus {status})"))
+        Err(format!("CoreAudio could not {what} the device (OSStatus {status})"))
     }
+}
+
+fn float_format(sample_rate: f64, channels: u32) -> StreamDescription {
+    StreamDescription {
+        sample_rate,
+        format_id: fourcc(b"lpcm"),
+        format_flags: 1 | 8, // float, packed
+        bytes_per_packet: channels * 4,
+        frames_per_packet: 1,
+        bytes_per_frame: channels * 4,
+        channels_per_frame: channels,
+        bits_per_channel: 32,
+        reserved: 0,
+    }
+}
+
+fn new_unit(sub_kind: &[u8; 4]) -> Result<AudioUnit, String> {
+    let desc = ComponentDescription {
+        kind: fourcc(b"auou"),
+        sub_kind: fourcc(sub_kind),
+        manufacturer: fourcc(b"appl"),
+        flags: 0,
+        flags_mask: 0,
+    };
+    let mut unit: AudioUnit = ptr::null_mut();
+    unsafe {
+        let component = AudioComponentFindNext(ptr::null_mut(), &desc);
+        if component.is_null() {
+            return Err("CoreAudio device unit is not available".into());
+        }
+        check("open", AudioComponentInstanceNew(component, &mut unit))?;
+    }
+    Ok(unit)
+}
+
+/// Stop returns only after the last callback, so callback state may be freed afterwards.
+fn dispose_unit(unit: AudioUnit) {
+    unsafe {
+        AudioOutputUnitStop(unit);
+        AudioUnitUninitialize(unit);
+        AudioComponentInstanceDispose(unit);
+    }
+}
+
+fn set<T>(
+    unit: AudioUnit,
+    what: &str,
+    prop: u32,
+    scope: u32,
+    element: u32,
+    value: &T,
+) -> Result<(), String> {
+    check(what, unsafe {
+        AudioUnitSetProperty(
+            unit,
+            prop,
+            scope,
+            element,
+            value as *const T as *const c_void,
+            std::mem::size_of::<T>() as u32,
+        )
+    })
 }
 
 // ----------------------------------------------------------------- Health
@@ -573,64 +606,87 @@ impl Health {
 
 // -------------------------------------------------------------- Microphone
 
-/// 200 ms of 48 kHz stereo: far more than a healthy reader ever leaves behind.
-const MIC_QUEUE_MAX: usize = 9600 * 2;
+/// Largest device buffer the input callback accepts, in frames.
+const MIC_MAX_FRAMES: usize = 8192;
+/// 340 ms of 96 kHz stereo: far more than a healthy reader ever leaves behind.
+const MIC_RING_SAMPLES: usize = 65_536;
 
 struct MicState {
-    /// Filled on a normal dispatch queue (not a real-time thread), so a mutex is fine.
-    queue: Mutex<Vec<f32>>,
+    unit: AudioUnit,
+    /// 1 or 2: what the unit hands over per frame.
+    channels: usize,
+    /// Stereo at the device's own sample rate.
+    ring: Ring,
+    /// Only touched by the input callback.
+    scratch: UnsafeCell<Box<[f32]>>,
     buffers: AtomicU64,
 }
 
-extern "C" fn mic_pcm(ctx: *mut c_void, samples: *const f32, count: usize) {
-    if ctx.is_null() || samples.is_null() || count == 0 {
-        return;
+extern "C" fn input_proc(
+    ctx: *mut c_void,
+    flags: *mut u32,
+    timestamp: *const c_void,
+    bus: u32,
+    frames: u32,
+    _data: *mut AudioBufferList,
+) -> OSStatus {
+    // SAFETY: `ctx` is the MicState kept alive by HalMic until the unit is disposed, and
+    // CoreAudio never runs this callback concurrently with itself, so `scratch` is exclusive.
+    unsafe {
+        let state = &*(ctx as *const MicState);
+        let frames = frames as usize;
+        if frames > MIC_MAX_FRAMES {
+            return 0;
+        }
+        let scratch = &mut **state.scratch.get();
+        let mut list = AudioBufferList {
+            count: 1,
+            buffers: [AudioBuffer {
+                channels: state.channels as u32,
+                byte_size: (frames * state.channels * 4) as u32,
+                data: scratch.as_mut_ptr() as *mut c_void,
+            }],
+        };
+        let status = AudioUnitRender(state.unit, flags, timestamp, bus, frames as u32, &mut list);
+        if status != 0 {
+            return status;
+        }
+        if state.channels == 1 {
+            for i in (0..frames).rev() {
+                scratch[i * 2] = scratch[i];
+                scratch[i * 2 + 1] = scratch[i];
+            }
+        }
+        state.ring.push(&scratch[..frames * 2]);
+        state.buffers.fetch_add(1, Ordering::Relaxed);
     }
-    // SAFETY: `ctx` is the Arc<MicState> kept alive by HalMic until `kage_mac_mic_close`
-    // returns, which waits for the last callback.
-    let (state, incoming) = unsafe {
-        (
-            &*(ctx as *const MicState),
-            std::slice::from_raw_parts(samples, count),
-        )
-    };
-    state.buffers.fetch_add(1, Ordering::Relaxed);
-    let mut queue = state.queue.lock();
-    if queue.len() + count > MIC_QUEUE_MAX {
-        queue.clear();
-    }
-    queue.extend_from_slice(incoming);
+    0
 }
 
 /// A live microphone delivering 48 kHz stereo.
 pub struct HalMic {
+    /// Swift side: resampler and the assertion that keeps App Nap away.
     handle: *mut c_void,
-    state: Arc<MicState>,
+    state: Box<MicState>,
+    device: u32,
+    rate: f64,
+    native: Vec<f32>,
     health: Health,
 }
 
-// SAFETY: the Swift handle is only used to close the session.
+// SAFETY: the unit and the Swift handle are only touched through `&mut self` or in `Drop`.
 unsafe impl Send for HalMic {}
 
 impl HalMic {
     /// `blocked_uid` is the virtual cable: reading it back would feed KAGE its own output.
     pub fn open(device_uid: Option<&str>, blocked_uid: Option<&str>) -> Result<Self, String> {
-        let state = Arc::new(MicState {
-            queue: Mutex::new(Vec::with_capacity(MIC_QUEUE_MAX)),
-            buffers: AtomicU64::new(0),
-        });
-        let device = device_uid.and_then(|s| CString::new(s).ok());
+        let requested = device_uid.and_then(|s| CString::new(s).ok());
         let blocked = blocked_uid.and_then(|s| CString::new(s).ok());
         let as_ptr = |s: &Option<CString>| s.as_ref().map_or(ptr::null(), |c| c.as_ptr());
+        let mut device = 0u32;
         let mut err: *mut c_char = ptr::null_mut();
         let handle = unsafe {
-            kage_mac_mic_open(
-                as_ptr(&device),
-                as_ptr(&blocked),
-                Arc::as_ptr(&state) as *mut c_void,
-                mic_pcm,
-                &mut err,
-            )
+            kage_mac_mic_open(as_ptr(&requested), as_ptr(&blocked), &mut device, &mut err)
         };
         if handle.is_null() {
             let msg = if err.is_null() {
@@ -644,27 +700,85 @@ impl HalMic {
             };
             return Err(msg);
         }
-        Ok(Self {
+        let unit = match new_unit(b"ahal") {
+            Ok(unit) => unit,
+            Err(e) => {
+                unsafe { kage_mac_mic_close(handle) };
+                return Err(e);
+            }
+        };
+        let channels = channel_count(device, SCOPE_INPUT).clamp(1, 2);
+        let rate = property(device, PROP_NOMINAL_RATE, 0.0f64)
+            .filter(|r| *r >= 8_000.0)
+            .unwrap_or(SAMPLE_RATE);
+        // From here `Drop` releases the unit and the Swift handle on every error path.
+        let mic = Self {
             handle,
-            state,
+            state: Box::new(MicState {
+                unit,
+                channels: channels as usize,
+                ring: Ring::new(MIC_RING_SAMPLES),
+                scratch: UnsafeCell::new(vec![0.0; MIC_MAX_FRAMES * 2].into_boxed_slice()),
+                buffers: AtomicU64::new(0),
+            }),
+            device,
+            rate,
+            native: Vec::with_capacity(MIC_RING_SAMPLES),
             health: Health::new(),
-        })
+        };
+        let callback = RenderCallback {
+            proc_: input_proc,
+            ctx: &*mic.state as *const MicState as *mut c_void,
+        };
+        let format = float_format(rate, channels);
+        // An output unit records when its input bus (1) is on and its output bus (0) is off.
+        set(unit, "enable", UNIT_PROP_ENABLE_IO, UNIT_SCOPE_INPUT, 1, &1u32)?;
+        set(unit, "enable", UNIT_PROP_ENABLE_IO, UNIT_SCOPE_OUTPUT, 0, &0u32)?;
+        set(unit, "select", UNIT_PROP_CURRENT_DEVICE, UNIT_SCOPE_GLOBAL, 0, &device)?;
+        set(unit, "set the format of", UNIT_PROP_STREAM_FORMAT, UNIT_SCOPE_OUTPUT, 1, &format)?;
+        set(unit, "connect", UNIT_PROP_INPUT_CALLBACK, UNIT_SCOPE_GLOBAL, 0, &callback)?;
+        unsafe {
+            check("initialize", AudioUnitInitialize(unit))?;
+            check("start", AudioOutputUnitStart(unit))?;
+        }
+        Ok(mic)
     }
 
     /// Appends everything captured since the last call. Returns false once the mic is lost.
     pub fn drain(&mut self, out: &mut Vec<f32>) -> bool {
-        {
-            let mut queue = self.state.queue.lock();
-            out.extend_from_slice(&queue);
-            queue.clear();
+        self.native.resize(self.state.ring.len(), 0.0);
+        let n = self.state.ring.pop(&mut self.native);
+        if self.rate == SAMPLE_RATE {
+            out.extend_from_slice(&self.native[..n]);
+        } else if n > 0 {
+            let start = out.len();
+            let room = (n as f64 * SAMPLE_RATE / self.rate) as usize + 4096;
+            out.resize(start + room, 0.0);
+            let written = unsafe {
+                kage_mac_mic_resample(
+                    self.handle,
+                    self.rate,
+                    self.native.as_ptr(),
+                    n,
+                    out[start..].as_mut_ptr(),
+                    room,
+                )
+            };
+            out.truncate(start + written);
         }
+        let (device, rate) = (self.device, self.rate);
+        // A Bluetooth headset changes its sample rate when a call starts: reopen at the new one.
         self.health
-            .check(self.state.buffers.load(Ordering::Relaxed), || true)
+            .check(self.state.buffers.load(Ordering::Relaxed), || {
+                device_is_alive(device)
+                    && property(device, PROP_NOMINAL_RATE, rate).map_or(true, |r| r == rate)
+            })
     }
 }
 
 impl Drop for HalMic {
     fn drop(&mut self) {
+        dispose_unit(self.state.unit);
         unsafe { kage_mac_mic_close(self.handle) };
     }
 }

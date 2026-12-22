@@ -1,105 +1,72 @@
 import AVFoundation
-import CoreMedia
+import CoreAudio
 import Foundation
-
-public typealias KageMicPcmCb = @convention(c) (
-    _ ctx: UnsafeMutableRawPointer?,
-    _ samples: UnsafePointer<Float>?,
-    _ count: Int
-) -> Void
 
 private let kMicDeniedMessage =
     "Microphone permission denied. Grant Microphone access to KAGE in System Settings > Privacy & Security > Microphone."
 
-/// Microphone feed for live monitoring and the Virtual Mic: 48 kHz stereo floats per buffer.
-internal final class KageLiveMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
-    private let session = AVCaptureSession()
-    private let output = AVCaptureAudioDataOutput()
-    private let queue = DispatchQueue(label: "com.kage.audio.livemic", qos: .userInteractive)
-    private let ctx: UnsafeMutableRawPointer?
-    private let onPcm: KageMicPcmCb
+/// What a live microphone needs besides the CoreAudio unit that Rust owns.
+internal final class KageLiveMic {
     // Without this, App Nap throttles KAGE's audio loop while its window is hidden.
-    private var activity: NSObjectProtocol?
-
-    // Owned by `queue`.
+    private let activity = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+        reason: "Live microphone processing"
+    )
     private var resampler: KagePcmResampler?
-    private var scratch: [Float] = []
+    private var converted: [Float] = []
 
-    init(ctx: UnsafeMutableRawPointer?, onPcm: @escaping KageMicPcmCb) {
-        self.ctx = ctx
-        self.onPcm = onPcm
-        super.init()
+    deinit {
+        ProcessInfo.processInfo.endActivity(activity)
     }
 
-    func start(device: AVCaptureDevice) -> String? {
-        do {
-            let input = try AVCaptureDeviceInput(device: device)
-            session.beginConfiguration()
-            defer { session.commitConfiguration() }
-            guard session.canAddInput(input), session.canAddOutput(output) else {
-                return "Unable to use microphone '\(device.localizedName)'."
-            }
-            session.addInput(input)
-            output.setSampleBufferDelegate(self, queue: queue)
-            session.addOutput(output)
-        } catch {
-            return "Microphone open failed: \(error.localizedDescription)"
+    func resample(rate: Double, _ input: UnsafeBufferPointer<Float>, into out: UnsafeMutableBufferPointer<Float>) -> Int {
+        if resampler?.inputRate != rate {
+            resampler = KagePcmResampler(inputRate: rate)
         }
-        session.startRunning()
-        guard session.isRunning else {
-            stop()
-            return "Microphone capture failed to start."
+        converted.removeAll(keepingCapacity: true)
+        resampler?.resample(stereoAtInRate: Array(input), out: &converted)
+        let count = min(converted.count, out.count) & ~1
+        for i in 0..<count {
+            out[i] = converted[i]
         }
-        activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-            reason: "Live microphone processing"
-        )
-        return nil
-    }
-
-    /// Returns only after the last callback has finished.
-    func stop() {
-        output.setSampleBufferDelegate(nil, queue: nil)
-        if session.isRunning {
-            session.stopRunning()
-        }
-        queue.sync {
-            resampler?.dispose()
-            resampler = nil
-        }
-        if let activity = activity {
-            ProcessInfo.processInfo.endActivity(activity)
-            self.activity = nil
-        }
-    }
-
-    func captureOutput(
-        _ output: AVCaptureOutput,
-        didOutput sampleBuffer: CMSampleBuffer,
-        from connection: AVCaptureConnection
-    ) {
-        guard let samples = extractSampleBufferTo48kStereo(
-            sampleBuffer,
-            resampler: &resampler,
-            scratchStereo: &scratch
-        ) else { return }
-        samples.withUnsafeBufferPointer { onPcm(ctx, $0.baseAddress, $0.count) }
+        return count
     }
 }
 
+private func audioDeviceId(uid: String) -> AudioDeviceID? {
+    var address = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    var cfUid = uid as CFString
+    var device = AudioDeviceID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    let status = withUnsafeMutablePointer(to: &cfUid) {
+        AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            UInt32(MemoryLayout<CFString>.size),
+            $0,
+            &size,
+            &device
+        )
+    }
+    return status == noErr && device != kAudioObjectUnknown ? device : nil
+}
+
+/// Checks permission and resolves the microphone the same way the device picker does.
 @_cdecl("kage_mac_mic_open")
 public func kage_mac_mic_open(
     _ deviceUtf8: UnsafePointer<CChar>?,
     _ blockedUidUtf8: UnsafePointer<CChar>?,
-    _ ctx: UnsafeMutableRawPointer?,
-    _ onPcm: KageMicPcmCb?,
+    _ outDevice: UnsafeMutablePointer<UInt32>?,
     _ outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> UnsafeMutableRawPointer? {
     func fail(_ message: String) -> UnsafeMutableRawPointer? {
         outErr?.pointee = strdup(message)
         return nil
     }
-    guard let onPcm = onPcm else { return fail("Missing microphone callback.") }
 
     switch AVCaptureDevice.authorizationStatus(for: .audio) {
     case .authorized:
@@ -114,26 +81,41 @@ public func kage_mac_mic_open(
 
     let requested = deviceUtf8.map { String(cString: $0) } ?? ""
     let blocked = blockedUidUtf8.map { String(cString: $0) }
-    var device: AVCaptureDevice?
-    if !requested.isEmpty && requested != "default" {
-        device = AVCaptureDevice(uniqueID: requested)
+    var uid: String?
+    if !requested.isEmpty && requested != "default" && audioDeviceId(uid: requested) != nil {
+        uid = requested
     }
-    guard let mic = device ?? AVCaptureDevice.default(for: .audio) else {
+    guard let micUid = uid ?? AVCaptureDevice.default(for: .audio)?.uniqueID,
+          let device = audioDeviceId(uid: micUid) else {
         return fail("No microphone input device available.")
     }
-    if let blocked = blocked, mic.uniqueID == blocked {
+    if micUid == blocked {
         return fail("The selected microphone is the virtual cable itself. Pick your real microphone.")
     }
+    outDevice?.pointee = device
+    return Unmanaged.passRetained(KageLiveMic()).toOpaque()
+}
 
-    let live = KageLiveMic(ctx: ctx, onPcm: onPcm)
-    if let message = live.start(device: mic) {
-        return fail(message)
-    }
-    return Unmanaged.passRetained(live).toOpaque()
+/// Converts interleaved stereo to 48 kHz. Returns how many samples were written.
+@_cdecl("kage_mac_mic_resample")
+public func kage_mac_mic_resample(
+    _ handle: UnsafeMutableRawPointer?,
+    _ inRate: Double,
+    _ samples: UnsafePointer<Float>?,
+    _ count: Int,
+    _ out: UnsafeMutablePointer<Float>?,
+    _ capacity: Int
+) -> Int {
+    guard let handle = handle, let samples = samples, let out = out else { return 0 }
+    return Unmanaged<KageLiveMic>.fromOpaque(handle).takeUnretainedValue().resample(
+        rate: inRate,
+        UnsafeBufferPointer(start: samples, count: count),
+        into: UnsafeMutableBufferPointer(start: out, count: capacity)
+    )
 }
 
 @_cdecl("kage_mac_mic_close")
 public func kage_mac_mic_close(_ handle: UnsafeMutableRawPointer?) {
     guard let handle = handle else { return }
-    Unmanaged<KageLiveMic>.fromOpaque(handle).takeRetainedValue().stop()
+    Unmanaged<KageLiveMic>.fromOpaque(handle).release()
 }

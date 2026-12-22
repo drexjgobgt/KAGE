@@ -15,7 +15,8 @@ const [app, tool, micTestBin] = process.argv.slice(2);
 const MIC = "BlackHole 16ch";
 const PHONES = "BlackHole 64ch";
 const RATE = 48000;
-const work = mkdtempSync(join(tmpdir(), "kage-e2e-"));
+const work = process.env.KAGE_E2E_OUT ?? mkdtempSync(join(tmpdir(), "kage-e2e-"));
+mkdirSync(work, { recursive: true });
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const now = () => Date.now() / 1000;
 const results = [];
@@ -44,8 +45,7 @@ const peak = (x) => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
 const db = (r) => 20 * Math.log10(Math.max(r, 1e-9));
 
 /** Places where a steady tone jumps in phase or drops out: lost, repeated or silent samples. */
-function glitches(x, hz) {
-  const block = 480;
+function glitches(x, hz, block = 480) {
   let last = null;
   let count = 0;
   const level = amp(x, hz);
@@ -159,11 +159,16 @@ function floorAndVoice(x) {
   return { floor: Math.min(...levels), voice: Math.max(...levels) };
 }
 
+/** Loudest 100 ms of the same recipe on Windows, from the reference the Rust test pins. */
+const WINDOWS_VOICE_DB = Math.max(
+  ...readFileSync(new URL("../../src-tauri/src/media/testdata/denoise_reference.txt", import.meta.url), "utf8").trim().split("\n").map(Number),
+);
+
 function checkDenoise(where, raw, clean) {
   const text = (r) => `between words ${r.floor.toFixed(1)} dB, voice ${r.voice.toFixed(1)} dB`;
   check(`control: ${where} without denoise keeps the noise`, Math.abs(raw.floor - NOISE_DB) < 1, text(raw));
   check(`${where} with AI Denoise removes 20 dB of noise`, clean.floor <= raw.floor - 20, text(clean));
-  check(`${where} with AI Denoise keeps the voice`, Math.abs(clean.voice - raw.voice) < 3, `${(clean.voice - raw.voice).toFixed(1)} dB change`);
+  check(`${where} with AI Denoise keeps the voice as loud as on Windows`, Math.abs(clean.voice - WINDOWS_VOICE_DB) < 1, `${clean.voice.toFixed(1)} dB, Windows ${WINDOWS_VOICE_DB.toFixed(1)} dB`);
 }
 
 const RAW = { micNoiseSuppression: false, micVoiceGate: false, micHighpassFilter: false };
@@ -218,6 +223,7 @@ const CABLE = ["VB-Cable", "BlackHole 2ch"].find((n) => rows.some((r) => r[1] ==
 if (!MIC_UID || !CABLE) throw new Error("loopback drivers are missing");
 console.log(`cable under test: ${CABLE}\n`);
 setDefault(PHONES);
+console.log(execFileSync(tool, ["capture", MIC_UID, "4"], { encoding: "utf8" }));
 
 async function voiceAndSounds() {
   await withApp({}, async () => {
@@ -367,8 +373,20 @@ async function savedClip() {
       if (a > best.a) best = { a, s };
     }
     const w = left.subarray(best.s, best.s + RATE);
-    check("clip contains the soundboard sound once", near(best.a, 0.4, 0.15), `1 kHz ${best.a.toFixed(3)}, want 0.400`);
-    check("clip contains the voice once", near(amp(w, 440), 0.25, 0.15), `440 Hz ${amp(w, 440).toFixed(3)}, want 0.250`);
+    // KAGE soft-clips every clip with tanh, on Windows too, so that is the target.
+    const ideal = Float32Array.from({ length: RATE }, (_, i) => {
+      const t = (2 * Math.PI * i) / RATE;
+      return Math.tanh(0.25 * Math.sin(440 * t) + 0.4 * Math.sin(1000 * t));
+    });
+    for (const [what, hz] of [["soundboard sound", 1000], ["voice", 440]]) {
+      const [got, want] = [amp(w, hz), amp(ideal, hz)];
+      check(`clip contains the ${what} once`, near(got, want, 0.05), `${hz} Hz ${got.toFixed(3)}, want ${want.toFixed(3)}`);
+    }
+    // 50 ms holds whole cycles of both tones, so they do not disturb each other.
+    const long = left.subarray(best.s, best.s + RATE * 3);
+    const [v, s] = [glitches(long, 440, 2400), glitches(long, 1000, 2400)];
+    check("clip voice has no gaps for 3 s", v === 0, `${v} glitches`);
+    check("clip soundboard sound has no gaps for 3 s", s === 0, `${s} glitches`);
   });
 }
 

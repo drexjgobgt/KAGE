@@ -23,10 +23,17 @@ jobs:
           node-version: 20
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
       - run: npm ci
+      - name: Swift typecheck and clippy
+        run: |
+          xcrun swiftc -target arm64-apple-macosx13.0 -parse-as-library -module-name KageMacOS -swift-version 5 -warnings-as-errors -sdk "$(xcrun --show-sdk-path)" -typecheck src-tauri/macos/*.swift
+          npm run build
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Build KAGE.app (release code, faster link)
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
@@ -72,4 +79,18 @@ jobs:
         run: ./out/kage-tests macos_hal monitor_tap mac_cables
       - name: End-to-end audio
         timeout-minutes: 10
+        env:
+          KAGE_E2E_OUT: ${{ github.workspace }}/recordings
         run: node scripts/macos-e2e/run.mjs out/KAGE.app/Contents/MacOS/* out/cable out/kage-tests
+      - name: Keep recordings for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recordings-${{ matrix.os }}-${{ matrix.cable }}
+          path: |
+            recordings/*.f32
+            recordings/*.json
+            recordings/*.log
+            recordings/clips
+            recordings/clip.wav
+          retention-days: 3
