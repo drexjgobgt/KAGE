@@ -2,6 +2,7 @@
 // hotkeys, and records what comes out of the virtual cable and the "headphones".
 //
 //   node scripts/macos-e2e/run.mjs <KAGE binary> <cable tool> [mic test binary]
+//   SOAK_MINUTES=15 SOAK_SOUNDBOARD=on|off node scripts/macos-e2e/run.mjs ...
 //
 // Needs three loopback drivers: BlackHole 16ch stands in for the microphone, BlackHole 64ch for
 // the headphones, and VB-Cable or BlackHole 2ch is the virtual cable under test.
@@ -392,7 +393,39 @@ async function micTest() {
   check("mic test Off is silent", off < 1e-4, `rms ${off.toExponential(1)}`);
 }
 
-for (const scenario of [voiceAndSounds, denoise, micTest, cableAsSpeakers, savedClip, recovery]) {
+/** Long run: CPU, memory and threads with the soundboard off or on, then a leak scan. */
+async function soak() {
+  const minutes = Number(process.env.SOAK_MINUTES);
+  const on = process.env.SOAK_SOUNDBOARD === "on";
+  await withApp({ soundboardEnabled: on, virtualMicEnabled: on }, async (p) => {
+    play(`file:${speech}`, 1, minutes * 60 + 30);
+    const samples = [];
+    const seconds = (t) => t.split(":").reduce((acc, v) => acc * 60 + Number(v), 0);
+    const end = now() + minutes * 60;
+    while (now() < end) {
+      if (on) key("1");
+      await sleep(10);
+      const [rss, cpu] = execFileSync("ps", ["-o", "rss=,time=", "-p", String(p.pid)], { encoding: "utf8" }).trim().split(/\s+/);
+      const threads = execFileSync("ps", ["-M", "-p", String(p.pid)], { encoding: "utf8" }).trim().split("\n").length - 1;
+      samples.push({ t: now(), rss: rss / 1024, cpu: seconds(cpu), threads });
+    }
+    // Skip the first fifth: WebView start-up and caches filling.
+    const x = samples.slice(Math.ceil(samples.length / 5));
+    const part = (list) => list.reduce((acc, v) => acc + v.rss, 0) / list.length;
+    const half = Math.floor(x.length / 2);
+    const growth = part(x.slice(half)) - part(x.slice(0, half));
+    const cpu = ((x.at(-1).cpu - x[0].cpu) / (x.at(-1).t - x[0].t)) * 100;
+    const threads = x.map((v) => v.threads);
+    console.log(`SOAK soundboard=${on ? "on" : "off"} minutes=${minutes} cpu=${cpu.toFixed(2)}% rss=${part(x).toFixed(1)}MB growth=${growth.toFixed(2)}MB threads=${Math.min(...threads)}-${Math.max(...threads)}`);
+    check("memory does not grow", growth < 5, `${growth.toFixed(2)} MB between halves`);
+    check("threads do not grow", threads.at(-1) <= threads[0] + 3, `${threads[0]} to ${threads.at(-1)}`);
+    const leaks = spawnSync("sudo", ["leaks", String(p.pid)], { encoding: "utf8", maxBuffer: 1 << 28 }).stdout ?? "";
+    console.log(leaks.split("\n").filter((l) => /leaks for|ROOT|kage|Kage/.test(l)).slice(0, 40).join("\n"));
+  });
+}
+
+const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, savedClip, recovery];
+for (const scenario of process.env.SOAK_MINUTES ? [soak] : audio) {
   console.log(`\n== ${scenario.name}`);
   try {
     await scenario();

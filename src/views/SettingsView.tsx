@@ -544,7 +544,7 @@ export function SettingsView({
             <div>
               <h2 className="font-display text-2xl text-[#F3ECE4]">Global Shortcuts</h2>
               <p className="text-xs text-[#94897E]">
-                Click any shortcut, then press a modifier (Alt, Ctrl, or Shift) plus a key (e.g. {formatHotkeyLabel("Alt+R", mac)}). Press Esc to cancel.
+                Click any shortcut, then press a modifier ({mac ? "Option, Cmd, Ctrl, or Shift" : "Alt, Ctrl, or Shift"}) plus a key (e.g. {formatHotkeyLabel("Alt+R", mac)}). Press Esc to cancel.
               </p>
             </div>
             <button
@@ -1765,7 +1765,7 @@ export function SettingsView({
             )}
             <ToggleRow
               label="Minimize to System Tray on Close"
-              hint="Hides KAGE to the Windows system tray when you close the window, keeping hotkeys active while freeing UI memory."
+              hint={`Hides KAGE to the ${mac ? "macOS menu bar" : "Windows system tray"} when you close the window, keeping hotkeys active while freeing UI memory.`}
               checked={settings.minimizeToTray}
               onChange={(v) => onPatchSettings({ minimizeToTray: v })}
             />
