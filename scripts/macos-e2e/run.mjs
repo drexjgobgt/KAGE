@@ -7,7 +7,7 @@
 // Needs three loopback drivers: BlackHole 16ch stands in for the microphone, BlackHole 64ch for
 // the headphones, and VB-Cable or BlackHole 2ch is the virtual cable under test.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,6 +24,11 @@ const results = [];
 function check(name, ok, detail) {
   results.push({ name, ok, detail });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${detail}`);
+}
+/** The test machine disturbed its own input, so this says nothing about KAGE. */
+function inconclusive(name, detail) {
+  results.push({ name, ok: null, detail });
+  console.log(`????  ${name}  ${detail}`);
 }
 const near = (v, want, tol) => Math.abs(v - want) <= want * tol;
 
@@ -271,10 +276,15 @@ async function voiceAndSounds() {
     check("control: silent mic gives a silent cable", silent < 1e-4, `rms ${silent.toExponential(1)}`);
 
     const steady = cable.at(voice + 1.5, 9);
-    check("real mic reaches the cable", near(amp(steady, 440), 0.25, 0.05), `440 Hz ${amp(steady, 440).toFixed(3)}, want 0.250`);
     const g = glitches(steady, 440);
     const gRef = glitches(mic.at(voice + 1.5, 9), 440);
-    check(gRef ? "INCONCLUSIVE: the test machine broke up its own microphone" : "mic audio has no gaps for 9 s", g === 0 || gRef > 0, `${g} glitches (mic itself ${gRef})`);
+    const level = amp(steady, 440);
+    if (gRef > 0) {
+      inconclusive("real mic reaches the cable without gaps", `${g} glitches, but the fake mic itself has ${gRef}`);
+    } else {
+      check("real mic reaches the cable", near(level, 0.25, 0.05), `440 Hz ${level.toFixed(3)}, want 0.250`);
+      check("mic audio has no gaps for 9 s", g === 0, `${g} glitches`);
+    }
 
     const onset = (r) => {
       const x = r.at(quiet, 34);
@@ -375,39 +385,37 @@ async function cableAsSpeakers() {
 const mp4s = (dir) =>
   readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith(".mp4")).map((f) => join(dir, f));
 
-/** Answers the permission dialogs for KAGE.app, except system audio unless `audio` is set. */
-function allow({ audio }) {
-  const rows = (source, targets) =>
-    targets
-      .map(
-        (s) =>
-          `delete from t; insert into t select * from access where service='${source}' and auth_value=2 limit 1;` +
-          `update t set service='${s}', client='app.kage.studio', client_type=0, csreq=null; insert or replace into access select * from t;`,
-      )
-      .join("");
-  const audioRow = audio ? ["kTCCServiceAudioCapture"] : [];
-  const show = "select service, client, auth_value from access where client='app.kage.studio';";
-  const start = "create temp table t as select * from access where 0;";
+/** Lets KAGE.app use the mic and the screen. System audio stays unanswered: macOS ignores a
+ *  hand-written grant for it, so the test has to press Allow like a user. */
+function allowMicAndScreen() {
   const db = "Library/Application Support/com.apple.TCC/TCC.db";
-  const jobs = [
-    ["sqlite3", join(homedir(), db), start + rows("kTCCServiceMicrophone", ["kTCCServiceMicrophone", ...audioRow]) + show],
-    ["sudo", "sqlite3", `/${db}`, start + rows("kTCCServiceScreenCapture", ["kTCCServiceScreenCapture", ...audioRow]) + show],
-  ];
-  for (const [cmd, ...args] of jobs) {
+  const grant = (s) =>
+    `create temp table t as select * from access where service='${s}' and auth_value=2 limit 1;` +
+    "update t set client='app.kage.studio', client_type=0, csreq=null; insert or replace into access select * from t;";
+  for (const [cmd, ...args] of [
+    ["sqlite3", join(homedir(), db), grant("kTCCServiceMicrophone")],
+    ["sudo", "sqlite3", `/${db}`, grant("kTCCServiceScreenCapture")],
+  ]) {
     const r = spawnSync(cmd, args, { encoding: "utf8" });
-    console.log(`permissions: ${r.stdout}${r.stderr}`);
+    if (r.status !== 0) console.log(`permission grant failed: ${r.stderr}`);
   }
   spawnSync("sudo", ["killall", "tccd"]);
 }
 
+/** Presses Allow in the system audio dialog. Returns whether there was one. */
+function pressAllow() {
+  const script = 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1';
+  return spawnSync("osascript", ["-e", script], { encoding: "utf8" }).status === 0;
+}
+
 /** Records with a tone in the fake mic, plays one sound, saves a replay and returns its samples. */
-async function recordClip(over, during, options) {
+async function recordClip(over, before440, options) {
   let left = null;
   const before = new Set(mp4s(clips));
   await withApp({ autostartBuffer: true, captureMicrophone: true, ...over }, async (p) => {
     await sleep(3);
+    await before440?.(p);
     play("tone:440", 0.25, 12);
-    during?.(p);
     await sleep(3);
     key("1");
     await sleep(6);
@@ -451,32 +459,50 @@ async function savedClip() {
   const s = loudest(plain, 1000).a;
   check("clip contains the soundboard sound once", near(s, 0.4 * MIX, 0.05), `1 kHz ${s.toFixed(3)}, want ${(0.4 * MIX).toFixed(3)}`);
 
-  const stack = (p) => {
-    const r = spawnSync("sample", [String(p.pid), "1", "-mayDie"], { encoding: "utf8" });
-    const lines = r.stdout.split("\n");
-    const at = lines.findIndex((l) => l.includes("com.kage.audio.control"));
-    console.log(at < 0 ? "audio control queue is idle" : lines.slice(at, at + 40).join("\n"));
-  };
-  // Nobody answers the system audio dialog here. The microphone must be recorded anyway.
-  allow({ audio: false });
-  const unanswered = await recordClip(muteTool, stack, { asApp: true });
-  const v0 = unanswered ? loudest(unanswered, 440).a : 0;
-  check("app filter without system audio permission still records the mic", v0 > 0.25 * MIX * 0.95, `440 Hz ${v0.toFixed(3)}`);
+  // Nobody answers the system audio dialog. The microphone must be recorded anyway.
+  allowMicAndScreen();
+  const unanswered = await recordClip(muteTool, null, { asApp: true });
+  const [v0, s0] = unanswered ? [loudest(unanswered, 440).a, loudest(unanswered, 1000).a] : [0, 0];
+  check("app filter with the permission dialog open still records the mic", v0 > 0.25 * MIX * 0.95, `440 Hz ${v0.toFixed(3)}`);
+  console.log(`  soundboard sound in that clip: ${s0.toFixed(3)}`);
 
-  allow({ audio: true });
-  const clean = await recordClip(muteTool, stack, { asApp: true });
+  let pressed = false;
+  const answer = async () => {
+    for (let i = 0; i < 5 && pressAllow(); i++) {
+      pressed = true;
+      await sleep(1);
+    }
+    await sleep(2);
+  };
+  const clean = await recordClip(muteTool, answer, { asApp: true });
+  check("macOS asks once for system audio", pressed, pressed ? "pressed Allow" : "no dialog appeared");
   if (!clean) return check("replay clip saved with the app filter", false, "no MP4");
+  checkFilteredClip("quiet Mac", clean);
+
+  // macOS starts the tap only when another app makes a sound, so test that path as well.
+  const other = join(work, "otherapp");
+  copyFileSync(tool, other);
+  const music = spawn(other, ["play", PHONES, "tone:2500", "0.4", "60"], { stdio: "ignore" });
+  const busy = await recordClip(muteTool, null, { asApp: true });
+  music.kill();
+  if (!busy) return check("replay clip saved while another app plays", false, "no MP4");
+  checkFilteredClip("another app plays", busy);
+  const m = loudest(busy, 2500).a;
+  check("app filter: the other app is in the clip", m > 1e-3, `2.5 kHz ${m.toFixed(4)}`);
+}
+
+function checkFilteredClip(when, clean) {
   const best = loudest(clean, 1000);
   const w = clean.subarray(best.s, best.s + RATE);
   for (const [what, hz, level] of [["soundboard sound", 1000, 0.4], ["voice", 440, 0.25]]) {
     const got = amp(w, hz);
-    check(`app filter: clip contains the ${what} once`, near(got, level * MIX, 0.05), `${hz} Hz ${got.toFixed(3)}, want ${(level * MIX).toFixed(3)}`);
+    check(`app filter, ${when}: clip contains the ${what} once`, near(got, level * MIX, 0.05), `${hz} Hz ${got.toFixed(3)}, want ${(level * MIX).toFixed(3)}`);
   }
   // 50 ms holds whole cycles of both tones, so they do not disturb each other.
   const long = clean.subarray(best.s, best.s + RATE * 3);
   const [v, sg] = [glitches(long, 440, 2400), glitches(long, 1000, 2400)];
-  check("clip voice has no gaps for 3 s", best.a > 0.1 && v === 0, `${v} glitches`);
-  check("clip soundboard sound has no gaps for 3 s", best.a > 0.1 && sg === 0, `${sg} glitches`);
+  check(`app filter, ${when}: voice has no gaps for 3 s`, best.a > 0.1 && v === 0, `${v} glitches`);
+  check(`app filter, ${when}: soundboard sound has no gaps for 3 s`, best.a > 0.1 && sg === 0, `${sg} glitches`);
 }
 
 async function micTest() {
@@ -542,10 +568,11 @@ for (const scenario of process.env.SOAK_MINUTES ? [soak] : audio.filter((s) => !
   }
 }
 
-const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} passed on ${CABLE}`);
+const failed = results.filter((r) => r.ok === false);
+const unknown = results.filter((r) => r.ok === null).length;
+console.log(`\n${results.length - failed.length - unknown}/${results.length} passed on ${CABLE}, ${unknown} inconclusive`);
 if (process.env.GITHUB_STEP_SUMMARY) {
-  const table = results.map((r) => `| ${r.ok ? "pass" : "**FAIL**"} | ${r.name} | ${r.detail} |`).join("\n");
+  const table = results.map((r) => `| ${r.ok ? "pass" : r.ok === null ? "inconclusive" : "**FAIL**"} | ${r.name} | ${r.detail} |`).join("\n");
   writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${CABLE}\n\n| | Check | Measured |\n|---|---|---|\n${table}\n`, { flag: "a" });
 }
 process.exit(failed.length ? 1 : 0);

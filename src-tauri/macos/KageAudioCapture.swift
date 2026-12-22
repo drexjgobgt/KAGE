@@ -981,7 +981,8 @@ internal final class KageAudioSession: NSObject,
     private var reportedIsolationError = false
     // Guarded by callbackLock.
     private var tapStartPending = false
-    // Owned by mixerQueue: when silence was last fed in place of missing system audio.
+    // Owned by mixerQueue: when system audio last arrived, and when silence last replaced it.
+    private var systemArrivedHns: Int64 = 0
     private var silenceFedHns: Int64 = 0
 
     // Auxiliary 2x2 1fps SCStream state (macOS 13.0-14.1 or router-exclusion, owned by controlQueue)
@@ -2036,6 +2037,7 @@ internal final class KageAudioSession: NSObject,
                   sourceGen == self.currentSystemSourceGen() else {
                 return
             }
+            self.systemArrivedHns = nowUptimeHns()
             self.sysPending.append(contentsOf: samples)
             self.drainMixer()
         }
@@ -2087,14 +2089,15 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    /// Sounds KAGE plays enter a clip through the system audio hook. While no system audio
-    /// arrives, feed silence through it in real time so those sounds are still recorded.
+    /// Sounds KAGE plays enter a clip through the system audio hook. A process tap delivers
+    /// nothing until another app makes a sound, or while its permission dialog is open, so feed
+    /// silence through the hook in real time and those sounds are still recorded.
     private func feedSilenceWithoutSystemAudio() {
-        guard systemEnabled, !sysLive else {
+        let now = nowUptimeHns()
+        guard systemEnabled, now - systemArrivedHns > 1_000_000 else {
             silenceFedHns = 0
             return
         }
-        let now = nowUptimeHns()
         let elapsed = now - silenceFedHns
         if silenceFedHns == 0 || elapsed > 5_000_000 {
             silenceFedHns = now
