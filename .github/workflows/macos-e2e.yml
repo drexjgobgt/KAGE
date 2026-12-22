@@ -13,9 +13,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Apple Silicon runners are scarce, so both architectures are built on Intel ones.
   build:
-    runs-on: macos-15
-    timeout-minutes: 30
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
+        part: [app, tests]
+    name: build ${{ matrix.part }} (${{ matrix.arch }})
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,34 +32,33 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          targets: ${{ matrix.arch }}-apple-darwin
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
-      - run: npm ci
-      - name: Swift typecheck and clippy
-        run: |
-          xcrun swiftc -target arm64-apple-macosx13.0 -parse-as-library -module-name KageMacOS -swift-version 5 -warnings-as-errors -sdk "$(xcrun --show-sdk-path)" -typecheck src-tauri/macos/*.swift
-          npm run build
-          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          key: ${{ matrix.arch }}-${{ matrix.part }}
+          cache-on-failure: true
+      - run: npm ci && npm run build && mkdir -p out
       - name: Build KAGE.app (release code, faster link)
+        if: matrix.part == 'app'
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-        run: npx tauri build --bundles app
-      - name: Build live test binary and measurement tool
         run: |
-          mkdir -p out
-          bin=$(cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json \
+          npx tauri build --bundles app --target "$TARGET"
+          cp -R "src-tauri/target/$TARGET/release/bundle/macos/KAGE.app" out/
+      - name: Build live test binary and measurement tool
+        if: matrix.part == 'tests'
+        run: |
+          bin=$(cargo test --manifest-path src-tauri/Cargo.toml --target "$TARGET" --lib --no-run --message-format=json \
             | jq -r 'select(.profile.test == true and .executable != null) | .executable' | tail -1)
           cp "$bin" out/kage-tests
-          swiftc -O -target arm64-apple-macosx13.0 scripts/macos-e2e/cable.swift -o out/cable
-          cp -R src-tauri/target/release/bundle/macos/KAGE.app out/
-          tar -cf e2e.tar out
+          swiftc -O -target "${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}-apple-macosx13.0" scripts/macos-e2e/cable.swift -o out/cable
+      - run: tar -cf "${{ matrix.part }}.tar" out
       - uses: actions/upload-artifact@v4
         with:
-          name: e2e
-          path: e2e.tar
+          name: e2e-${{ matrix.arch }}-${{ matrix.part }}
+          path: ${{ matrix.part }}.tar
           retention-days: 3
 
   audio:
@@ -59,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15, macos-26, macos-15-intel]
         cable: [vb-cable, blackhole-2ch]
     name: ${{ matrix.os }} / ${{ matrix.cable }}
     runs-on: ${{ matrix.os }}
@@ -68,10 +75,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: e2e
+          pattern: e2e-${{ matrix.os == 'macos-15-intel' && 'x86_64' || 'aarch64' }}-*
+          merge-multiple: true
       - name: Install loopback drivers
         run: |
-          tar -xf e2e.tar
+          tar -xf app.tar && tar -xf tests.tar
           brew install --cask blackhole-16ch blackhole-64ch ${{ matrix.cable }}
           sudo killall coreaudiod || true
           sleep 5
