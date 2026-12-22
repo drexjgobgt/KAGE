@@ -81,6 +81,11 @@ private func nowUptimeHns() -> Int64 {
 }
 
 @inline(__always)
+private func clampSample(_ x: Float) -> Float {
+    return x.isFinite ? max(-1.0, min(1.0, x)) : 0.0
+}
+
+@inline(__always)
 private func softClipSample(_ x: Float) -> Float {
     if !x.isFinite {
         return 0.0
@@ -945,6 +950,9 @@ internal final class KageAudioSession: NSObject,
     private var auxGenByStream: [ObjectIdentifier: UInt64] = [:]
 
     private let controlQueue: DispatchQueue
+    // The microphone has its own queue: starting a process tap can wait on a permission dialog,
+    // and that must not keep the microphone from recording.
+    private let micControlQueue: DispatchQueue
     private let systemQueue: DispatchQueue
     private let tapQueue: DispatchQueue
     private let micQueue: DispatchQueue
@@ -1050,6 +1058,7 @@ internal final class KageAudioSession: NSObject,
         self.onDrift = onDrift
 
         self.controlQueue = DispatchQueue(label: "com.kage.audio.control", qos: .utility)
+        self.micControlQueue = DispatchQueue(label: "com.kage.audio.mic-control", qos: .utility)
         self.systemQueue = DispatchQueue(label: "com.kage.audio.system", qos: audioQos)
         self.tapQueue = DispatchQueue(label: "com.kage.audio.tap", qos: audioQos)
         self.micQueue = DispatchQueue(label: "com.kage.audio.mic", qos: audioQos)
@@ -1087,9 +1096,10 @@ internal final class KageAudioSession: NSObject,
                 self.applySystemCaptureStateLocked(forceRebuild: true)
                 self.startSystemMonitorTimerIfNeeded()
             }
-            if self.micEnabled {
-                self.startMicrophoneCaptureLocked()
-            }
+        }
+        micControlQueue.async { [weak self] in
+            guard let self = self, !self.isStopped(), self.micEnabled else { return }
+            self.startMicrophoneCaptureLocked()
         }
     }
 
@@ -1104,7 +1114,7 @@ internal final class KageAudioSession: NSObject,
     }
 
     func updateMicDevice(_ deviceId: String?) {
-        controlQueue.async { [weak self] in
+        micControlQueue.async { [weak self] in
             guard let self = self, !self.isStopped(), self.micEnabled else { return }
             if self.desiredMicDeviceId == deviceId && self.micSession != nil {
                 return
@@ -1153,14 +1163,22 @@ internal final class KageAudioSession: NSObject,
 
         KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
 
-        controlQueue.sync {
+        micControlQueue.sync {
+            self.stopMicrophoneCaptureLocked()
+        }
+        // Bounded: a tap start still waiting on its permission dialog would hold this queue until
+        // the user answers. The teardown stays queued and runs once that call returns.
+        let systemTeardown = DispatchGroup()
+        controlQueue.async(group: systemTeardown) {
             self.systemMonitorTimer?.cancel()
             self.systemMonitorTimer = nil
             self.systemMonitorIntervalSec = 0
             self.usingPrimaryBridge = false
-            self.stopMicrophoneCaptureLocked()
             self.stopCoreAudioTapLocked()
             self.stopAuxiliaryStreamLocked()
+        }
+        if systemTeardown.wait(timeout: .now() + 2) == .success {
+            // A start that was already running may have switched the bridge back on.
             KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
         }
 
@@ -1791,7 +1809,7 @@ internal final class KageAudioSession: NSObject,
         try? stream.removeStreamOutput(self, type: .audio)
     }
 
-    // MARK: - Microphone Capture (controlQueue)
+    // MARK: - Microphone Capture (micControlQueue)
 
     private func startMicrophoneCaptureLocked() {
         if isStopped() || !micEnabled {
@@ -1804,7 +1822,7 @@ internal final class KageAudioSession: NSObject,
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 guard let self = self else { return }
-                self.controlQueue.async { [weak self] in
+                self.micControlQueue.async { [weak self] in
                     guard let self = self, !self.isStopped(), self.micEnabled else { return }
                     if granted {
                         self.setupAndStartAvCaptureMicLocked()
@@ -2108,13 +2126,16 @@ internal final class KageAudioSession: NSObject,
         // Single-track mix path (TrackKind::Audio)
         let gg = gameGain
         let mg = micGain
+        // Same formula as the Windows mixer in audio.rs: -3 dB while both sources are live.
+        let bothActive = sysLive && gg > 0 && micLive && mg > 0
+        let mixGain: Float = bothActive ? 0.707 : 1.0
 
         if systemEnabled && micEnabled {
             let common = min(sysPending.count, micPending.count)
             if common > 0 {
                 mixedPending.reserveCapacity(mixedPending.count + common)
                 for i in 0..<common {
-                    mixedPending.append(softClipSample(sysPending[i] * gg + micPending[i] * mg))
+                    mixedPending.append(clampSample((sysPending[i] * gg + micPending[i] * mg) * mixGain))
                 }
                 sysPending.removeFirst(common)
                 micPending.removeFirst(common)
@@ -2129,7 +2150,7 @@ internal final class KageAudioSession: NSObject,
                     if take > 0 {
                         mixedPending.reserveCapacity(mixedPending.count + take)
                         for i in 0..<take {
-                            mixedPending.append(softClipSample(micPending[i] * mg))
+                            mixedPending.append(clampSample(micPending[i] * mg * mixGain))
                         }
                         micPending.removeFirst(take)
                     }
@@ -2145,7 +2166,7 @@ internal final class KageAudioSession: NSObject,
                     if take > 0 {
                         mixedPending.reserveCapacity(mixedPending.count + take)
                         for i in 0..<take {
-                            mixedPending.append(softClipSample(sysPending[i] * gg))
+                            mixedPending.append(clampSample(sysPending[i] * gg * mixGain))
                         }
                         sysPending.removeFirst(take)
                     }
@@ -2155,7 +2176,7 @@ internal final class KageAudioSession: NSObject,
             if !sysPending.isEmpty {
                 mixedPending.reserveCapacity(mixedPending.count + sysPending.count)
                 for s in sysPending {
-                    mixedPending.append(softClipSample(s * gg))
+                    mixedPending.append(clampSample(s * gg))
                 }
                 sysPending.removeAll(keepingCapacity: true)
             }
@@ -2163,7 +2184,7 @@ internal final class KageAudioSession: NSObject,
             if !micPending.isEmpty {
                 mixedPending.reserveCapacity(mixedPending.count + micPending.count)
                 for s in micPending {
-                    mixedPending.append(softClipSample(s * mg))
+                    mixedPending.append(clampSample(s * mg))
                 }
                 micPending.removeAll(keepingCapacity: true)
             }

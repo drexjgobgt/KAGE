@@ -86,7 +86,7 @@ jobs:
       - name: Rust ring and tap tests
         run: ./out/kage-tests macos_hal monitor_tap mac_cables
       - name: End-to-end audio
-        timeout-minutes: 10
+        timeout-minutes: 12
         env:
           KAGE_E2E_OUT: ${{ github.workspace }}/recordings
         run: node scripts/macos-e2e/run.mjs out/KAGE.app/Contents/MacOS/* out/cable out/kage-tests
@@ -100,5 +100,5 @@ jobs:
             recordings/*.json
             recordings/*.log
             recordings/clips
-            recordings/clip.wav
+            recordings/clip*.wav
           retention-days: 3

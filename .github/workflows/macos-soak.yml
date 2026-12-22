@@ -1,6 +1,7 @@
 name: macOS audio soak
 
-# Slow checks, run by hand or by pushing to soak/macos.
+# Slow checks, run by hand or by pushing to soak/macos. On Intel because Apple Silicon runners are
+# scarce; the off/on comparison only needs both sides on the same kind of machine.
 on:
   push:
     branches: ["soak/macos"]
@@ -11,8 +12,8 @@ permissions:
 
 jobs:
   thread-sanitizer:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -20,7 +21,7 @@ jobs:
           components: rust-src
       - name: Install loopback drivers
         run: |
-          brew install --cask blackhole-16ch vb-cable
+          brew install --cask blackhole-16ch blackhole-2ch
           sudo killall coreaudiod || true
       - name: Engine under the thread sanitizer
         env:
@@ -28,12 +29,12 @@ jobs:
           KAGE_E2E_MIC: BlackHole16ch_UID
         run: |
           mkdir -p dist && echo "<html></html>" > dist/index.html
-          cargo test -Zbuild-std --target aarch64-apple-darwin --manifest-path src-tauri/Cargo.toml --lib -- \
+          cargo test -Zbuild-std --target x86_64-apple-darwin --manifest-path src-tauri/Cargo.toml --lib -- \
             --include-ignored --test-threads=1 --nocapture soundboard macos_hal mac_engine_live
 
   build:
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,7 +47,7 @@ jobs:
         run: npx tauri build --bundles app
       - run: |
           mkdir -p out
-          swiftc -O -target arm64-apple-macosx13.0 scripts/macos-e2e/cable.swift -o out/cable
+          swiftc -O -target x86_64-apple-macosx13.0 scripts/macos-e2e/cable.swift -o out/cable
           cp -R src-tauri/target/release/bundle/macos/KAGE.app out/
           tar -cf e2e.tar out
       - uses: actions/upload-artifact@v4
@@ -63,7 +64,7 @@ jobs:
         soundboard: ["off", "on"]
         run: [1, 2, 3]
     name: soundboard ${{ matrix.soundboard }} / run ${{ matrix.run }}
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +74,7 @@ jobs:
       - name: Install loopback drivers
         run: |
           tar -xf e2e.tar
-          brew install --cask blackhole-16ch blackhole-64ch vb-cable
+          brew install --cask blackhole-16ch blackhole-64ch blackhole-2ch
           sudo killall coreaudiod || true
           sleep 5
       - name: 15 minutes

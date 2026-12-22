@@ -14,8 +14,8 @@ use crate::media::macos_hal::{
     default_output_id, duplex_devices, use_audio_thread_qos, HalDevice, HalMic, HalRender,
 };
 
-/// 20 ms absorbs microphone buffers arriving 10 ms apart plus one 10 ms denoiser block.
-const VMIC_PRIME_FRAMES: usize = 960;
+/// 30 ms absorbs microphone buffers arriving 10 ms apart, one 10 ms denoiser block and a late wake-up.
+const VMIC_PRIME_FRAMES: usize = 1440;
 /// Same 60 ms latency ceiling as Windows.
 const VMIC_MAX_FRAMES: usize = 2880;
 const MONITOR_PRIME_FRAMES: usize = 480;
