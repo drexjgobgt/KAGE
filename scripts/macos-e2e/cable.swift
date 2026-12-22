@@ -123,8 +123,9 @@ case "play" where args.count == 5:
         s.file = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
     }
     s.amplitude = Float(args[3])!
-    open(find(args[1]), input: false, s) { ctx, _, _, _, n, list in
+    open(find(args[1]), input: false, s) { ctx, _, ts, _, n, list in
         let s = Unmanaged<Stream>.fromOpaque(ctx).takeUnretainedValue()
+        if s.firstHost == 0 { s.firstHost = ts.pointee.mHostTime }
         let p = UnsafeMutableAudioBufferListPointer(list!)[0].mData!.assumingMemoryBound(to: Float.self)
         for i in 0..<Int(n) {
             let v: Float
@@ -141,6 +142,7 @@ case "play" where args.count == 5:
     }
     Thread.sleep(forTimeInterval: Double(args[4])!)
     AudioOutputUnitStop(s.unit)
+    print("FIRST \(unix(s.firstHost))")
 
 case "rec" where args.count >= 4:
     let seconds = Double(args[1])!
