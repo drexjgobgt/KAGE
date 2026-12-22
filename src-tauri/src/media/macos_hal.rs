@@ -501,7 +501,7 @@ impl HalRender {
         let device = self.device;
         self.health
             .check(self.state.callbacks.load(Ordering::Relaxed), || {
-                device.is_none_or(device_is_alive)
+                device.map_or(true, device_is_alive)
             })
     }
 }
