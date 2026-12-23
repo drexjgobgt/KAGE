@@ -24,4 +24,6 @@ recorded audio.
 
 - macOS asks for "System Audio Recording" the first time the per-app audio filter is used. Until
   it is answered, clips hold the mic and KAGE's sounds but no app audio.
+- While a macOS permission dialog for the microphone or system audio is open, macOS can hold back all
+  sound, including KAGE's. It continues once the dialog is answered.
 - VB-Cable adds about 100 ms of its own on macOS. BlackHole adds almost none.
