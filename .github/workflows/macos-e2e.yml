@@ -100,5 +100,6 @@ jobs:
             recordings/*.json
             recordings/*.log
             recordings/clips
+            recordings/noclip*
             recordings/clip*.wav
           retention-days: 3

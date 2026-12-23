@@ -428,7 +428,11 @@ async function recordClip(over, before440, options) {
       const clip = mp4s(clips).find((f) => !before.has(f));
       saved = !!clip && spawnSync("afconvert", ["-f", "WAVE", "-d", "LEF32@48000", "-c", "2", clip, wav]).status === 0;
     }
-    if (!saved) return;
+    if (!saved) {
+      spawnSync("screencapture", ["-x", join(work, `noclip${runs}.png`)]);
+      spawnSync("sample", [String(p.pid), "1", "-mayDie", "-file", join(work, `noclip${runs}.txt`)]);
+      return;
+    }
     const raw = readFileSync(wav);
     const at = raw.indexOf("data") + 8;
     const all = new Float32Array(raw.buffer.slice(raw.byteOffset + at, raw.byteOffset + at + ((raw.length - at) >> 3) * 8));
