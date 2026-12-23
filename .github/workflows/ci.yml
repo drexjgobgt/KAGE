@@ -77,7 +77,8 @@ jobs:
 
   rust-macos:
     name: Rust & Swift macOS (typecheck + tests + clippy)
-    runs-on: macos-latest
+    # Apple Silicon runners are often unavailable for hours. The release build still uses one.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

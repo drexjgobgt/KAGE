@@ -448,6 +448,11 @@ async function recordClip(over, before440, options) {
     for (let i = 0; i < 12 && !saved; i++) {
       await sleep(2);
       const clip = mp4s(clips).find((f) => !before.has(f));
+      // Stacked macOS permission dialogs can swallow a key press, so press again as a user would.
+      if (!clip && i === 3) {
+        console.log("  no clip after 8 s, pressing Option+C again");
+        key("c");
+      }
       saved = !!clip && spawnSync("afconvert", ["-f", "WAVE", "-d", "LEF32@48000", "-c", "2", clip, wav]).status === 0;
     }
     if (!saved) {

@@ -45,7 +45,7 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
-          npx tauri build --bundles app --target "$TARGET"
+          npx tauri build --bundles app,dmg --target "$TARGET"
           cp -R "src-tauri/target/$TARGET/release/bundle/macos/KAGE.app" out/
       - name: Build live test binary and measurement tool
         if: matrix.part == 'tests'
@@ -55,6 +55,13 @@ jobs:
           cp "$bin" out/kage-tests
           swiftc -O -target "${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}-apple-macosx13.0" scripts/macos-e2e/cable.swift -o out/cable
       - run: tar -cf "${{ matrix.part }}.tar" out
+      - name: DMG for testers
+        if: matrix.part == 'app' && matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KAGE-test-dmg
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: e2e-${{ matrix.arch }}-${{ matrix.part }}
