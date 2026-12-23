@@ -206,9 +206,9 @@ function settings(over = {}) {
 
 let runs = 0;
 /** Opens KAGE like a double-click, so macOS asks permission for KAGE itself, not for this shell. */
-async function openAsApp(home) {
+async function openAsApp(home, logPath) {
   const bundle = app.slice(0, app.indexOf(".app/") + 4);
-  execFileSync("open", ["-n", "--env", `HOME=${home}`, bundle]);
+  execFileSync("open", ["-n", "--env", `HOME=${home}`, "--stderr", logPath, bundle]);
   await sleep(2);
   const pid = Number(execFileSync("pgrep", ["-n", "-f", app], { encoding: "utf8" }));
   return { pid, exitCode: null, kill: (s) => process.kill(pid, s) };
@@ -221,7 +221,7 @@ async function withApp(over, body, { asApp = false } = {}) {
   writeFileSync(join(dir, "settings.json"), JSON.stringify(settings(over)));
   const logPath = join(work, `app${runs}.log`);
   const log = openSync(logPath, "w");
-  const p = asApp ? await openAsApp(home) : spawn(app, [], { env: { ...process.env, HOME: home }, stdio: ["ignore", log, log] });
+  const p = asApp ? await openAsApp(home, logPath) : spawn(app, [], { env: { ...process.env, HOME: home }, stdio: ["ignore", log, log] });
   try {
     await sleep(6);
     // The hotkeys must work while another app is in front, as in a game.
@@ -536,6 +536,15 @@ function checkFilteredClip(when, clean) {
   check(`app filter, ${when}: soundboard sound has no gaps for 3 s`, best.a > 0.1 && sg === 0, `${sg} glitches`);
 }
 
+/** Saves many filtered clips. Runs only when named in KAGE_E2E_ONLY. */
+async function clipRepeat() {
+  allowMicAndScreen();
+  for (let i = 1; i <= 6; i++) {
+    const clip = await recordClip(muteTool, () => press("Allow"), { asApp: true });
+    check(`clip ${i} saved`, !!clip, clip ? "ok" : "no MP4");
+  }
+}
+
 async function micTest() {
   if (!micTestBin || !existsSync(micTestBin)) return;
   const rec = startRec(18, [PHONES]);
@@ -590,7 +599,8 @@ async function soak() {
 
 const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, micDenied, savedClip, recovery];
 const only = process.env.KAGE_E2E_ONLY?.split(",");
-for (const scenario of process.env.SOAK_MINUTES ? [soak] : audio.filter((s) => !only || only.includes(s.name))) {
+const chosen = only ? [...audio, clipRepeat].filter((s) => only.includes(s.name)) : audio;
+for (const scenario of process.env.SOAK_MINUTES ? [soak] : chosen) {
   console.log(`\n== ${scenario.name}`);
   try {
     await scenario();

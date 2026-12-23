@@ -221,6 +221,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
     if state != ShortcutState::Pressed {
         return;
     }
+    log::info!("[kage::hotkey] {shortcut}");
 
     let Some(app_state) = app.try_state::<AppState>() else {
         return;
@@ -445,9 +446,11 @@ pub fn trigger_save(app: AppHandle) {
                 publish_saved_clip(&app, &write, game_folder, "hotkey", raise_deck, raise_deck);
             }
             Ok(Err((e, _))) => {
+                log::error!("[kage::hotkey] replay not saved: {e}");
                 let _ = app.emit(EVT_ERROR, e.to_string());
             }
             Err(e) => {
+                log::error!("[kage::hotkey] replay not saved: {e}");
                 let _ = app.emit(EVT_ERROR, format!("flush task failed: {e}"));
             }
         }
