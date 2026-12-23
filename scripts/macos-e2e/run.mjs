@@ -363,22 +363,31 @@ async function micDenied() {
 }
 
 async function recovery() {
-  await withApp({}, async () => {
+  await withApp({}, async (p) => {
     // Restarting coreaudiod drops every device at once, the harshest form of unplugging.
     spawnSync("sudo", ["killall", "coreaudiod"]);
     await sleep(12);
     setDefault(PHONES);
-    const rec = startRec(7, [CABLE, PHONES]);
+    const rec = startRec(7, [CABLE, PHONES, MIC]);
     await rec.ready;
     play("tone:440", 0.25, 8);
     await sleep(2);
     const t = key("1");
-    const [cable, phones] = await rec.done;
+    const [cable, phones, mic] = await rec.done;
     const v = amp(cable.at(t + 1, 2), 440);
     const s = amp(phones.at(t + 1, 2), 1000);
-    check("Virtual Mic recovers after audio devices vanish", near(v, 0.25, 0.1), `440 Hz ${v.toFixed(3)}`);
+    check("Virtual Mic recovers after audio devices vanish", near(v, 0.25, 0.1), `440 Hz ${v.toFixed(3)}, in the fake mic ${amp(mic.at(t + 1, 2), 440).toFixed(3)}`);
     check("headphones recover after audio devices vanish", near(s, 0.4, 0.1), `1 kHz ${s.toFixed(3)}`);
+    if (v < 0.2 || s < 0.3) {
+      spawnSync("screencapture", ["-x", join(work, `norecovery${runs}.png`)]);
+      spawnSync("sample", [String(p.pid), "1", "-mayDie", "-file", join(work, `norecovery${runs}.txt`)]);
+    }
   });
+}
+
+/** Many restarts of the audio system. Runs only when named in KAGE_E2E_ONLY. */
+async function recoveryRepeat() {
+  for (let i = 0; i < 9; i++) await recovery();
 }
 
 async function cableAsSpeakers() {
@@ -599,7 +608,7 @@ async function soak() {
 
 const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, micDenied, savedClip, recovery];
 const only = process.env.KAGE_E2E_ONLY?.split(",");
-const chosen = only ? [...audio, clipRepeat].filter((s) => only.includes(s.name)) : audio;
+const chosen = only ? [...audio, clipRepeat, recoveryRepeat].filter((s) => only.includes(s.name)) : audio;
 for (const scenario of process.env.SOAK_MINUTES ? [soak] : chosen) {
   console.log(`\n== ${scenario.name}`);
   try {

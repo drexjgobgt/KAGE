@@ -108,6 +108,6 @@ jobs:
             recordings/*.log
             recordings/clips
             recordings/*.png
-            recordings/noclip*
+            recordings/no*
             recordings/clip*.wav
           retention-days: 3
