@@ -340,6 +340,28 @@ async function denoise() {
   checkDenoise("Virtual Mic", raw, clean);
 }
 
+/** A user who refuses the microphone must still have a working soundboard. */
+async function micDenied() {
+  await withApp({}, async (p) => {
+    const refused = press("Don\u2019t Allow");
+    check("macOS asks for the microphone", refused, refused ? "pressed Don't Allow" : "no dialog appeared");
+    await sleep(2);
+    const rec = startRec(6, [CABLE, PHONES]);
+    await rec.ready;
+    play("tone:440", 0.25, 6);
+    await sleep(1);
+    const t = key("1");
+    const [cable, phones] = await rec.done;
+    const v = amp(cable.at(t + 1, 2), 440);
+    const s = amp(phones.at(t + 1, 2), 1000);
+    check("mic refused: no voice leaves the Mac", v < 1e-3, `440 Hz ${v.toExponential(1)}`);
+    check("mic refused: Option+1 still plays in headphones", near(s, 0.4, 0.05), `1 kHz ${s.toFixed(3)}`);
+    const alive = spawnSync("kill", ["-0", String(p.pid)]).status === 0;
+    check("mic refused: KAGE keeps running", alive, alive ? "alive" : "gone");
+    spawnSync("screencapture", ["-x", join(work, "mic-denied.png")]);
+  }, { asApp: true });
+}
+
 async function recovery() {
   await withApp({}, async () => {
     // Restarting coreaudiod drops every device at once, the harshest form of unplugging.
@@ -402,9 +424,9 @@ function allowMicAndScreen() {
   spawnSync("sudo", ["killall", "tccd"]);
 }
 
-/** Presses Allow in the system audio dialog. Returns whether there was one. */
-function pressAllow() {
-  const script = 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1';
+/** Presses a button in a macOS permission dialog. Returns whether there was one. */
+function press(button) {
+  const script = `tell application "System Events" to tell process "UserNotificationCenter" to click button "${button}" of window 1`;
   return spawnSync("osascript", ["-e", script], { encoding: "utf8" }).status === 0;
 }
 
@@ -472,7 +494,7 @@ async function savedClip() {
 
   let pressed = false;
   const answer = async () => {
-    for (let i = 0; i < 5 && pressAllow(); i++) {
+    for (let i = 0; i < 5 && press("Allow"); i++) {
       pressed = true;
       await sleep(1);
     }
@@ -561,7 +583,7 @@ async function soak() {
   });
 }
 
-const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, savedClip, recovery];
+const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, micDenied, savedClip, recovery];
 const only = process.env.KAGE_E2E_ONLY?.split(",");
 for (const scenario of process.env.SOAK_MINUTES ? [soak] : audio.filter((s) => !only || only.includes(s.name))) {
   console.log(`\n== ${scenario.name}`);
