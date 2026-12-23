@@ -389,7 +389,8 @@ private final class KageMp4Writer {
         codec: UInt8,
         sequenceHeader: Data,
         includeAudio: Bool,
-        includeAudioMic: Bool
+        includeAudioMic: Bool,
+        live: Bool
     ) throws {
         guard let vDesc = createVideoFormatDescription(codec: codec, sequenceHeader: sequenceHeader) else {
             throw NSError(
@@ -418,7 +419,8 @@ private final class KageMp4Writer {
         assetWriter.shouldOptimizeForNetworkUse = false
 
         let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: vDesc)
-        vIn.expectsMediaDataInRealTime = false
+        // Without this the writer refuses sound until the next video frame, and a still screen sends none.
+        vIn.expectsMediaDataInRealTime = live
         guard assetWriter.canAdd(vIn) else {
             throw NSError(
                 domain: "KageMediaMux",
@@ -431,7 +433,7 @@ private final class KageMp4Writer {
         var aIn: AVAssetWriterInput?
         if includeAudio, let ad = aDesc {
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: ad)
-            input.expectsMediaDataInRealTime = false
+            input.expectsMediaDataInRealTime = live
             guard assetWriter.canAdd(input) else {
                 throw NSError(
                     domain: "KageMediaMux",
@@ -446,7 +448,7 @@ private final class KageMp4Writer {
         var mIn: AVAssetWriterInput?
         if includeAudioMic, let ad = aDesc {
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: ad)
-            input.expectsMediaDataInRealTime = false
+            input.expectsMediaDataInRealTime = live
             guard assetWriter.canAdd(input) else {
                 throw NSError(
                     domain: "KageMediaMux",
@@ -477,18 +479,29 @@ private final class KageMp4Writer {
         self.audioFmtDesc = aDesc
     }
 
+    private func input(for track: UInt8) -> AVAssetWriterInput? {
+        switch track {
+        case 0: return videoInput
+        case 1: return audioInput
+        case 2: return audioMicInput
+        default: return nil
+        }
+    }
+
     func isReady(track: UInt8) -> Bool {
         guard !finished, writer.status == .writing else {
             return false
         }
-        let target: AVAssetWriterInput?
-        switch track {
-        case 0: target = videoInput
-        case 1: target = audioInput
-        case 2: target = audioMicInput
-        default: target = nil
+        return input(for: track)?.isReadyForMoreMediaData ?? false
+    }
+
+    /// The writer holds back the other tracks while it waits for this one, so it must know that
+    /// nothing more is coming.
+    func endTrack(_ track: UInt8) {
+        guard !finished, writer.status == .writing else {
+            return
         }
-        return target?.isReadyForMoreMediaData ?? false
+        input(for: track)?.markAsFinished()
     }
 
     func append(
@@ -660,6 +673,7 @@ public func kage_mac_mp4_writer_open(
     _ seqLen: Int,
     _ includeAudio: Bool,
     _ includeAudioMic: Bool,
+    _ live: Bool,
     _ outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> UnsafeMutableRawPointer? {
     let _ = (width, height)
@@ -679,7 +693,8 @@ public func kage_mac_mp4_writer_open(
             codec: codec,
             sequenceHeader: seqData,
             includeAudio: includeAudio,
-            includeAudioMic: includeAudioMic
+            includeAudioMic: includeAudioMic,
+            live: live
         )
         return Unmanaged.passRetained(writer).toOpaque()
     } catch {
@@ -698,6 +713,14 @@ public func kage_mac_mp4_writer_is_ready(
     }
     let writer = Unmanaged<KageMp4Writer>.fromOpaque(handle).takeUnretainedValue()
     return writer.isReady(track: track)
+}
+
+@_cdecl("kage_mac_mp4_writer_end_track")
+public func kage_mac_mp4_writer_end_track(_ handle: UnsafeMutableRawPointer?, _ track: UInt8) {
+    guard let handle = handle else {
+        return
+    }
+    Unmanaged<KageMp4Writer>.fromOpaque(handle).takeUnretainedValue().endTrack(track)
 }
 
 @_cdecl("kage_mac_mp4_writer_append")

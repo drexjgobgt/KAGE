@@ -23,6 +23,7 @@ Butuh: Mac Apple Silicon (M1 ke atas), macOS 13 atau lebih baru, headphone, dan 
 - [ ] Nyalakan buffer, putar video YouTube, bicara, tekan **Option+1**, lalu **Option+C**.
 - [ ] Buka klipnya. Ada suara lu, YouTube, dan soundboard, masing-masing sekali tanpa gema?  ya / tidak
 - [ ] Suara di klip mulus, tanpa putus-putus pendek?  ya / tidak
+- [ ] Diamkan layar dan mouse 15 detik sambil tetap bicara, lalu **Option+C**. Klipnya tersimpan?  ya / tidak
 - [ ] Nyalakan filter audio per aplikasi (Exclude, pilih browser). Tekan **Allow** saat macOS bertanya.
       Simpan klip lagi: YouTube hilang, suara lu dan soundboard tetap ada?  ya / tidak
 
@@ -31,5 +32,10 @@ Butuh: Mac Apple Silicon (M1 ke atas), macOS 13 atau lebih baru, headphone, dan 
 - [ ] Saat Virtual Mic menyala, cabut atau putuskan headphone, lalu sambungkan lagi.
       Suara soundboard kembali sendiri dalam beberapa detik?  ya / tidak
 
-Kirim ke gw: jawaban di atas, kedua klip, model Mac, versi macOS, dan tangkapan layar tab Soundboard
+Kalau ada yang "tidak": keluar dari KAGE, buka Terminal, jalankan perintah ini, ulangi langkahnya,
+lalu kirim juga file `kage.log` di Desktop:
+
+    open --stderr ~/Desktop/kage.log -a KAGE
+
+Kirim ke gw: jawaban di atas, klipnya, model Mac, versi macOS, dan tangkapan layar tab Soundboard
 dan Telemetry kalau ada yang "tidak".

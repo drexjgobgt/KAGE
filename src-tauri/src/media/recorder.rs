@@ -4305,7 +4305,7 @@ pub(crate) mod mac {
 
         let has_audio = ai < audio.len();
         let has_mic = mi < audio_mic.len();
-        let mut writer = MacMp4Writer::open(path, header, has_audio, has_mic)?;
+        let mut writer = MacMp4Writer::open(path, header, has_audio, has_mic, false)?;
 
         loop {
             while has_audio && ai < audio.len() && audio[ai].pts_hns < base_pts {
@@ -4363,18 +4363,27 @@ pub(crate) mod mac {
                     vi += 1;
                     let t = (pkt.pts_hns - base_pts).max(0);
                     writer.append_video(&pkt.data, t, pkt.duration_hns, pkt.keyframe)?;
+                    if vi == video.len() {
+                        writer.end_track(0);
+                    }
                 }
                 1 => {
                     let pkt = &audio[ai];
                     ai += 1;
                     let t = pkt.pts_hns - base_pts;
                     writer.append_audio(1, &pkt.data, t, pkt.duration_hns)?;
+                    if ai == audio.len() {
+                        writer.end_track(1);
+                    }
                 }
                 _ => {
                     let pkt = &audio_mic[mi];
                     mi += 1;
                     let t = pkt.pts_hns - base_pts;
                     writer.append_audio(2, &pkt.data, t, pkt.duration_hns)?;
+                    if mi == audio_mic.len() {
+                        writer.end_track(2);
+                    }
                 }
             }
         }
@@ -4422,7 +4431,13 @@ pub(crate) mod mac {
                         let bp = pkt.pts_hns;
                         base_pts = Some(bp);
                         expected_gen = Some(pkt.generation);
-                        let mut w = MacMp4Writer::open(path, header, include_audio, include_audio_mic)?;
+                        let mut w = MacMp4Writer::open(
+                            path,
+                            header,
+                            include_audio,
+                            include_audio_mic,
+                            true,
+                        )?;
                         if include_audio {
                             for ap in buffered_audio.drain(..) {
                                 if ap.generation == pkt.generation
@@ -5870,6 +5885,112 @@ mod macos_video_tests {
         assert!(dur > 0.03);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One keyframe per `video_s` entry and unbroken audio over `audio_s` seconds.
+    fn clip_packets(
+        video_s: &[f64],
+        audio_s: std::ops::Range<f64>,
+    ) -> (VideoFormatHeader, Vec<EncodedPacket>, Vec<EncodedPacket>) {
+        let (sequence_header, key_nal, _) =
+            super::mac::test_encode_synthetic_nv12(Codec::H264, 640, 360, 2_000, 30, true)
+                .expect("synthetic H.264 encode");
+        let header = VideoFormatHeader {
+            width: 640,
+            height: 360,
+            fps_num: 30,
+            fps_den: 1,
+            bitrate: 2_000_000,
+            profile: 100,
+            codec: 0,
+            sequence_header,
+        };
+        let (_pcm, aac) =
+            crate::media::audio::macos_test_resample_mix_aac_frames(48_000, 2, 0.4, 0.0, 24)
+                .expect("synthetic AAC encode");
+        let hns = |s: f64| (s * HNS_PER_SECOND as f64) as i64;
+        let packet = |track, data: &[u8], pts_hns, duration_hns| EncodedPacket {
+            track,
+            data: Arc::from(data),
+            pts_hns,
+            duration_hns,
+            keyframe: true,
+            generation: 1,
+        };
+        let video = video_s
+            .iter()
+            .map(|&t| packet(TrackKind::Video, &key_nal, hns(t), HNS_PER_SECOND / 30))
+            .collect();
+        let aac_hns = (1024 * HNS_PER_SECOND) / 48_000;
+        let audio = (hns(audio_s.start) / aac_hns..hns(audio_s.end) / aac_hns)
+            .map(|i| {
+                let data = &aac[i as usize % aac.len()];
+                packet(TrackKind::Audio, data, i * aac_hns, aac_hns)
+            })
+            .collect();
+        (header, video, audio)
+    }
+
+    fn frames(range: std::ops::Range<f64>) -> Vec<f64> {
+        let n = ((range.end - range.start) * 30.0) as usize;
+        (0..n).map(|i| range.start + i as f64 / 30.0).collect()
+    }
+
+    fn assert_mux_is_quick(name: &str, video_s: &[f64], audio_s: std::ops::Range<f64>) {
+        let (header, video, audio) = clip_packets(video_s, audio_s.clone());
+        let mic: Vec<_> = audio
+            .iter()
+            .map(|p| EncodedPacket { track: TrackKind::AudioMic, ..p.clone() })
+            .collect();
+        let out = std::env::temp_dir().join(format!("kage-{name}-{}.mp4", std::process::id()));
+        let start = Instant::now();
+        let res = super::mac::mux(&out, &header, &video, &audio, &mic);
+        let took = start.elapsed();
+        println!("{name}: {res:?} after {took:?}");
+        res.expect("the clip must be saved");
+        assert!(took < Duration::from_secs(5), "saving took {took:?}");
+        let probed = crate::media::library::probe(&out).expect("probe");
+        assert!(probed.has_audio);
+        let want = video_s.last().unwrap().max(audio_s.end) as f32;
+        assert!((probed.duration_seconds - want).abs() < 0.3, "{} s, want {want} s", probed.duration_seconds);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// A still screen sends no frames, so the last frame can be much older than the last sound.
+    #[test]
+    fn macos_mux_saves_a_clip_whose_video_ends_before_the_audio() {
+        assert_mux_is_quick("video-ends-first", &frames(0.0..2.0), 0.0..20.0);
+    }
+
+    #[test]
+    fn macos_mux_saves_a_clip_whose_audio_ends_before_the_video() {
+        assert_mux_is_quick("audio-ends-first", &frames(0.0..20.0), 0.0..2.0);
+    }
+
+    #[test]
+    fn macos_mux_saves_a_clip_with_a_still_screen_in_the_middle() {
+        let mut video = frames(0.0..2.0);
+        video.extend(frames(18.0..20.0));
+        assert_mux_is_quick("still-middle", &video, 0.0..20.0);
+    }
+
+    #[test]
+    fn macos_recording_survives_a_still_screen() {
+        let mut times = frames(0.0..2.0);
+        times.extend(frames(25.0..26.0));
+        let (header, video, audio) = clip_packets(&times, 0.0..26.0);
+        let mut packets = [video, audio].concat();
+        packets.sort_by_key(|p| p.pts_hns);
+        let out = std::env::temp_dir().join(format!("kage-still-rec-{}.mp4", std::process::id()));
+        let start = Instant::now();
+        let res = super::mac::test_run_direct_writer(&out, &header, packets, true, false);
+        let took = start.elapsed();
+        println!("still-recording: {res:?} after {took:?}");
+        res.expect("the recording must be saved");
+        assert!(took < Duration::from_secs(5), "writing took {took:?}");
+        let probed = crate::media::library::probe(&out).expect("probe");
+        assert!((probed.duration_seconds - 26.0).abs() < 0.3, "{} s", probed.duration_seconds);
+        let _ = std::fs::remove_file(&out);
     }
 
     #[test]

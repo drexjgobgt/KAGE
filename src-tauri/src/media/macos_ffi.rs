@@ -156,8 +156,10 @@ extern "C" {
         seq_len: usize,
         include_audio: bool,
         include_audio_mic: bool,
+        live: bool,
         out_err: *mut *mut c_char,
     ) -> *mut c_void;
+    fn kage_mac_mp4_writer_end_track(handle: *mut c_void, track: u8);
     fn kage_mac_mp4_writer_is_ready(handle: *mut c_void, track: u8) -> bool;
 
     fn kage_mac_mp4_writer_append(
@@ -900,11 +902,13 @@ pub struct MacMp4Writer {
 unsafe impl Send for MacMp4Writer {}
 
 impl MacMp4Writer {
+    /// `live` is for packets that arrive while recording, when one track can fall silent for long.
     pub fn open(
         path: &Path,
         header: &VideoFormatHeader,
         include_audio: bool,
         include_audio_mic: bool,
+        live: bool,
     ) -> RResult<Self> {
         let c_path = path_to_cstring(path)?;
         let mut err_ptr: *mut c_char = std::ptr::null_mut();
@@ -918,6 +922,7 @@ impl MacMp4Writer {
                 header.sequence_header.len(),
                 include_audio,
                 include_audio_mic,
+                live,
                 &mut err_ptr,
             )
         };
@@ -935,6 +940,13 @@ impl MacMp4Writer {
             return false;
         }
         unsafe { kage_mac_mp4_writer_is_ready(self.handle, track) }
+    }
+
+    /// No more packets will come for this track.
+    pub fn end_track(&mut self, track: u8) {
+        if !self.handle.is_null() {
+            unsafe { kage_mac_mp4_writer_end_track(self.handle, track) }
+        }
     }
 
     pub fn append_video(

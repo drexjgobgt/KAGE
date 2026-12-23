@@ -17,6 +17,7 @@ recorded audio.
 | Mic test Raw / Denoised | `audio.rs` | `audio.rs` | E2E |
 | Clip mix: 0.707 x (system + mic), hard clamp | `audio.rs` | `KageAudioCapture.swift` | E2E: level |
 | Sounds you play are in your clips | WASAPI loopback hears KAGE | `monitor_tap.rs` hands them to the recorder | E2E, with and without the app filter |
+| Clips and recordings survive a still screen | capture repeats frames | `KageMediaMux.swift`: a finished or quiet track no longer blocks the others | `macos_mux_*`, `macos_recording_*` tests |
 | Mic permission refused | Windows privacy setting | sounds still play in headphones | E2E |
 
 ## Differences that remain
