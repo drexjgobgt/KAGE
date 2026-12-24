@@ -1400,7 +1400,15 @@ pub fn update_settings(
             && s.virtual_mic_input_device_id.is_none()
             && s.mic_device_id != prev.mic_device_id
         {
-            let _ = state.soundboard.set_virtual_mic(true, s.virtual_mic_device());
+            // Closing the old microphone can take seconds, and this command runs on the main thread.
+            let (h, mic) = (app.clone(), s.virtual_mic_device());
+            tauri::async_runtime::spawn_blocking(move || {
+                let state = h.state::<AppState>();
+                let still_on = state.settings.read().virtual_mic_enabled;
+                if still_on {
+                    let _ = state.soundboard.set_virtual_mic(true, mic);
+                }
+            });
         }
     }
     if patch.audio_app_isolation.is_some()

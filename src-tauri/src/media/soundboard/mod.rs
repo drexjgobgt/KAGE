@@ -276,10 +276,10 @@ impl SoundboardEngine {
         }
     }
 
+    /// Silences the monitor. Its thread closes the device by itself, so this never blocks.
     pub fn stop_monitor(&self) {
-        let old = self.monitor.lock().take();
-        if let Some(old) = old {
-            old.stop_and_wait();
+        if let Some(old) = self.monitor.lock().take() {
+            old.shared.stop.store(true, Ordering::Release);
         }
     }
 
@@ -354,7 +354,10 @@ impl SoundboardEngine {
 
     pub fn shutdown(&self) {
         let _ = self.set_virtual_mic(false, None);
-        self.stop_monitor();
+        let monitor = self.monitor.lock().take();
+        if let Some(monitor) = monitor {
+            monitor.stop_and_wait();
+        }
         self.cache.lock().clear();
     }
 }
