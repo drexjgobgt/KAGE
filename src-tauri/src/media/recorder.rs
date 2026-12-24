@@ -1732,6 +1732,11 @@ mod win {
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
 
+    /// Like `hr`, but says which step failed.
+    fn at(step: &'static str) -> impl FnOnce(windows::core::Error) -> RecorderError {
+        move |e| RecorderError::Win(format!("{step}: {e}"))
+    }
+
     pub(super) fn hr(e: windows::core::Error) -> RecorderError {
         RecorderError::Win(format!("{} (0x{:08X})", e.message(), e.code().0 as u32))
     }
@@ -2630,6 +2635,7 @@ mod win {
         req: &EncoderRequest,
         others: &[OtherGpu],
         routes: &[EncoderRoute],
+        inputs: &[EncoderInput],
     ) -> RResult<(HardwareEncoder, EncoderRoute)> {
         let mut failure = RecorderError::NoEncoder;
         for &route in routes {
@@ -2646,14 +2652,15 @@ mod win {
                     req.display.vram_mb,
                 ),
                 EncoderRoute::Other(i) => EncoderDevice::open(&others[i])
-                    .and_then(|target| HardwareEncoder::create_on(target, req)),
+                    .and_then(|target| HardwareEncoder::create_on(&target, req, inputs)),
             };
             match opened {
                 Ok(encoder) => {
                     log::info!(
-                        "[kage] encoding with {} on {}",
+                        "[kage] encoding with {} on {}, input {:?}",
                         encoder.info.friendly_name,
-                        encoder.info.adapter_name
+                        encoder.info.adapter_name,
+                        encoder.input
                     );
                     return Ok((encoder, route));
                 }
@@ -2670,14 +2677,31 @@ mod win {
 
     /// Carries NV12 frames from the display GPU to the encoder GPU through system memory.
     /// Each frame is read back one tick later, so the capture thread does not wait for the GPU.
+    /// How another GPU's encoder receives frames.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum EncoderInput {
+        /// Textures on the encoder's own GPU.
+        Texture,
+        /// Plain memory; the encoder uploads it. For encoders that refuse our D3D device.
+        Memory,
+    }
+
+    pub(super) const ALL_INPUTS: &[EncoderInput] = &[EncoderInput::Texture, EncoderInput::Memory];
+
+    enum Uploads {
+        Texture(ID3D11DeviceContext, Vec<ID3D11Texture2D>),
+        Memory(Vec<IMFMediaBuffer>),
+    }
+
     pub(super) struct FrameBridge {
         src_context: ID3D11DeviceContext,
-        dst_context: ID3D11DeviceContext,
+        width: usize,
+        height: usize,
         staging: [ID3D11Texture2D; 2],
         /// Timestamp of the frame that waits in the other staging texture.
         waiting_pts: Option<i64>,
         next: usize,
-        uploads: Vec<ID3D11Texture2D>,
+        uploads: Uploads,
         cur_upload: usize,
     }
 
@@ -2686,6 +2710,7 @@ mod win {
             src_device: &ID3D11Device,
             src_context: &ID3D11DeviceContext,
             dst: &EncoderDevice,
+            input: EncoderInput,
             width: u32,
             height: u32,
         ) -> RResult<Self> {
@@ -2710,12 +2735,24 @@ mod win {
                 nv12(src_device, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)
             };
             let bind = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
-            let uploads = (0..4)
-                .map(|_| nv12(&dst.device, D3D11_USAGE_DEFAULT, bind, 0))
-                .collect::<RResult<Vec<_>>>()?;
+            let uploads = match input {
+                EncoderInput::Texture => Uploads::Texture(
+                    dst.context.clone(),
+                    (0..4)
+                        .map(|_| nv12(&dst.device, D3D11_USAGE_DEFAULT, bind, 0))
+                        .collect::<RResult<_>>()?,
+                ),
+                // Reused, because the encoder may still read the last few.
+                EncoderInput::Memory => Uploads::Memory(
+                    (0..8)
+                        .map(|_| unsafe { MFCreateMemoryBuffer(width * height * 3 / 2) }.map_err(hr))
+                        .collect::<RResult<_>>()?,
+                ),
+            };
             Ok(Self {
                 src_context: src_context.clone(),
-                dst_context: dst.context.clone(),
+                width: width as usize,
+                height: height as usize,
                 staging: [read()?, read()?],
                 waiting_pts: None,
                 next: 0,
@@ -2724,12 +2761,12 @@ mod win {
             })
         }
 
-        /// Queues `frame` and returns the previous one, now on the encoder GPU.
+        /// Queues `frame` and returns the previous one, ready for the encoder.
         pub fn exchange(
             &mut self,
             frame: &ID3D11Texture2D,
             pts_hns: i64,
-        ) -> RResult<Option<(ID3D11Texture2D, i64)>> {
+        ) -> RResult<Option<(IMFMediaBuffer, i64)>> {
             unsafe {
                 self.src_context.CopyResource(&self.staging[self.next], frame);
                 self.src_context.Flush();
@@ -2738,21 +2775,57 @@ mod win {
                     return Ok(None);
                 };
 
-                let ready = &self.staging[self.next];
+                let ready = self.staging[self.next].clone();
                 let mut map = D3D11_MAPPED_SUBRESOURCE::default();
                 self.src_context
-                    .Map(ready, 0, D3D11_MAP_READ, 0, Some(&mut map))
+                    .Map(&ready, 0, D3D11_MAP_READ, 0, Some(&mut map))
                     .map_err(hr)?;
-                self.cur_upload = (self.cur_upload + 1) % self.uploads.len();
-                let upload = &self.uploads[self.cur_upload];
-                // Mapped NV12 is the luma rows, then the chroma rows, at one pitch: the layout
-                // UpdateSubresource reads.
-                self.dst_context
-                    .UpdateSubresource(upload, 0, None, map.pData, map.RowPitch, 0);
-                self.src_context.Unmap(ready, 0);
-                Ok(Some((upload.clone(), ready_pts)))
+                // Mapped NV12 is the luma rows, then the chroma rows, at one pitch.
+                let buffer = self.upload(&map);
+                self.src_context.Unmap(&ready, 0);
+                Ok(Some((buffer?, ready_pts)))
             }
         }
+
+        unsafe fn upload(&mut self, map: &D3D11_MAPPED_SUBRESOURCE) -> RResult<IMFMediaBuffer> {
+            self.cur_upload += 1;
+            match &self.uploads {
+                Uploads::Texture(context, textures) => {
+                    let texture = &textures[self.cur_upload % textures.len()];
+                    context.UpdateSubresource(texture, 0, None, map.pData, map.RowPitch, 0);
+                    // Without a flush the NVIDIA encoder may not see the new pixels.
+                    context.Flush();
+                    texture_buffer(texture)
+                }
+                Uploads::Memory(buffers) => {
+                    let buffer = &buffers[self.cur_upload % buffers.len()];
+                    let size = self.width * self.height * 3 / 2;
+                    let mut to: *mut u8 = std::ptr::null_mut();
+                    buffer.Lock(&mut to, None, None).map_err(hr)?;
+                    let from = map.pData as *const u8;
+                    for row in 0..self.height * 3 / 2 {
+                        std::ptr::copy_nonoverlapping(
+                            from.add(row * map.RowPitch as usize),
+                            to.add(row * self.width),
+                            self.width,
+                        );
+                    }
+                    buffer.Unlock().map_err(hr)?;
+                    buffer.SetCurrentLength(size as u32).map_err(hr)?;
+                    Ok(buffer.clone())
+                }
+            }
+        }
+    }
+
+    unsafe fn texture_buffer(texture: &ID3D11Texture2D) -> RResult<IMFMediaBuffer> {
+        let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, texture, 0, false).map_err(hr)?;
+        if let Ok(b2d) = buffer.cast::<IMF2DBuffer>() {
+            if let Ok(len) = b2d.GetContiguousLength() {
+                let _ = buffer.SetCurrentLength(len);
+            }
+        }
+        Ok(buffer)
     }
 
     /// Hardware encoders of `subtype` that belong to one GPU.
@@ -2846,6 +2919,66 @@ mod win {
         Ok(out)
     }
 
+    /// Encodes one second on every GPU with every kind of input, and says which step fails.
+    #[cfg(feature = "gpu-test")]
+    pub(super) fn check_encoders() -> RResult<String> {
+        use std::fmt::Write as _;
+        let _mf = MfSession::new()?;
+        let gpus = list_gpus();
+        let mut out = String::new();
+        let Some(first) = gpus.first() else { return Ok(out) };
+        let display = EncoderDevice::open(first)?;
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: 1920,
+            Height: 1080,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_NV12,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let mut frame: Option<ID3D11Texture2D> = None;
+        unsafe { display.device.CreateTexture2D(&desc, None, Some(&mut frame)) }.map_err(hr)?;
+        let frame = frame.ok_or_else(|| RecorderError::Other("no frame".into()))?;
+        for gpu in &gpus {
+            for codec in [Codec::H264, Codec::Hevc] {
+                for &input in ALL_INPUTS {
+                    let req = EncoderRequest {
+                        display: &display,
+                        width: 1920,
+                        height: 1080,
+                        fps: 60,
+                        bitrate_kbps: 12_000,
+                        codec,
+                        performance_mode: false,
+                    };
+                    let run = || -> RResult<u32> {
+                        let target = EncoderDevice::open(gpu)?;
+                        let mut encoder = HardwareEncoder::create_with_input(&target, &req, input)?;
+                        let mut packets = 0;
+                        for i in 0..75i64 {
+                            encoder.drain(|_, _, _, _| packets += 1)?;
+                            if i < 60 {
+                                encoder.submit(&frame, i * 166_667, 166_667, i == 0)?;
+                            }
+                            std::thread::sleep(Duration::from_millis(8));
+                        }
+                        Ok(packets)
+                    };
+                    let result = match run() {
+                        Ok(packets) => format!("{packets} paket dari 60 frame"),
+                        Err(e) => format!("GAGAL, {e}"),
+                    };
+                    let _ = writeln!(out, "{} {codec:?} {input:?}: {result}", gpu.name);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     unsafe fn friendly_name(act: &IMFActivate) -> String {
         let mut name = PWSTR::null();
         let mut len = 0u32;
@@ -2864,7 +2997,9 @@ mod win {
         bridge: Option<FrameBridge>,
         transform: IMFTransform,
         events: Option<IMFMediaEventGenerator>,
-        _dxgi_manager: IMFDXGIDeviceManager,
+        _dxgi_manager: Option<IMFDXGIDeviceManager>,
+        /// Set when another GPU encodes.
+        pub input: Option<EncoderInput>,
         out_sample_pair: Option<(IMFSample, IMFMediaBuffer, u32)>,
         pub info: EncoderInfo,
         pub header: VideoFormatHeader,
@@ -2952,7 +3087,7 @@ mod win {
                     true,
                     codec,
                     subtype,
-                    device,
+                    Some(device),
                     width,
                     height,
                     fps,
@@ -2979,7 +3114,7 @@ mod win {
                     false,
                     Codec::H264,
                     MFVideoFormat_H264,
-                    &req.display.device,
+                    Some(&req.display.device),
                     req.width,
                     req.height,
                     req.fps,
@@ -2991,8 +3126,31 @@ mod win {
             }
         }
 
-        /// Encodes on `target` while capture stays on the display GPU.
-        pub fn create_on(target: EncoderDevice, req: &EncoderRequest) -> RResult<Self> {
+        /// Encodes on `target` while capture stays on the display GPU. Tries `inputs` in order.
+        pub fn create_on(
+            target: &EncoderDevice,
+            req: &EncoderRequest,
+            inputs: &[EncoderInput],
+        ) -> RResult<Self> {
+            let mut failure = RecorderError::NoEncoder;
+            for &input in inputs {
+                match Self::create_with_input(target, req, input) {
+                    Ok(encoder) => return Ok(encoder),
+                    Err(RecorderError::NoEncoder) => return Err(RecorderError::NoEncoder),
+                    Err(e) => {
+                        log::warn!("[kage] {} refused {input:?} input: {e}", target.name);
+                        failure = e;
+                    }
+                }
+            }
+            Err(failure)
+        }
+
+        pub fn create_with_input(
+            target: &EncoderDevice,
+            req: &EncoderRequest,
+            input: EncoderInput,
+        ) -> RResult<Self> {
             let subtype = match req.codec {
                 Codec::H264 => MFVideoFormat_H264,
                 Codec::Hevc => MFVideoFormat_HEVC,
@@ -3004,19 +3162,20 @@ mod win {
             let bridge = FrameBridge::new(
                 &req.display.device,
                 &req.display.context,
-                &target,
+                target,
+                input,
                 req.width,
                 req.height,
             )?;
             unsafe {
-                let transform: IMFTransform = act.ActivateObject().map_err(hr)?;
+                let transform: IMFTransform = act.ActivateObject().map_err(at("activate"))?;
                 let mut encoder = Self::open(
                     transform,
                     friendly,
                     true,
                     req.codec,
                     subtype,
-                    &target.device,
+                    (input == EncoderInput::Texture).then_some(&target.device),
                     req.width,
                     req.height,
                     req.fps,
@@ -3026,6 +3185,7 @@ mod win {
                     target.vram_mb,
                 )?;
                 encoder.bridge = Some(bridge);
+                encoder.input = Some(input);
                 Ok(encoder)
             }
         }
@@ -3037,7 +3197,7 @@ mod win {
             hardware: bool,
             effective_codec: Codec,
             effective_subtype: windows::core::GUID,
-            device: &ID3D11Device,
+            device: Option<&ID3D11Device>,
             width: u32,
             height: u32,
             fps: u32,
@@ -3057,27 +3217,26 @@ mod win {
                 let mut async_mode = false;
                 if let Some(a) = attrs.as_ref() {
                     if a.GetUINT32(&MF_TRANSFORM_ASYNC).unwrap_or(0) == 1 {
-                        a.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1).map_err(hr)?;
+                        a.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1).map_err(at("async unlock"))?;
                         async_mode = true;
                     }
                     let _ = a.SetUINT32(&MF_LOW_LATENCY, 1);
                     let _ = a.SetUINT32(&MF_SA_D3D11_AWARE, 1);
                 }
 
-                let mut reset_token = 0u32;
                 let mut manager: Option<IMFDXGIDeviceManager> = None;
-                MFCreateDXGIDeviceManager(&mut reset_token, &mut manager).map_err(hr)?;
-                let manager =
-                    manager.ok_or_else(|| RecorderError::Other("no dxgi manager".into()))?;
-                manager.ResetDevice(device, reset_token).map_err(hr)?;
-                let d3d_res = transform.ProcessMessage(
-                    MFT_MESSAGE_SET_D3D_MANAGER,
-                    manager.as_raw() as usize,
-                );
-                if hardware {
-                    d3d_res.map_err(hr)?;
-                } else {
-                    let _ = d3d_res;
+                if let Some(device) = device {
+                    let mut reset_token = 0u32;
+                    MFCreateDXGIDeviceManager(&mut reset_token, &mut manager).map_err(hr)?;
+                    let manager = manager
+                        .as_ref()
+                        .ok_or_else(|| RecorderError::Other("no dxgi manager".into()))?;
+                    manager.ResetDevice(device, reset_token).map_err(at("reset device"))?;
+                    let d3d_res = transform
+                        .ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize);
+                    if hardware {
+                        d3d_res.map_err(at("set D3D manager"))?;
+                    }
                 }
 
                 let out_type = MFCreateMediaType().map_err(hr)?;
@@ -3105,7 +3264,7 @@ mod win {
                         .map_err(hr)?;
                 }
                 let _ = out_type.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, fps);
-                transform.SetOutputType(0, &out_type, 0).map_err(hr)?;
+                transform.SetOutputType(0, &out_type, 0).map_err(at("output type"))?;
 
                 let in_type = MFCreateMediaType().map_err(hr)?;
                 in_type
@@ -3123,7 +3282,7 @@ mod win {
                 set_attr_size(&in_type, &MF_MT_FRAME_SIZE, width, height)?;
                 set_attr_ratio(&in_type, &MF_MT_FRAME_RATE, fps, 1)?;
                 set_attr_ratio(&in_type, &MF_MT_PIXEL_ASPECT_RATIO, 1, 1)?;
-                transform.SetInputType(0, &in_type, 0).map_err(hr)?;
+                transform.SetInputType(0, &in_type, 0).map_err(at("input type"))?;
 
                 if let Ok(codec_api) = transform.cast::<ICodecAPI>() {
                     let _ = set_codec_u32(&codec_api, &CODECAPI_AVEncCommonRateControlMode, 0);
@@ -3154,12 +3313,12 @@ mod win {
 
                 transform
                     .ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
-                    .map_err(hr)?;
+                    .map_err(at("begin streaming"))?;
                 transform
                     .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-                    .map_err(hr)?;
+                    .map_err(at("start of stream"))?;
 
-                let negotiated = transform.GetOutputCurrentType(0).map_err(hr)?;
+                let negotiated = transform.GetOutputCurrentType(0).map_err(at("current output type"))?;
                 let mut sequence_header = Vec::new();
                 if let Ok(size) = negotiated.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER) {
                     if size > 0 {
@@ -3193,6 +3352,7 @@ mod win {
 
                 Ok(Self {
                     bridge: None,
+                    input: None,
                     transform,
                     events,
                     _dxgi_manager: manager,
@@ -3245,28 +3405,17 @@ mod win {
                 let mut pts_hns = pts_hns;
                 let mut bridged = None;
                 if let Some(bridge) = self.bridge.as_mut() {
-                    let Some((tex, pts)) = bridge.exchange(texture, pts_hns)? else {
+                    let Some((buffer, pts)) = bridge.exchange(texture, pts_hns)? else {
                         // The first frame waits one tick; a new encoder starts on a keyframe.
                         return Ok(true);
                     };
-                    bridged = Some(tex);
+                    bridged = Some(buffer);
                     pts_hns = pts;
                 }
-                let texture = bridged.as_ref().unwrap_or(texture);
-
-                let buffer = MFCreateDXGISurfaceBuffer(
-                    &ID3D11Texture2D::IID,
-                    texture,
-                    0,
-                    false,
-                )
-                .map_err(hr)?;
-
-                if let Ok(b2d) = buffer.cast::<IMF2DBuffer>() {
-                    if let Ok(len) = b2d.GetContiguousLength() {
-                        let _ = buffer.SetCurrentLength(len);
-                    }
-                }
+                let buffer = match bridged {
+                    Some(buffer) => buffer,
+                    None => texture_buffer(texture)?,
+                };
 
                 let sample = MFCreateSample().map_err(hr)?;
                 sample.AddBuffer(&buffer).map_err(hr)?;
@@ -3920,6 +4069,11 @@ mod win {
         // Set when another GPU fails or falls behind: encoding stays on the display GPU until the
         // engine is started again.
         let mut other_gpu_failed = false;
+        let mut other_gpu_inputs = ALL_INPUTS;
+        #[cfg(feature = "gpu-test")]
+        if std::env::var("KAGE_ENCODER_INPUT").is_ok_and(|v| v == "memory") {
+            other_gpu_inputs = &[EncoderInput::Memory];
+        }
 
         'outer: while !shared.stop_requested.load(Ordering::Acquire) {
             let mut gfx = match GraphicsStack::create(cfg.monitor_index) {
@@ -4038,7 +4192,7 @@ mod win {
                 codec: cfg.codec,
                 performance_mode: cfg.performance_mode,
             };
-            let mut opened = open_gpu_encoder(&request(dst_w, dst_h), &others, &routes);
+            let mut opened = open_gpu_encoder(&request(dst_w, dst_h), &others, &routes, other_gpu_inputs);
             let refused_size = matches!(&opened, Err(e) if !matches!(e, RecorderError::NoEncoder));
             if refused_size && (dst_w % 16 != 0 || dst_h % 16 != 0) {
                 // Some H.264 hardware MFTs reject widths/heights not divisible by 16.
@@ -4060,7 +4214,7 @@ mod win {
                 )
                 .and_then(|c| {
                     converter = c;
-                    open_gpu_encoder(&request(dst_w, dst_h), &others, &routes)
+                    open_gpu_encoder(&request(dst_w, dst_h), &others, &routes, other_gpu_inputs)
                 });
             }
             // A GPU encoder that fails may only be busy, so the CPU takes over after a few tries.
@@ -4529,7 +4683,12 @@ mod win {
                     }
 
                     if consecutive_encode_failures >= 60 {
-                        other_gpu_failed |= on_other_gpu;
+                        // An encoder that opened but never works may still take plain memory.
+                        match encoder.input {
+                            Some(EncoderInput::Texture) => other_gpu_inputs = &[EncoderInput::Memory],
+                            Some(EncoderInput::Memory) => other_gpu_failed = true,
+                            None => {}
+                        }
                         log::warn!(
                             "[kage] encoder stalled ({consecutive_encode_failures}); rebuilding capture pipeline"
                         );
@@ -5520,6 +5679,11 @@ pub(crate) fn count_refused_displays() -> u32 {
 #[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
 pub fn describe_encoders() -> String {
     win::describe_encoders().unwrap_or_else(|e| format!("error: {e}"))
+}
+
+#[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
+pub fn check_encoders() -> String {
+    win::check_encoders().unwrap_or_else(|e| format!("error: {e}"))
 }
 
 pub fn process_rss_bytes() -> u64 {
@@ -6562,7 +6726,7 @@ mod encoder_route_tests {
 mod win_gpu_tests {
     use super::win::{
         open_gpu_encoder, other_gpus, ColorConverter, EncoderDevice, EncoderRequest, FrameBridge,
-        HardwareEncoder, MfSession,
+        HardwareEncoder, EncoderInput, MfSession, ALL_INPUTS,
     };
     use super::*;
     use windows::core::Interface;
@@ -6573,6 +6737,7 @@ mod win_gpu_tests {
     use windows::Win32::Graphics::Direct3D11::*;
     use windows::Win32::Graphics::Dxgi::Common::*;
     use windows::Win32::Graphics::Dxgi::*;
+    use windows::Win32::Media::MediaFoundation::IMFDXGIBuffer;
 
     fn create_test_d3d11() -> Option<(ID3D11Device, ID3D11DeviceContext, String, u64)> {
         unsafe {
@@ -6716,9 +6881,10 @@ mod win_gpu_tests {
         let routes = encoder_routes(EncoderGpu::Display, true, &integrated, false);
         assert_eq!(routes[0], EncoderRoute::Display);
 
-        for codec in [Codec::H264, Codec::Hevc] {
+        let cases = [Codec::H264, Codec::Hevc].into_iter().flat_map(|c| ALL_INPUTS.iter().map(move |&i| (c, i)));
+        for (codec, input) in cases {
             let (mut encoder, route) =
-                match open_gpu_encoder(&request(&display, codec), &others, &routes) {
+                match open_gpu_encoder(&request(&display, codec), &others, &routes, &[input]) {
                     Ok(o) => o,
                     // This PC has no GPU encoder at all.
                     Err(RecorderError::NoEncoder) => return,
@@ -6726,9 +6892,10 @@ mod win_gpu_tests {
                 };
             assert!(matches!(route, EncoderRoute::Other(_)), "{route:?}");
             assert!(encoder.info.hardware);
+            assert_eq!(encoder.input, Some(input));
             assert_ne!(encoder.info.adapter_name, display.name);
             let (packets, keys) = encode_frames(&mut encoder, &display);
-            assert!(packets >= 50 && keys >= 1, "{codec:?}: {packets} packets, {keys} keyframes");
+            assert!(packets >= 50 && keys >= 1, "{codec:?} {input:?}: {packets} packets, {keys} keyframes");
         }
     }
 
@@ -6736,7 +6903,7 @@ mod win_gpu_tests {
     fn the_cpu_encodes_only_when_no_gpu_is_left() {
         let _mf = MfSession::new().expect("media foundation");
         let display = warp_display();
-        let opened = open_gpu_encoder(&request(&display, Codec::Hevc), &[], &[]);
+        let opened = open_gpu_encoder(&request(&display, Codec::Hevc), &[], &[], ALL_INPUTS);
         assert!(matches!(opened, Err(RecorderError::NoEncoder)));
 
         let mut encoder =
@@ -6755,14 +6922,15 @@ mod win_gpu_tests {
         let (warp, warp_ctx) = warp_device();
         let target = EncoderDevice { device, context, luid: Default::default(), name, vram_mb };
 
-        for (w, h) in [(1920u32, 1080u32), (1366, 768), (1280, 962)] {
+        let sizes = [(1920u32, 1080u32), (1366, 768), (1280, 962)];
+        for (input, (w, h)) in ALL_INPUTS.iter().flat_map(|&i| sizes.map(|s| (i, s))) {
             // Luma and chroma differ per frame, row and column, so a shifted plane cannot pass.
             let pixels = |frame: u32| -> Vec<u8> {
                 (0..w * h * 3 / 2)
                     .map(|i| ((i % w) * 3 + (i / w) * 7 + frame * 31 + u32::from(i >= w * h) * 101) as u8)
                     .collect()
             };
-            let mut bridge = FrameBridge::new(&warp, &warp_ctx, &target, w, h).expect("bridge");
+            let mut bridge = FrameBridge::new(&warp, &warp_ctx, &target, input, w, h).expect("bridge");
             let src = nv12_texture(&warp, w, h, D3D11_USAGE_DEFAULT, 0);
             let read = nv12_texture(&target.device, w, h, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0 as u32);
 
@@ -6772,13 +6940,31 @@ mod win_gpu_tests {
                     warp_ctx.UpdateSubresource(&src, 0, None, data.as_ptr().cast(), w, 0);
                     bridge.exchange(&src, i64::from(frame) * 100).expect("exchange")
                 };
-                let Some((tex, pts)) = got else {
+                let Some((buffer, pts)) = got else {
                     assert_eq!(frame, 0, "only the first frame has nothing before it");
                     continue;
                 };
                 assert_eq!(pts, i64::from(frame - 1) * 100, "a frame keeps its own timestamp");
                 let expected = pixels(frame - 1);
+                if input == EncoderInput::Memory {
+                    let mut ptr: *mut u8 = std::ptr::null_mut();
+                    let mut len = 0u32;
+                    unsafe {
+                        buffer.Lock(&mut ptr, None, Some(&mut len)).unwrap();
+                        let got = std::slice::from_raw_parts(ptr, len as usize);
+                        assert!(got == expected, "{w}x{h} frame {frame} in memory");
+                        buffer.Unlock().unwrap();
+                    }
+                    continue;
+                }
                 unsafe {
+                    let mut raw = std::ptr::null_mut();
+                    buffer
+                        .cast::<IMFDXGIBuffer>()
+                        .unwrap()
+                        .GetResource(&ID3D11Texture2D::IID, &mut raw)
+                        .unwrap();
+                    let tex = ID3D11Texture2D::from_raw(raw);
                     target.context.CopyResource(&read, &tex);
                     let mut map = D3D11_MAPPED_SUBRESOURCE::default();
                     target.context.Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut map)).unwrap();

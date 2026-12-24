@@ -19,7 +19,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::media::recorder::{
-    describe_encoders, enumerate_monitors, CaptureEngine, EncoderGpu, RecorderConfig,
+    check_encoders, describe_encoders, enumerate_monitors, CaptureEngine, EncoderGpu, RecorderConfig,
 };
 
 type Averages = BTreeMap<String, f64>;
@@ -173,6 +173,8 @@ fn run(quick: bool, gpu_note: &str) -> Result<(), String> {
     let mut out = String::new();
     describe_machine(&mut out);
     let _ = writeln!(out, "Pilihan GPU Windows: {gpu_note}");
+
+    let _ = writeln!(out, "\n== Uji encoder ==\n{}", check_encoders());
 
     let engine = CaptureEngine::new();
     let clips = std::env::temp_dir().join("kage-gpu-test");
@@ -508,6 +510,11 @@ unsafe fn thread_name(h: HANDLE) -> String {
 }
 
 fn other_kage_running() -> bool {
+    // The tester itself can also run as the normal app, under this file's own name.
+    let own = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
         let mut entry = PROCESSENTRY32W {
@@ -518,7 +525,8 @@ fn other_kage_running() -> bool {
         let mut more = Process32FirstW(snap, &mut entry).is_ok();
         while more {
             let name = String::from_utf16_lossy(&entry.szExeFile);
-            found |= name.trim_end_matches('\0').eq_ignore_ascii_case("kage.exe")
+            let name = name.trim_end_matches('\0');
+            found |= (name.eq_ignore_ascii_case("kage.exe") || name.eq_ignore_ascii_case(&own))
                 && entry.th32ProcessID != std::process::id();
             more = Process32NextW(snap, &mut entry).is_ok();
         }
