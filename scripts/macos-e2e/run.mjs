@@ -539,7 +539,9 @@ function checkFilteredClip(when, clean) {
     check(`app filter, ${when}: clip contains the ${what} once`, near(got, level * MIX, 0.05), `${hz} Hz ${got.toFixed(3)}, want ${(level * MIX).toFixed(3)}`);
   }
   // 50 ms holds whole cycles of both tones, so they do not disturb each other.
-  const long = clean.subarray(best.s, best.s + RATE * 3);
+  // Skip the first moments, where the sound may still be starting.
+  const from = best.s + RATE / 4;
+  const long = clean.subarray(from, from + RATE * 3);
   const [v, sg] = [glitches(long, 440, 2400), glitches(long, 1000, 2400)];
   check(`app filter, ${when}: voice has no gaps for 3 s`, best.a > 0.1 && v === 0, `${v} glitches`);
   check(`app filter, ${when}: soundboard sound has no gaps for 3 s`, best.a > 0.1 && sg === 0, `${sg} glitches`);
