@@ -125,6 +125,7 @@ jobs:
             ### Good to know
             - Encoding on a second GPU is new. If recording misbehaves on a laptop with two GPUs, set **Encoder GPU** to the display GPU and please open an issue.
             - While a macOS permission dialog is open, macOS can pause all sound. It continues after you answer.
+            - **Known issue on macOS 26**: KAGE can stop responding for a minute or more if the macOS audio service itself crashes or restarts. We only saw this on test machines where we killed that service on purpose. If it happens, force quit KAGE and open it again.
 
             ### Downloads
             - **Windows (64-bit)**: `KAGE___VERSION___x64-setup.exe` (NSIS installer), `KAGE___VERSION___x64_en-US.msi`, or standalone `kage_windows_x64.exe`.
