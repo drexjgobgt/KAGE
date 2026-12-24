@@ -2878,6 +2878,64 @@ mod win {
         }
     }
 
+    /// The first hardware encoder of `subtype` from the vendor of the named GPU.
+    unsafe fn encoder_by_vendor(
+        adapter_name: &str,
+        subtype: windows::core::GUID,
+    ) -> RResult<Option<(IMFActivate, String)>> {
+        let in_info = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: MFVideoFormat_NV12,
+        };
+        let out_info = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: subtype,
+        };
+
+        let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
+        let mut count: u32 = 0;
+        MFTEnumEx(
+            MFT_CATEGORY_VIDEO_ENCODER,
+            MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
+            Some(&in_info),
+            Some(&out_info),
+            &mut activates,
+            &mut count,
+        )
+        .map_err(hr)?;
+
+        let desired_vendor = EncoderVendor::from_friendly_name(adapter_name);
+        let mut chosen: Option<(IMFActivate, String, EncoderVendor)> = None;
+        if count > 0 && !activates.is_null() {
+            let slice = std::slice::from_raw_parts_mut(activates, count as usize);
+            for slot in slice.iter_mut() {
+                if let Some(act) = slot.take() {
+                    let friendly = friendly_name(&act);
+                    let mft_vendor = EncoderVendor::from_friendly_name(&friendly);
+                    // Another vendor's encoder cannot read textures from this GPU.
+                    let known = |v| v != EncoderVendor::MediaFoundationSoftware;
+                    if known(mft_vendor) && known(desired_vendor) && mft_vendor != desired_vendor {
+                        continue;
+                    }
+                    let chosen_is_desired = chosen
+                        .as_ref()
+                        .map(|(_, _, v)| *v == desired_vendor)
+                        .unwrap_or(false);
+                    if chosen.is_none()
+                        || (mft_vendor == desired_vendor && !chosen_is_desired)
+                    {
+                        chosen = Some((act, friendly, mft_vendor));
+                    }
+                    // Non-selected `act` drops right here instead of leaking!
+                }
+            }
+            windows::Win32::System::Com::CoTaskMemFree(Some(
+                activates as *const std::ffi::c_void,
+            ));
+        }
+        Ok(chosen.map(|(act, name, _)| (act, name)))
+    }
+
     /// Every GPU with its driver, and the encoders Windows lists for it.
     #[cfg(feature = "gpu-test")]
     pub(super) fn describe_encoders() -> RResult<String> {
@@ -3028,58 +3086,8 @@ mod win {
                     Codec::Hevc => MFVideoFormat_HEVC,
                 };
 
-                let in_info = MFT_REGISTER_TYPE_INFO {
-                    guidMajorType: MFMediaType_Video,
-                    guidSubtype: MFVideoFormat_NV12,
-                };
-                let out_info = MFT_REGISTER_TYPE_INFO {
-                    guidMajorType: MFMediaType_Video,
-                    guidSubtype: subtype,
-                };
-
-                let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
-                let mut count: u32 = 0;
-                MFTEnumEx(
-                    MFT_CATEGORY_VIDEO_ENCODER,
-                    MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
-                    Some(&in_info),
-                    Some(&out_info),
-                    &mut activates,
-                    &mut count,
-                )
-                .map_err(hr)?;
-
-                let desired_vendor = EncoderVendor::from_friendly_name(adapter_name);
-                let mut chosen: Option<(IMFActivate, String, EncoderVendor)> = None;
-                if count > 0 && !activates.is_null() {
-                    let slice = std::slice::from_raw_parts_mut(activates, count as usize);
-                    for slot in slice.iter_mut() {
-                        if let Some(act) = slot.take() {
-                            let friendly = friendly_name(&act);
-                            let mft_vendor = EncoderVendor::from_friendly_name(&friendly);
-                            // Another vendor's encoder cannot read textures from this GPU.
-                            let known = |v| v != EncoderVendor::MediaFoundationSoftware;
-                            if known(mft_vendor) && known(desired_vendor) && mft_vendor != desired_vendor {
-                                continue;
-                            }
-                            let chosen_is_desired = chosen
-                                .as_ref()
-                                .map(|(_, _, v)| *v == desired_vendor)
-                                .unwrap_or(false);
-                            if chosen.is_none()
-                                || (mft_vendor == desired_vendor && !chosen_is_desired)
-                            {
-                                chosen = Some((act, friendly, mft_vendor));
-                            }
-                            // Non-selected `act` drops right here instead of leaking!
-                        }
-                    }
-                    windows::Win32::System::Com::CoTaskMemFree(Some(
-                        activates as *const std::ffi::c_void,
-                    ));
-                }
-
-                let (act, friendly, _) = chosen.ok_or(RecorderError::NoEncoder)?;
+                let (act, friendly) =
+                    encoder_by_vendor(adapter_name, subtype)?.ok_or(RecorderError::NoEncoder)?;
                 let transform: IMFTransform = act.ActivateObject().map_err(hr)?;
                 Self::open(
                     transform,
@@ -3155,10 +3163,35 @@ mod win {
                 Codec::H264 => MFVideoFormat_H264,
                 Codec::Hevc => MFVideoFormat_HEVC,
             };
-            let (act, friendly) = enum_encoders_on(target.luid, subtype)?
-                .into_iter()
-                .next()
-                .ok_or(RecorderError::NoEncoder)?;
+            // Some drivers only work through one of Windows' two encoder lists.
+            let mut candidates = enum_encoders_on(target.luid, subtype).unwrap_or_default();
+            candidates.truncate(1);
+            candidates.extend(unsafe { encoder_by_vendor(&target.name, subtype) }.ok().flatten());
+
+            let mut failure = RecorderError::NoEncoder;
+            for (act, friendly) in candidates {
+                match Self::activate_on(target, req, input, &act, friendly) {
+                    Ok(encoder) => return Ok(encoder),
+                    Err(e) => {
+                        failure = e;
+                        let _ = unsafe { act.ShutdownObject() };
+                    }
+                }
+            }
+            Err(failure)
+        }
+
+        fn activate_on(
+            target: &EncoderDevice,
+            req: &EncoderRequest,
+            input: EncoderInput,
+            act: &IMFActivate,
+            friendly: String,
+        ) -> RResult<Self> {
+            let subtype = match req.codec {
+                Codec::H264 => MFVideoFormat_H264,
+                Codec::Hevc => MFVideoFormat_HEVC,
+            };
             let bridge = FrameBridge::new(
                 &req.display.device,
                 &req.display.context,
@@ -3221,7 +3254,9 @@ mod win {
                         async_mode = true;
                     }
                     let _ = a.SetUINT32(&MF_LOW_LATENCY, 1);
-                    let _ = a.SetUINT32(&MF_SA_D3D11_AWARE, 1);
+                    if device.is_some() {
+                        let _ = a.SetUINT32(&MF_SA_D3D11_AWARE, 1);
+                    }
                 }
 
                 let mut manager: Option<IMFDXGIDeviceManager> = None;
@@ -4279,6 +4314,7 @@ mod win {
             let mut consecutive_acquire_errors = 0u32;
             let mut consecutive_convert_errors = 0u32;
             let mut consecutive_encode_failures = 0u32;
+            let mut frames_without_output = 0u32;
 
             loop {
                 if shared.stop_requested.load(Ordering::Acquire) {
@@ -4682,7 +4718,15 @@ mod win {
                         consecutive_encode_failures = consecutive_encode_failures.saturating_add(1);
                     }
 
-                    if consecutive_encode_failures >= 60 {
+                    if !packet_batch.is_empty() {
+                        frames_without_output = 0;
+                    } else if accepted {
+                        frames_without_output += 1;
+                    }
+                    // Another GPU's encoder can take frames and still never return any video.
+                    let silent = on_other_gpu && frames_without_output >= 120;
+
+                    if silent || consecutive_encode_failures >= 60 {
                         // An encoder that opened but never works may still take plain memory.
                         match encoder.input {
                             Some(EncoderInput::Texture) => other_gpu_inputs = &[EncoderInput::Memory],
@@ -4690,7 +4734,7 @@ mod win {
                             None => {}
                         }
                         log::warn!(
-                            "[kage] encoder stalled ({consecutive_encode_failures}); rebuilding capture pipeline"
+                            "[kage] encoder stalled ({consecutive_encode_failures} failures, {frames_without_output} frames without output); rebuilding capture pipeline"
                         );
                         shared.device_resets.fetch_add(1, Ordering::Relaxed);
                         shared.generation.fetch_add(1, Ordering::AcqRel);
