@@ -238,8 +238,7 @@ pub struct HalDevice {
     pub name: String,
 }
 
-/// Every device that has both an input and an output side, which is what a virtual cable is.
-pub fn duplex_devices() -> Vec<HalDevice> {
+fn device_ids() -> Vec<AudioObjectID> {
     let addr = PropertyAddress {
         selector: PROP_DEVICES,
         scope: SCOPE_GLOBAL,
@@ -265,7 +264,13 @@ pub fn duplex_devices() -> Vec<HalDevice> {
         }
     }
     ids.truncate(size as usize / 4);
-    ids.into_iter()
+    ids
+}
+
+/// Every device that has both an input and an output side, which is what a virtual cable is.
+pub fn duplex_devices() -> Vec<HalDevice> {
+    device_ids()
+        .into_iter()
         .filter(|&id| channel_count(id, SCOPE_INPUT) > 0 && channel_count(id, SCOPE_OUTPUT) > 0)
         .filter_map(|id| {
             Some(HalDevice {
@@ -529,8 +534,54 @@ fn new_unit(sub_kind: &[u8; 4]) -> Result<AudioUnit, String> {
     Ok(unit)
 }
 
+/// Set when a device was lost, until macOS has finished removing it.
+static DEVICE_LOST: AtomicBool = AtomicBool::new(false);
+
+/// Closing a unit while macOS removes its device deadlocks inside CoreAudio, and the app's main
+/// thread soon waits on the same lock. So wait until the device list has stopped changing.
+fn wait_for_device_removal() {
+    const POLL: Duration = Duration::from_millis(50);
+    if !DEVICE_LOST.load(Ordering::Acquire) {
+        return;
+    }
+    let started = Instant::now();
+    let mut quiet = QuietList::new(started);
+    while !quiet.settled(device_ids(), Instant::now()) && started.elapsed() < QuietList::GIVE_UP {
+        std::thread::sleep(POLL);
+    }
+    DEVICE_LOST.store(false, Ordering::Release);
+}
+
+/// Tells when a list of devices has stayed the same for a while.
+struct QuietList {
+    ids: Vec<AudioObjectID>,
+    since: Instant,
+}
+
+impl QuietList {
+    const QUIET: Duration = Duration::from_millis(1500);
+    const GIVE_UP: Duration = Duration::from_secs(8);
+
+    fn new(now: Instant) -> Self {
+        Self {
+            ids: Vec::new(),
+            since: now,
+        }
+    }
+
+    /// An empty list means the audio service itself is restarting.
+    fn settled(&mut self, ids: Vec<AudioObjectID>, now: Instant) -> bool {
+        if ids != self.ids || ids.is_empty() {
+            self.ids = ids;
+            self.since = now;
+        }
+        now - self.since >= Self::QUIET
+    }
+}
+
 /// Stop returns only after the last callback, so callback state may be freed afterwards.
 fn dispose_unit(unit: AudioUnit) {
+    wait_for_device_removal();
     unsafe {
         AudioOutputUnitStop(unit);
         AudioUnitUninitialize(unit);
@@ -583,6 +634,14 @@ impl Health {
     }
 
     fn check(&mut self, count: u64, probe: impl FnOnce() -> bool) -> bool {
+        let alive = self.is_healthy(count, probe);
+        if !alive {
+            DEVICE_LOST.store(true, Ordering::Release);
+        }
+        alive
+    }
+
+    fn is_healthy(&mut self, count: u64, probe: impl FnOnce() -> bool) -> bool {
         let now = Instant::now();
         if count != self.last_count {
             self.last_count = count;
@@ -848,6 +907,19 @@ mod tests {
                 assert_eq!(v, expected);
             }
         }
+    }
+
+    #[test]
+    fn device_list_settles_only_after_it_stops_changing() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut quiet = QuietList::new(t0);
+        assert!(!quiet.settled(vec![1, 2], at(0)));
+        assert!(!quiet.settled(vec![1, 2], at(1400)));
+        assert!(!quiet.settled(vec![], at(1450)), "the audio service went away");
+        assert!(!quiet.settled(vec![], at(4000)));
+        assert!(!quiet.settled(vec![3, 4], at(4100)));
+        assert!(quiet.settled(vec![3, 4], at(5600)));
     }
 
     #[test]
