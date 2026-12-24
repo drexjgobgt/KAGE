@@ -554,6 +554,33 @@ async function clipRepeat() {
   }
 }
 
+/** Restarts the audio service again and again. Runs only when named in KAGE_E2E_ONLY. */
+async function recoveryStress() {
+  const end = now() + 11 * 60;
+  let kills = 0;
+  let frozen = 0;
+  while (now() < end) {
+    await withApp({}, async (p) => {
+      const log = join(work, `app${runs}.log`);
+      const presses = () => readFileSync(log, "utf8").split("alt+Digit1").length;
+      while (now() < end) {
+        spawnSync("sudo", ["killall", "coreaudiod"]);
+        kills++;
+        // launchd delays the next start of a service that ran for less than 10 s.
+        await sleep(11);
+        const before = presses();
+        key("1");
+        await sleep(1.5);
+        if (presses() > before) continue;
+        frozen++;
+        spawnSync("sample", [String(p.pid), "1", "-mayDie", "-file", join(work, `norecovery${runs}.txt`)]);
+        return;
+      }
+    });
+  }
+  check("KAGE keeps responding while the audio service restarts", kills > 0 && frozen === 0, `${frozen} freezes in ${kills} restarts`);
+}
+
 async function micTest() {
   if (!micTestBin || !existsSync(micTestBin)) return;
   const rec = startRec(18, [PHONES]);
@@ -607,8 +634,8 @@ async function soak() {
 }
 
 const audio = [voiceAndSounds, denoise, micTest, cableAsSpeakers, micDenied, savedClip, recovery];
-const only = process.env.KAGE_E2E_ONLY?.split(",");
-const chosen = only ? [...audio, clipRepeat, recoveryRepeat].filter((s) => only.includes(s.name)) : audio;
+const only = process.env.KAGE_E2E_ONLY ? process.env.KAGE_E2E_ONLY.split(",") : null;
+const chosen = only ? [...audio, clipRepeat, recoveryRepeat, recoveryStress].filter((s) => only.includes(s.name)) : audio;
 for (const scenario of process.env.SOAK_MINUTES ? [soak] : chosen) {
   console.log(`\n== ${scenario.name}`);
   try {
