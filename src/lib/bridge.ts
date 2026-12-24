@@ -123,6 +123,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   targetFps: 60,
   bitrateKbps: 12_000,
   codec: "h264",
+  encoderGpu: "auto",
   monitorIndex: 0,
   captureSystemAudio: true,
   captureMicrophone: false,
@@ -796,6 +797,7 @@ export const kage = {
     if (patch.targetFps !== undefined) sim.targetFps = patch.targetFps;
     if (patch.bitrateKbps !== undefined) sim.bitrateKbps = patch.bitrateKbps;
     if (patch.codec !== undefined) sim.codec = patch.codec;
+    if (patch.encoderGpu !== undefined) sim.encoderGpu = patch.encoderGpu;
     if (patch.performanceMode !== undefined) sim.performanceMode = patch.performanceMode;
     if (patch.captureSystemAudio !== undefined) sim.audioSystem = patch.captureSystemAudio;
     if (patch.captureMicrophone !== undefined) sim.audioMic = patch.captureMicrophone;

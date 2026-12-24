@@ -9,6 +9,7 @@ import {
   getMicDenoisePresetPatch,
   getPendingRestartInfo,
   getSaveReplayDisabledReason,
+  isEncodingOnCpu,
   normalizeCodec,
   resolveActiveConfigSource,
   resolveMicDenoisePreset,
@@ -32,6 +33,9 @@ function makeStats(overrides: Partial<EngineStats> = {}): EngineStats {
     bitrate_kbps: 12_000,
     performance_mode: true,
     integrated_gpu: false,
+    encoder_gpu: "auto",
+    display_adapter: "NVIDIA GeForce RTX 4070",
+    display_vram_mb: 12288,
     capture_fps: 60,
     buffer_seconds: 60,
     buffered_seconds: 25,
@@ -116,6 +120,18 @@ describe("configState", () => {
     expect(info.reasons).toEqual([]);
   });
 
+  it("asks for a restart when the encoder GPU choice changes", () => {
+    const info = getPendingRestartInfo(makeSettings({ encoderGpu: "display" }), makeStats());
+    expect(info.reasons).toEqual(["Encoder GPU"]);
+  });
+
+  it("reports CPU encoding only while the engine really encodes on the CPU", () => {
+    const cpu = { ...makeStats().encoder, hardware: false };
+    expect(isEncodingOnCpu(makeStats())).toBe(false);
+    expect(isEncodingOnCpu(makeStats({ encoder: cpu }))).toBe(true);
+    expect(isEncodingOnCpu(makeStats({ encoder: cpu, state: "idle" }))).toBe(false);
+  });
+
   it("respects Game Mode caps when checking restart requirements on dGPU and iGPU", () => {
     // dGPU with Game Mode ON caps 120 fps -> 60 fps
     const dgpuSettings = makeSettings({ targetFps: 120, performanceMode: true });
@@ -173,9 +189,10 @@ describe("configState", () => {
         friendly_name: "Intel QSV",
         codec: "H.264",
         hardware: true,
-        adapter_name: "Intel(R) Iris(R) Xe Graphics",
-        dedicated_vram_mb: 128,
+        adapter_name: "NVIDIA GeForce RTX 4070",
+        dedicated_vram_mb: 12288,
       },
+      display_adapter: "Intel(R) Iris(R) Xe Graphics",
     });
     const rec = getIgpuRecommendation(igpuStats, makeSettings({ performanceMode: false }), []);
     expect(rec.show).toBe(true);

@@ -11,6 +11,7 @@ import type {
   ClipMetadata,
   EngineStats,
   EngineStateName,
+  EncoderGpu,
   ForegroundGame,
   MicMeterSnapshot,
   MicTestMode,
@@ -90,6 +91,8 @@ export class SimEngine {
   targetFps = FPS;
   bitrateKbps = 12_000;
   codec: "h264" | "hevc" = "h264";
+  encoderGpu: EncoderGpu = "auto";
+  private liveEncoderGpu: EncoderGpu = "auto";
   performanceMode = true;
   audioSystem = true;
   audioMic = false;
@@ -288,6 +291,7 @@ export class SimEngine {
     this.liveTargetFps = this.performanceMode ? Math.min(this.targetFps, 60) : this.targetFps;
     this.liveBitrateKbps = this.bitrateKbps;
     this.liveCodec = this.codec;
+    this.liveEncoderGpu = this.encoderGpu;
     this.liveAudioSystem = this.audioSystem;
     this.liveAudioMic = this.audioMic;
 
@@ -632,6 +636,9 @@ export class SimEngine {
       bitrate_kbps: this.liveBitrateKbps,
       performance_mode: this.livePerformanceMode,
       integrated_gpu: false,
+      encoder_gpu: this.liveEncoderGpu,
+      display_adapter: "Simulated RTX Adapter",
+      display_vram_mb: 8192,
       capture_fps: this.running ? this.measuredFps || this.liveTargetFps : 0,
       buffer_seconds: this.bufferSeconds,
       buffered_seconds: buffered,

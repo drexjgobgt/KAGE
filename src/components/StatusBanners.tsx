@@ -44,6 +44,30 @@ export function RestartEngineBanner({
   );
 }
 
+export function CpuEncoderBanner({ show }: { show: boolean }) {
+  if (!show) return null;
+
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2.5 rounded-[12px] border border-[#F5B971]/60 bg-[#1B1610] px-4 py-3 text-xs"
+    >
+      <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border border-[#F5B971]/45 bg-[#15110C] text-[#F5B971]">
+        <IconShield className="h-3.5 w-3.5" />
+      </div>
+      <div className="min-w-0">
+        <div className="font-semibold text-[#F3ECE4]">
+          Your CPU is encoding the video, so games may run slower
+        </div>
+        <div className="mt-0.5 text-[11px] text-[#B5AA9F]">
+          KAGE found no working video encoder on any GPU. Update your graphics driver, then restart
+          the engine. Until then, a lower frame rate and Game Mode reduce the load.
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function IgpuGameModeBanner({
   recommendation,
   busy,

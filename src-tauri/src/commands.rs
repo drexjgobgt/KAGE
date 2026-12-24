@@ -1056,6 +1056,7 @@ pub struct SettingsPatch {
     pub target_fps: Option<u32>,
     pub bitrate_kbps: Option<u32>,
     pub codec: Option<Codec>,
+    pub encoder_gpu: Option<crate::media::recorder::EncoderGpu>,
     pub monitor_index: Option<u32>,
     pub capture_system_audio: Option<bool>,
     pub capture_microphone: Option<bool>,
@@ -1156,6 +1157,9 @@ pub fn update_settings(
     }
     if let Some(v) = patch.codec {
         s.codec = v;
+    }
+    if let Some(v) = patch.encoder_gpu {
+        s.encoder_gpu = v;
     }
     if let Some(v) = patch.monitor_index {
         s.monitor_index = v;

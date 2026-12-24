@@ -112,9 +112,12 @@ impl Codec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EncoderGpu {
+    /// The discrete GPU when an integrated one drives the display and the PC is on mains power,
+    /// otherwise the display GPU.
     #[default]
+    Auto,
     Display,
-    /// The strongest other GPU. Every frame is copied to it through system memory.
+    /// The discrete GPU, also on battery. Every frame is copied to it through system memory.
     Discrete,
     /// The display GPU, but through the same copy, to measure what the copy costs.
     #[cfg(feature = "gpu-test")]
@@ -169,7 +172,7 @@ impl Default for RecorderConfig {
             performance_mode: false,
             bitrate_kbps: 12_000,
             codec: Codec::H264,
-            encoder_gpu: EncoderGpu::Display,
+            encoder_gpu: EncoderGpu::Auto,
             monitor_index: 0,
             capture_system_audio: true,
             capture_microphone: false,
@@ -208,6 +211,10 @@ pub struct EngineStats {
     pub bitrate_kbps: u32,
     pub performance_mode: bool,
     pub integrated_gpu: bool,
+    pub encoder_gpu: EncoderGpu,
+    /// GPU that drives the captured display. `encoder.adapter_name` is the GPU that encodes.
+    pub display_adapter: String,
+    pub display_vram_mb: u64,
     pub capture_fps: f32,
     pub buffer_seconds: u32,
     pub buffered_seconds: f32,
@@ -667,6 +674,7 @@ struct SharedState {
     effective_target_fps: RwLock<u32>,
     effective_bitrate_kbps: RwLock<u32>,
     integrated_gpu: RwLock<bool>,
+    display_adapter: RwLock<(String, u64)>,
     audio_drift_tenths_ms: Arc<AtomicI32>,
     ring: Arc<Mutex<RollingRingBuffer>>,
     recording_active: AtomicBool,
@@ -700,6 +708,7 @@ impl SharedState {
             effective_target_fps: RwLock::new(0),
             effective_bitrate_kbps: RwLock::new(0),
             integrated_gpu: RwLock::new(false),
+            display_adapter: RwLock::new(("-".into(), 0)),
             audio_drift_tenths_ms: Arc::new(AtomicI32::new(0)),
             ring: Arc::new(Mutex::new(RollingRingBuffer::new(
                 cfg.buffer_seconds,
@@ -816,6 +825,51 @@ pub fn is_integrated_gpu(adapter_name: &str, vram_mb: u64) -> bool {
         || n.contains("uhd graphics")
         || n.contains("hd graphics")
         || (n.contains("radeon") && n.contains("graphics"))
+}
+
+/// Which GPU to try next for encoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) enum EncoderRoute {
+    Display,
+    /// Index into the other GPUs, strongest first.
+    Other(usize),
+}
+
+/// Order in which GPUs are tried for encoding. Every GPU comes before the CPU encoder.
+/// `others_integrated` holds one entry per other GPU, discrete ones first.
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) fn encoder_routes(
+    choice: EncoderGpu,
+    display_integrated: bool,
+    others_integrated: &[bool],
+    on_battery: bool,
+) -> Vec<EncoderRoute> {
+    let has_discrete = others_integrated.first() == Some(&false);
+    let other_first = has_discrete
+        && match choice {
+            // On battery the discrete GPU would stay awake just for the replay buffer.
+            EncoderGpu::Auto => display_integrated && !on_battery,
+            EncoderGpu::Discrete => true,
+            _ => false,
+        };
+    let mut routes: Vec<_> = (0..others_integrated.len()).map(EncoderRoute::Other).collect();
+    routes.insert(usize::from(other_first), EncoderRoute::Display);
+    routes
+}
+
+/// Half-second windows in a row that must lose frames before encoding returns to the display GPU.
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) const OTHER_GPU_BAD_WINDOWS: u32 = 6;
+
+/// Counts consecutive windows in which more than a tenth of the frames were lost.
+#[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
+pub(crate) fn next_bad_windows(bad_windows: u32, lost: u64, encoded: u32) -> u32 {
+    if lost * 10 > lost + u64::from(encoded) {
+        bad_windows + 1
+    } else {
+        0
+    }
 }
 
 #[cfg_attr(any(not(windows), feature = "headless-sim"), allow(dead_code))]
@@ -974,6 +1028,7 @@ impl CaptureEngine {
         };
 
         let mic_meter = self.mic_meter();
+        let (display_adapter, display_vram_mb) = self.shared.display_adapter.read().clone();
 
         EngineStats {
             state: *self.shared.state.read(),
@@ -998,6 +1053,9 @@ impl CaptureEngine {
             },
             performance_mode: cfg.performance_mode,
             integrated_gpu: *self.shared.integrated_gpu.read(),
+            encoder_gpu: cfg.encoder_gpu,
+            display_adapter,
+            display_vram_mb,
             capture_fps: *self.shared.capture_fps.read(),
             buffer_seconds: cfg.buffer_seconds,
             buffered_seconds,
@@ -2452,7 +2510,52 @@ mod win {
         }
     }
 
-    /// A GPU other than the one that drives the display.
+    /// A hardware GPU that does not drive the captured display.
+    pub(super) struct OtherGpu {
+        adapter: IDXGIAdapter1,
+        luid: LUID,
+        name: String,
+        vram_mb: u64,
+        pub integrated: bool,
+    }
+
+    /// Every other hardware GPU, discrete ones first, then by video memory.
+    pub(super) fn other_gpus(display: LUID) -> Vec<OtherGpu> {
+        let key = |l: LUID| (l.LowPart, l.HighPart);
+        let mut found = list_gpus();
+        found.retain(|g| key(g.luid) != key(display));
+        found.sort_by_key(|g| (g.integrated, std::cmp::Reverse(g.vram_mb)));
+        found
+    }
+
+    fn list_gpus() -> Vec<OtherGpu> {
+        let mut found = Vec::new();
+        let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+            return found;
+        };
+        let mut idx = 0u32;
+        while let Ok(adapter) = unsafe { factory.EnumAdapters1(idx) } {
+            idx += 1;
+            let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+                continue;
+            }
+            let name = String::from_utf16_lossy(&desc.Description)
+                .trim_end_matches('\0')
+                .to_string();
+            let vram_mb = (desc.DedicatedVideoMemory / (1024 * 1024)) as u64;
+            found.push(OtherGpu {
+                adapter,
+                luid: desc.AdapterLuid,
+                integrated: is_integrated_gpu(&name, vram_mb),
+                name,
+                vram_mb,
+            });
+        }
+        found
+    }
+
+    /// A GPU opened for encoding.
     pub(super) struct EncoderDevice {
         pub device: ID3D11Device,
         pub context: ID3D11DeviceContext,
@@ -2462,41 +2565,12 @@ mod win {
     }
 
     impl EncoderDevice {
-        /// Opens the strongest discrete GPU that is not `display`, or `display` itself when
-        /// `same_gpu` is set.
-        pub fn open(display: LUID, same_gpu: bool) -> RResult<Self> {
+        pub fn open(gpu: &OtherGpu) -> RResult<Self> {
+            let mut device: Option<ID3D11Device> = None;
+            let mut context: Option<ID3D11DeviceContext> = None;
             unsafe {
-                let factory: IDXGIFactory1 = CreateDXGIFactory1().map_err(hr)?;
-                let mut best: Option<(IDXGIAdapter1, LUID, String, u64)> = None;
-                let mut idx = 0u32;
-                while let Ok(adapter) = factory.EnumAdapters1(idx) {
-                    idx += 1;
-                    let Ok(desc) = adapter.GetDesc1() else { continue };
-                    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
-                        continue;
-                    }
-                    let name = String::from_utf16_lossy(&desc.Description)
-                        .trim_end_matches('\0')
-                        .to_string();
-                    let vram_mb = (desc.DedicatedVideoMemory / (1024 * 1024)) as u64;
-                    let is_display = (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart)
-                        == (display.LowPart, display.HighPart);
-                    let usable = if same_gpu {
-                        is_display
-                    } else {
-                        !is_display && !is_integrated_gpu(&name, vram_mb)
-                    };
-                    if usable && best.as_ref().map_or(true, |b| vram_mb > b.3) {
-                        best = Some((adapter, desc.AdapterLuid, name, vram_mb));
-                    }
-                }
-                let (adapter, luid, name, vram_mb) =
-                    best.ok_or_else(|| RecorderError::Other("no other discrete GPU".into()))?;
-
-                let mut device: Option<ID3D11Device> = None;
-                let mut context: Option<ID3D11DeviceContext> = None;
                 D3D11CreateDevice(
-                    &adapter,
+                    &gpu.adapter,
                     windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
                     HMODULE::default(),
                     D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
@@ -2507,14 +2581,74 @@ mod win {
                     Some(&mut context),
                 )
                 .map_err(hr)?;
-                let device = device.ok_or_else(|| RecorderError::Other("no d3d11 device".into()))?;
-                let context =
-                    context.ok_or_else(|| RecorderError::Other("no d3d11 context".into()))?;
-                let mt: ID3D11Multithread = device.cast().map_err(hr)?;
-                let _ = mt.SetMultithreadProtected(TRUE);
-                Ok(Self { device, context, luid, name, vram_mb })
+            }
+            let device = device.ok_or_else(|| RecorderError::Other("no d3d11 device".into()))?;
+            let context = context.ok_or_else(|| RecorderError::Other("no d3d11 context".into()))?;
+            let mt: ID3D11Multithread = device.cast().map_err(hr)?;
+            let _ = unsafe { mt.SetMultithreadProtected(TRUE) };
+            Ok(Self {
+                device,
+                context,
+                luid: gpu.luid,
+                name: gpu.name.clone(),
+                vram_mb: gpu.vram_mb,
+            })
+        }
+    }
+
+    /// The display GPU, and what the encoder should produce.
+    pub(super) struct EncoderRequest<'a> {
+        pub display: &'a EncoderDevice,
+        pub width: u32,
+        pub height: u32,
+        pub fps: u32,
+        pub bitrate_kbps: u32,
+        pub codec: Codec,
+        pub performance_mode: bool,
+    }
+
+    /// Tries `routes` in order and returns the first GPU encoder that opens. When none does, the
+    /// error is `NoEncoder` only if no GPU has an encoder at all; anything else may be temporary.
+    pub(super) fn open_gpu_encoder(
+        req: &EncoderRequest,
+        others: &[OtherGpu],
+        routes: &[EncoderRoute],
+    ) -> RResult<(HardwareEncoder, EncoderRoute)> {
+        let mut failure = RecorderError::NoEncoder;
+        for &route in routes {
+            let opened = match route {
+                EncoderRoute::Display => HardwareEncoder::create(
+                    &req.display.device,
+                    req.width,
+                    req.height,
+                    req.fps,
+                    req.bitrate_kbps,
+                    req.codec,
+                    req.performance_mode,
+                    &req.display.name,
+                    req.display.vram_mb,
+                ),
+                EncoderRoute::Other(i) => EncoderDevice::open(&others[i])
+                    .and_then(|target| HardwareEncoder::create_on(target, req)),
+            };
+            match opened {
+                Ok(encoder) => {
+                    log::info!(
+                        "[kage] encoding with {} on {}",
+                        encoder.info.friendly_name,
+                        encoder.info.adapter_name
+                    );
+                    return Ok((encoder, route));
+                }
+                Err(e) => {
+                    log::warn!("[kage] GPU encoder {route:?} did not open: {e}");
+                    if !matches!(e, RecorderError::NoEncoder) {
+                        failure = e;
+                    }
+                }
             }
         }
+        Err(failure)
     }
 
     /// Carries NV12 frames from the display GPU to the encoder GPU through system memory.
@@ -2771,6 +2905,11 @@ mod win {
                         if let Some(act) = slot.take() {
                             let friendly = friendly_name(&act);
                             let mft_vendor = EncoderVendor::from_friendly_name(&friendly);
+                            // Another vendor's encoder cannot read textures from this GPU.
+                            let known = |v| v != EncoderVendor::MediaFoundationSoftware;
+                            if known(mft_vendor) && known(desired_vendor) && mft_vendor != desired_vendor {
+                                continue;
+                            }
                             let chosen_is_desired = chosen
                                 .as_ref()
                                 .map(|(_, _, v)| *v == desired_vendor)
@@ -2788,35 +2927,14 @@ mod win {
                     ));
                 }
 
-                let (transform, friendly, hardware, effective_codec, effective_subtype) =
-                    match chosen {
-                        Some((act, name, _)) => {
-                            let t: IMFTransform = act.ActivateObject().map_err(hr)?;
-                            (t, name, true, codec, subtype)
-                        }
-                        None => {
-                            let t: IMFTransform = windows::Win32::System::Com::CoCreateInstance(
-                                &CLSID_MSH264EncoderMFT,
-                                None,
-                                windows::Win32::System::Com::CLSCTX_INPROC_SERVER,
-                            )
-                            .map_err(|_| RecorderError::NoEncoder)?;
-                            (
-                                t,
-                                "Microsoft H.264 Encoder MFT".to_string(),
-                                false,
-                                Codec::H264,
-                                MFVideoFormat_H264,
-                            )
-                        }
-                    };
-
+                let (act, friendly, _) = chosen.ok_or(RecorderError::NoEncoder)?;
+                let transform: IMFTransform = act.ActivateObject().map_err(hr)?;
                 Self::open(
                     transform,
                     friendly,
-                    hardware,
-                    effective_codec,
-                    effective_subtype,
+                    true,
+                    codec,
+                    subtype,
                     device,
                     width,
                     height,
@@ -2829,20 +2947,36 @@ mod win {
             }
         }
 
-        /// Encodes on `target` while capture stays on the display GPU. Never falls back to the CPU.
-        #[allow(clippy::too_many_arguments)]
-        pub fn create_on(
-            target: EncoderDevice,
-            src_device: &ID3D11Device,
-            src_context: &ID3D11DeviceContext,
-            width: u32,
-            height: u32,
-            fps: u32,
-            bitrate_kbps: u32,
-            codec: Codec,
-            performance_mode: bool,
-        ) -> RResult<Self> {
-            let subtype = match codec {
+        /// Windows' H.264 encoder on the CPU, for when no GPU encoder works.
+        pub fn create_software(req: &EncoderRequest) -> RResult<Self> {
+            unsafe {
+                let transform: IMFTransform = windows::Win32::System::Com::CoCreateInstance(
+                    &CLSID_MSH264EncoderMFT,
+                    None,
+                    windows::Win32::System::Com::CLSCTX_INPROC_SERVER,
+                )
+                .map_err(|_| RecorderError::NoEncoder)?;
+                Self::open(
+                    transform,
+                    "Microsoft H.264 Encoder MFT".to_string(),
+                    false,
+                    Codec::H264,
+                    MFVideoFormat_H264,
+                    &req.display.device,
+                    req.width,
+                    req.height,
+                    req.fps,
+                    req.bitrate_kbps,
+                    req.performance_mode,
+                    &req.display.name,
+                    req.display.vram_mb,
+                )
+            }
+        }
+
+        /// Encodes on `target` while capture stays on the display GPU.
+        pub fn create_on(target: EncoderDevice, req: &EncoderRequest) -> RResult<Self> {
+            let subtype = match req.codec {
                 Codec::H264 => MFVideoFormat_H264,
                 Codec::Hevc => MFVideoFormat_HEVC,
             };
@@ -2850,21 +2984,27 @@ mod win {
                 .into_iter()
                 .next()
                 .ok_or(RecorderError::NoEncoder)?;
-            let bridge = FrameBridge::new(src_device, src_context, &target, width, height)?;
+            let bridge = FrameBridge::new(
+                &req.display.device,
+                &req.display.context,
+                &target,
+                req.width,
+                req.height,
+            )?;
             unsafe {
                 let transform: IMFTransform = act.ActivateObject().map_err(hr)?;
                 let mut encoder = Self::open(
                     transform,
                     friendly,
                     true,
-                    codec,
+                    req.codec,
                     subtype,
                     &target.device,
-                    width,
-                    height,
-                    fps,
-                    bitrate_kbps,
-                    performance_mode,
+                    req.width,
+                    req.height,
+                    req.fps,
+                    req.bitrate_kbps,
+                    req.performance_mode,
                     &target.name,
                     target.vram_mb,
                 )?;
@@ -3089,7 +3229,8 @@ mod win {
                 let mut bridged = None;
                 if let Some(bridge) = self.bridge.as_mut() {
                     let Some((tex, pts)) = bridge.exchange(texture, pts_hns)? else {
-                        return Ok(false);
+                        // The first frame waits one tick; a new encoder starts on a keyframe.
+                        return Ok(true);
                     };
                     bridged = Some(tex);
                     pts_hns = pts;
@@ -3759,8 +3900,9 @@ mod win {
         let mut locked_canvas: Option<(u32, u32)> = None;
         let mut startup_failures = 0u32;
         let mut warned_igpu_game_mode = false;
-        // Cleared when the other GPU fails, so a rebuild goes back to the display GPU.
-        let mut try_other_gpu = cfg.encoder_gpu != EncoderGpu::Display;
+        // Set when another GPU fails or falls behind: encoding stays on the display GPU until the
+        // engine is started again.
+        let mut other_gpu_failed = false;
 
         'outer: while !shared.stop_requested.load(Ordering::Acquire) {
             let mut gfx = match GraphicsStack::create(cfg.monitor_index) {
@@ -3781,6 +3923,7 @@ mod win {
 
             let integrated_gpu = is_integrated_gpu(&gfx.adapter_name, gfx.vram_mb);
             *shared.integrated_gpu.write() = integrated_gpu;
+            *shared.display_adapter.write() = (gfx.adapter_name.clone(), gfx.vram_mb);
             apply_capture_thread_priority(cfg.performance_mode, integrated_gpu);
             let low_impact = cfg.performance_mode || integrated_gpu;
             if low_impact {
@@ -3846,112 +3989,88 @@ mod win {
                 }
             };
 
-            let mut other_gpu_encoder = None;
-            if try_other_gpu {
-                let same_gpu = cfg.encoder_gpu != EncoderGpu::Discrete;
-                let opened = EncoderDevice::open(gfx.adapter_luid, same_gpu).and_then(|target| {
-                    HardwareEncoder::create_on(
-                        target,
-                        &gfx.device,
-                        &gfx.context,
-                        dst_w,
-                        dst_h,
-                        cfg.target_fps,
-                        cfg.bitrate_kbps,
-                        cfg.codec,
-                        cfg.performance_mode,
-                    )
-                });
-                match opened {
-                    Ok(e) => other_gpu_encoder = Some(e),
-                    Err(e) => {
-                        try_other_gpu = false;
-                        log::warn!("[kage] encoding on the other GPU is unavailable ({e}); using the display GPU");
-                    }
-                }
+            let display = EncoderDevice {
+                device: gfx.device.clone(),
+                context: gfx.context.clone(),
+                luid: gfx.adapter_luid,
+                name: gfx.adapter_name.clone(),
+                vram_mb: gfx.vram_mb,
+            };
+            let on_battery = crate::power::read_power_state().is_ok_and(|p| p.on_battery);
+            let choice = if other_gpu_failed { EncoderGpu::Display } else { cfg.encoder_gpu };
+            #[allow(unused_mut)]
+            let mut others = other_gpus(gfx.adapter_luid);
+            #[allow(unused_mut)]
+            let mut routes = {
+                let integrated: Vec<bool> = others.iter().map(|g| g.integrated).collect();
+                encoder_routes(choice, integrated_gpu, &integrated, on_battery)
+            };
+            #[cfg(feature = "gpu-test")]
+            if choice == EncoderGpu::DisplayCopied {
+                others = list_gpus();
+                others.truncate(1);
+                routes = vec![EncoderRoute::Other(0), EncoderRoute::Display];
             }
 
-            let created = match other_gpu_encoder {
-                Some(e) => Ok(e),
-                None => HardwareEncoder::create(
-                &gfx.device,
-                dst_w,
-                dst_h,
-                cfg.target_fps,
-                cfg.bitrate_kbps,
-                cfg.codec,
-                cfg.performance_mode,
-                &gfx.adapter_name,
-                gfx.vram_mb,
-                ),
+            let request = |width, height| EncoderRequest {
+                display: &display,
+                width,
+                height,
+                fps: cfg.target_fps,
+                bitrate_kbps: cfg.bitrate_kbps,
+                codec: cfg.codec,
+                performance_mode: cfg.performance_mode,
             };
-            let mut encoder = match created {
-                Ok(e) => e,
+            let mut opened = open_gpu_encoder(&request(dst_w, dst_h), &others, &routes);
+            let refused_size = matches!(&opened, Err(e) if !matches!(e, RecorderError::NoEncoder));
+            if refused_size && (dst_w % 16 != 0 || dst_h % 16 != 0) {
+                // Some H.264 hardware MFTs reject widths/heights not divisible by 16.
+                dst_w = (dst_w & !15).max(16);
+                dst_h = (dst_h & !15).max(16);
+                locked_canvas = Some((dst_w, dst_h));
+                log::warn!("[kage] retrying the encoder at 16-aligned {dst_w}x{dst_h}");
+                opened = ColorConverter::new(
+                    &gfx.device,
+                    &gfx.context,
+                    gfx.src_width,
+                    gfx.src_height,
+                    gfx.src_format,
+                    gfx.src_rotation,
+                    dst_w,
+                    dst_h,
+                    cfg.target_fps,
+                    low_impact,
+                )
+                .and_then(|c| {
+                    converter = c;
+                    open_gpu_encoder(&request(dst_w, dst_h), &others, &routes)
+                });
+            }
+            // A GPU encoder that fails may only be busy, so the CPU takes over after a few tries.
+            // Without any GPU encoder there is nothing to wait for.
+            if let Err(e) = &opened {
+                if matches!(e, RecorderError::NoEncoder) || startup_failures >= 3 {
+                    log::warn!("[kage] no GPU encoder works ({e}); encoding on the CPU");
+                    opened = HardwareEncoder::create_software(&request(dst_w, dst_h))
+                        .map(|encoder| (encoder, EncoderRoute::Display));
+                }
+            }
+            let (mut encoder, route) = match opened {
+                Ok(o) => o,
                 Err(e) => {
-                    // Some H.264 hardware MFTs reject widths/heights not divisible by 16.
-                    if dst_w % 16 != 0 || dst_h % 16 != 0 {
-                        let aligned_w = (dst_w & !15).max(16);
-                        let aligned_h = (dst_h & !15).max(16);
-                        log::warn!(
-                            "[kage] encoder rejected {dst_w}x{dst_h} ({e}); retrying 16-aligned {aligned_w}x{aligned_h}"
-                        );
-                        dst_w = aligned_w;
-                        dst_h = aligned_h;
-                        locked_canvas = Some((dst_w, dst_h));
-                        match ColorConverter::new(
-                            &gfx.device,
-                            &gfx.context,
-                            gfx.src_width,
-                            gfx.src_height,
-                            gfx.src_format,
-                            gfx.src_rotation,
-                            dst_w,
-                            dst_h,
-                            cfg.target_fps,
-                            low_impact,
-                        )
-                        .and_then(|c| {
-                            converter = c;
-                            HardwareEncoder::create(
-                                &gfx.device,
-                                dst_w,
-                                dst_h,
-                                cfg.target_fps,
-                                cfg.bitrate_kbps,
-                                cfg.codec,
-                                cfg.performance_mode,
-                                &gfx.adapter_name,
-                                gfx.vram_mb,
-                            )
-                        }) {
-                            Ok(enc) => enc,
-                            Err(e2) => {
-                                startup_failures += 1;
-                                shared.set_state(EngineState::Recovering);
-                                if startup_failures >= 5 {
-                                    shared.fail(format!("encoder: {e2}"));
-                                } else {
-                                    log::warn!("[kage] transient encoder init failure ({startup_failures}): {e2}");
-                                }
-                                std::thread::sleep(Duration::from_millis(backoff_ms));
-                                backoff_ms = (backoff_ms * 2).min(2_000);
-                                continue 'outer;
-                            }
-                        }
+                    startup_failures += 1;
+                    shared.set_state(EngineState::Recovering);
+                    if startup_failures >= 5 {
+                        shared.fail(format!("encoder: {e}"));
                     } else {
-                        startup_failures += 1;
-                        shared.set_state(EngineState::Recovering);
-                        if startup_failures >= 5 {
-                            shared.fail(format!("encoder: {e}"));
-                        } else {
-                            log::warn!("[kage] transient encoder init failure ({startup_failures}): {e}");
-                        }
-                        std::thread::sleep(Duration::from_millis(backoff_ms));
-                        backoff_ms = (backoff_ms * 2).min(2_000);
-                        continue 'outer;
+                        log::warn!("[kage] transient encoder init failure ({startup_failures}): {e}");
                     }
+                    std::thread::sleep(Duration::from_millis(backoff_ms));
+                    backoff_ms = (backoff_ms * 2).min(2_000);
+                    continue 'outer;
                 }
             };
+            let on_other_gpu = matches!(route, EncoderRoute::Other(_));
 
             startup_failures = 0;
             *shared.encoder.write() = encoder.info.clone();
@@ -3971,6 +4090,8 @@ mod win {
             let mut has_converted_frame = false;
             let mut fps_window = Instant::now();
             let mut fps_frames = 0u32;
+            let mut bad_windows = 0u32;
+            let mut window_dropped = shared.dropped_frames.load(Ordering::Relaxed);
             let mut packet_batch: Vec<EncodedPacket> = Vec::with_capacity(8);
 
             let mut dupl_backoff_ms = 40u64;
@@ -4391,7 +4512,7 @@ mod win {
                     }
 
                     if consecutive_encode_failures >= 60 {
-                        try_other_gpu = false;
+                        other_gpu_failed |= on_other_gpu;
                         log::warn!(
                             "[kage] encoder stalled ({consecutive_encode_failures}); rebuilding capture pipeline"
                         );
@@ -4440,8 +4561,31 @@ mod win {
                 if fps_window.elapsed() >= Duration::from_millis(500) {
                     *shared.capture_fps.write() =
                         fps_frames as f32 / fps_window.elapsed().as_secs_f32();
+                    let dropped = shared.dropped_frames.load(Ordering::Relaxed);
+                    let lost = dropped - window_dropped;
+                    window_dropped = dropped;
+                    bad_windows = next_bad_windows(bad_windows, lost, fps_frames);
                     fps_frames = 0;
                     fps_window = Instant::now();
+
+                    // Changing GPU restarts the video stream, so it waits for a recording to end.
+                    if on_other_gpu
+                        && bad_windows >= OTHER_GPU_BAD_WINDOWS
+                        && !shared.recording_active.load(Ordering::Acquire)
+                    {
+                        log::warn!(
+                            "[kage] {} loses frames; encoding goes back to the display GPU",
+                            encoder.info.adapter_name
+                        );
+                        other_gpu_failed = true;
+                        shared.generation.fetch_add(1, Ordering::AcqRel);
+                        shared.set_state(EngineState::Recovering);
+                        encoder.flush();
+                        drop(encoder);
+                        drop(converter);
+                        drop(gfx);
+                        continue 'outer;
+                    }
                 }
             }
         }
@@ -5183,6 +5327,7 @@ pub(crate) mod mac {
 
             let integrated_gpu = is_integrated_gpu(&mon.adapter, 0);
             *shared.integrated_gpu.write() = integrated_gpu;
+            *shared.display_adapter.write() = (mon.adapter.clone(), 0);
             if integrated_gpu && cfg.performance_mode {
                 cfg.target_fps = cfg.target_fps.min(30);
                 cfg.max_height = if cfg.max_height == 0 {
@@ -6342,9 +6487,61 @@ mod macos_video_tests {
     }
 }
 
+#[cfg(test)]
+mod encoder_route_tests {
+    use super::*;
+    use EncoderRoute::{Display, Other};
+
+    #[test]
+    fn a_laptop_with_two_gpus_encodes_on_the_discrete_one() {
+        assert_eq!(encoder_routes(EncoderGpu::Auto, true, &[false], false), [Other(0), Display]);
+    }
+
+    #[test]
+    fn on_battery_auto_leaves_the_discrete_gpu_asleep() {
+        assert_eq!(encoder_routes(EncoderGpu::Auto, true, &[false], true), [Display, Other(0)]);
+        assert_eq!(encoder_routes(EncoderGpu::Discrete, true, &[false], true), [Other(0), Display]);
+    }
+
+    #[test]
+    fn a_discrete_gpu_that_drives_the_display_keeps_the_encoder() {
+        assert_eq!(encoder_routes(EncoderGpu::Auto, false, &[true], false), [Display, Other(0)]);
+        assert_eq!(encoder_routes(EncoderGpu::Auto, false, &[false], false), [Display, Other(0)]);
+    }
+
+    #[test]
+    fn one_gpu_or_the_display_setting_stays_on_the_display_gpu() {
+        assert_eq!(encoder_routes(EncoderGpu::Auto, true, &[], false), [Display]);
+        assert_eq!(encoder_routes(EncoderGpu::Discrete, true, &[true], false), [Display, Other(0)]);
+        assert_eq!(encoder_routes(EncoderGpu::Display, true, &[false], false), [Display, Other(0)]);
+    }
+
+    #[test]
+    fn three_gpus_are_all_tried_before_the_cpu() {
+        assert_eq!(
+            encoder_routes(EncoderGpu::Auto, true, &[false, true], false),
+            [Other(0), Display, Other(1)]
+        );
+    }
+
+    #[test]
+    fn only_steady_frame_loss_moves_encoding_back() {
+        let run = |windows: &[(u64, u32)]| {
+            windows.iter().fold(0, |bad, &(lost, encoded)| next_bad_windows(bad, lost, encoded))
+        };
+        assert_eq!(run(&[(10, 20); 6]), OTHER_GPU_BAD_WINDOWS);
+        assert_eq!(run(&[(10, 20), (10, 20), (0, 30)]), 0, "one good window starts over");
+        assert_eq!(run(&[(3, 27); 6]), 0, "a tenth is tolerated");
+        assert_eq!(run(&[(0, 0); 6]), 0, "nothing captured is not a loss");
+    }
+}
+
 #[cfg(all(test, windows, not(feature = "headless-sim")))]
 mod win_gpu_tests {
-    use super::win::{ColorConverter, EncoderDevice, FrameBridge, HardwareEncoder, MfSession};
+    use super::win::{
+        open_gpu_encoder, other_gpus, ColorConverter, EncoderDevice, EncoderRequest, FrameBridge,
+        HardwareEncoder, MfSession,
+    };
     use super::*;
     use windows::core::Interface;
     use windows::Win32::Foundation::HMODULE;
@@ -6441,6 +6638,91 @@ mod win_gpu_tests {
         let mut tex = None;
         unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }.expect("nv12 texture");
         tex.unwrap()
+    }
+
+    /// A display GPU without an encoder.
+    fn warp_display() -> EncoderDevice {
+        let (device, context) = warp_device();
+        EncoderDevice {
+            device,
+            context,
+            luid: Default::default(),
+            name: "Microsoft Basic Render Driver".into(),
+            vram_mb: 0,
+        }
+    }
+
+    fn request(display: &EncoderDevice, codec: Codec) -> EncoderRequest<'_> {
+        EncoderRequest {
+            display,
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            bitrate_kbps: 12_000,
+            codec,
+            performance_mode: false,
+        }
+    }
+
+    /// Feeds the encoder from the display GPU at 60 fps and returns (packets, keyframes).
+    fn encode_frames(encoder: &mut HardwareEncoder, display: &EncoderDevice) -> (u32, u32) {
+        let src = nv12_texture(&display.device, 1920, 1080, D3D11_USAGE_DEFAULT, 0);
+        let (mut packets, mut keys) = (0, 0);
+        for i in 0..90i64 {
+            let mut count = |_: &[u8], _: i64, _: i64, key: bool| {
+                packets += 1;
+                keys += u32::from(key);
+            };
+            encoder.drain(&mut count).expect("drain");
+            if i < 60 {
+                encoder.submit(&src, i * 166_667, 166_667, i == 0).expect("submit");
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        (packets, keys)
+    }
+
+    #[test]
+    fn encoding_moves_to_another_gpu_when_the_display_gpu_cannot_encode() {
+        if create_test_d3d11().is_none() {
+            return;
+        }
+        let _mf = MfSession::new().expect("media foundation");
+        let display = warp_display();
+        let others = other_gpus(display.luid);
+        let integrated: Vec<bool> = others.iter().map(|g| g.integrated).collect();
+        let routes = encoder_routes(EncoderGpu::Display, true, &integrated, false);
+        assert_eq!(routes[0], EncoderRoute::Display);
+
+        for codec in [Codec::H264, Codec::Hevc] {
+            let (mut encoder, route) =
+                match open_gpu_encoder(&request(&display, codec), &others, &routes) {
+                    Ok(o) => o,
+                    // This PC has no GPU encoder at all.
+                    Err(RecorderError::NoEncoder) => return,
+                    Err(e) => panic!("{codec:?}: {e}"),
+                };
+            assert!(matches!(route, EncoderRoute::Other(_)), "{route:?}");
+            assert!(encoder.info.hardware);
+            assert_ne!(encoder.info.adapter_name, display.name);
+            let (packets, keys) = encode_frames(&mut encoder, &display);
+            assert!(packets >= 50 && keys >= 1, "{codec:?}: {packets} packets, {keys} keyframes");
+        }
+    }
+
+    #[test]
+    fn the_cpu_encodes_only_when_no_gpu_is_left() {
+        let _mf = MfSession::new().expect("media foundation");
+        let display = warp_display();
+        let opened = open_gpu_encoder(&request(&display, Codec::Hevc), &[], &[]);
+        assert!(matches!(opened, Err(RecorderError::NoEncoder)));
+
+        let mut encoder =
+            HardwareEncoder::create_software(&request(&display, Codec::Hevc)).expect("CPU encoder");
+        assert!(!encoder.info.hardware);
+        assert_eq!(encoder.info.codec, "H.264", "Windows has no HEVC encoder on the CPU");
+        let (packets, keys) = encode_frames(&mut encoder, &display);
+        assert!(packets >= 50 && keys >= 1, "{packets} packets, {keys} keyframes");
     }
 
     #[test]

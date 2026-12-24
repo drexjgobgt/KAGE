@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::foreground;
-use crate::media::recorder::{default_output_dir, Codec, RecorderConfig};
+use crate::media::recorder::{default_output_dir, Codec, EncoderGpu, RecorderConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -65,6 +65,8 @@ pub struct Settings {
     pub target_fps: u32,
     pub bitrate_kbps: u32,
     pub codec: Codec,
+    #[serde(default)]
+    pub encoder_gpu: EncoderGpu,
     pub monitor_index: u32,
     pub capture_system_audio: bool,
     pub capture_microphone: bool,
@@ -205,6 +207,7 @@ impl Default for Settings {
             target_fps: 60,
             bitrate_kbps: 12_000,
             codec: Codec::H264,
+            encoder_gpu: EncoderGpu::Auto,
             monitor_index: 0,
             capture_system_audio: true,
             capture_microphone: false,
@@ -357,7 +360,7 @@ impl Settings {
             performance_mode: self.performance_mode,
             bitrate_kbps: self.bitrate_kbps.clamp(1_000, 150_000),
             codec: self.codec,
-            encoder_gpu: Default::default(),
+            encoder_gpu: self.encoder_gpu,
             monitor_index: self.monitor_index,
             capture_system_audio: self.capture_system_audio,
             capture_microphone: self.capture_microphone,

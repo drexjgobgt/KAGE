@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import {
   getSaveReplayDisabledReason,
+  isEncodingOnCpu,
   MIC_DENOISE_PRESET_LABELS,
   resolveMicDenoisePreset,
   type ActiveConfigSource,
@@ -32,7 +33,7 @@ import {
   IconVoiceWave,
   IconVolume,
 } from "../components/Icons";
-import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
+import { CpuEncoderBanner, IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
 
 export interface MacPermissionsBannerProps {
   perms: MacPermissionsStatus;
@@ -330,6 +331,8 @@ export function StudioView({
           onRefreshPermissions={onRefreshPermissions}
         />
       )}
+
+      <CpuEncoderBanner show={!mac && isEncodingOnCpu(stats)} />
 
       <IgpuGameModeBanner
         recommendation={igpuRecommendation}

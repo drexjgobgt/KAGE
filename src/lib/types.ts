@@ -28,6 +28,9 @@ export interface EncoderInfo {
   dedicated_vram_mb: number;
 }
 
+/** Which GPU encodes. Capture always runs on the GPU that drives the display. */
+export type EncoderGpu = "auto" | "display" | "discrete";
+
 export interface EngineStats {
   state: EngineStateName;
   encoder: EncoderInfo;
@@ -37,6 +40,10 @@ export interface EngineStats {
   bitrate_kbps: number;
   performance_mode: boolean;
   integrated_gpu: boolean;
+  encoder_gpu: EncoderGpu;
+  /** GPU that drives the captured display; `encoder.adapter_name` is the GPU that encodes. */
+  display_adapter: string;
+  display_vram_mb: number;
   capture_fps: number;
   buffer_seconds: number;
   buffered_seconds: number;
@@ -203,6 +210,7 @@ export interface AppSettings {
   targetFps: number;
   bitrateKbps: number;
   codec: "h264" | "hevc";
+  encoderGpu: EncoderGpu;
   monitorIndex: number;
   captureSystemAudio: boolean;
   captureMicrophone: boolean;

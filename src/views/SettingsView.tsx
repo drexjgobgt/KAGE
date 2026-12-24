@@ -7,6 +7,7 @@ import {
   getEffectiveCaptureTargets,
   getMicDenoisePresetPatch,
   HOTKEY_ACTION_LABELS,
+  isEncodingOnCpu,
   MIC_DENOISE_PRESET_LABELS,
   resolveMicDenoisePreset,
   type ActiveConfigSource,
@@ -27,6 +28,7 @@ import type {
   AudioDevice,
   AudioIsolationMode,
   AudioSessionApp,
+  EncoderGpu,
   EngineStats,
   MacPermissionsStatus,
   MicMeterSnapshot,
@@ -44,7 +46,7 @@ import {
   IconRefresh,
   IconVoiceWave,
 } from "../components/Icons";
-import { IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
+import { CpuEncoderBanner, IgpuGameModeBanner, RestartEngineBanner } from "../components/StatusBanners";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 
 interface SettingsViewProps {
@@ -528,6 +530,8 @@ export function SettingsView({
           />
         )}
 
+      <CpuEncoderBanner show={!mac && isEncodingOnCpu(stats)} />
+
       <IgpuGameModeBanner
         recommendation={igpuRecommendation}
         busy={busy}
@@ -763,6 +767,25 @@ export function SettingsView({
               </select>
             </label>
           </div>
+
+          {!mac && (
+            <label className="flex flex-col gap-1.5 text-xs">
+              <span className="font-medium text-[#F3ECE4]">Encoder GPU</span>
+              <select
+                value={settings.encoderGpu}
+                onChange={(e) => onPatchSettings({ encoderGpu: e.target.value as EncoderGpu })}
+                className="h-[38px] rounded-[8px] border border-[#6E655E] bg-[#0A0908] px-3 text-xs text-[#F3ECE4] focus:border-[#E6C29F] focus:outline-none"
+              >
+                <option value="auto">Automatic (Recommended)</option>
+                <option value="display">GPU that drives the display</option>
+                <option value="discrete">Discrete GPU, also on battery</option>
+              </select>
+              <span className="text-[11px] text-[#B5AA9F]">
+                On a laptop with two GPUs, Automatic encodes on the discrete GPU while plugged in and
+                switches back if frames are lost.
+              </span>
+            </label>
+          )}
 
           <div className="grid gap-3 pt-1">
             <label className="flex flex-col gap-1.5 text-xs">

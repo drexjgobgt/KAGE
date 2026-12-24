@@ -179,14 +179,14 @@ export function TelemetryView({
             <dl className="rounded-[10px] border border-[#282320] bg-[#0D0B0A] px-3.5 py-1">
               <StageStatRow
                 label="Display Adapter"
-                value={idle ? "--" : stats.encoder.adapter_name}
+                value={idle ? "--" : stats.display_adapter}
               />
               <StageStatRow
                 label="Adapter VRAM"
                 value={
                   idle
                     ? "--"
-                    : `${stats.encoder.dedicated_vram_mb} MB (${stats.integrated_gpu ? "iGPU" : "dGPU"})`
+                    : `${stats.display_vram_mb} MB (${stats.integrated_gpu ? "iGPU" : "dGPU"})`
                 }
               />
               <StageStatRow
@@ -244,6 +244,13 @@ export function TelemetryView({
               <StageStatRow
                 label="Encoder Backend"
                 value={idle ? "Standby" : VENDOR_LABEL[stats.encoder.vendor]}
+              />
+              <StageStatRow
+                label="Encoder GPU"
+                value={
+                  idle ? "--" : stats.encoder.hardware ? stats.encoder.adapter_name : "None (CPU)"
+                }
+                tone={!idle && !stats.encoder.hardware ? "warn" : "default"}
               />
               <StageStatRow
                 label="Codec & Bitrate"

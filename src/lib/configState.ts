@@ -130,9 +130,7 @@ export function detectIntegratedGpu(
 ): { integrated: boolean; adapterName: string | null } {
   if (stats.state !== "idle") {
     const adapter =
-      stats.encoder.adapter_name && stats.encoder.adapter_name !== "--"
-        ? stats.encoder.adapter_name
-        : null;
+      stats.display_adapter && stats.display_adapter !== "-" ? stats.display_adapter : null;
     return { integrated: stats.integrated_gpu, adapterName: adapter };
   }
 
@@ -187,6 +185,7 @@ export function getPendingRestartInfo(
     | "targetFps"
     | "bitrateKbps"
     | "codec"
+    | "encoderGpu"
     | "performanceMode"
     | "captureSystemAudio"
     | "captureMicrophone"
@@ -222,6 +221,10 @@ export function getPendingRestartInfo(
     );
   }
 
+  if (stats.encoder_gpu !== settings.encoderGpu) {
+    reasons.push("Encoder GPU");
+  }
+
   // Turning a source OFF applies live (backend sets its gain to 0); only
   // turning ON a source the engine was started without needs a restart.
   if (settings.captureSystemAudio && !stats.audio_system) {
@@ -236,6 +239,11 @@ export function getPendingRestartInfo(
     needsRestart: reasons.length > 0,
     reasons,
   };
+}
+
+/** True while video is encoded on the CPU because no GPU encoder works. */
+export function isEncodingOnCpu(stats: EngineStats): boolean {
+  return stats.state === "buffering" && !stats.encoder.hardware;
 }
 
 export function getIgpuRecommendation(

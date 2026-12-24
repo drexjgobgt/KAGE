@@ -7,8 +7,10 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use windows::core::{w, HSTRING, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
@@ -22,6 +24,46 @@ use crate::media::recorder::{
 
 type Averages = BTreeMap<String, f64>;
 
+/// Keeps the engine's log in memory, so the report can say why a GPU was not used.
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogBuffer {
+    fn start() -> Self {
+        let buffer = Self::default();
+        let _ = env_logger::Builder::new()
+            .filter_level(log::LevelFilter::Info)
+            .format(|out, record| std::io::Write::write_fmt(out, format_args!("{}\n", record.args())))
+            .target(env_logger::Target::Pipe(Box::new(buffer.clone())))
+            .try_init();
+        buffer
+    }
+
+    /// Each distinct line about encoding, with how often it was logged.
+    fn encoder_lines(&self) -> Vec<String> {
+        let text = String::from_utf8_lossy(&self.0.lock()).into_owned();
+        let mut counts: Vec<(&str, u32)> = Vec::new();
+        for line in text.lines().filter(|l| l.contains("encod")) {
+            match counts.iter_mut().find(|c| c.0 == line) {
+                Some(c) => c.1 += 1,
+                None => counts.push((line, 1)),
+            }
+        }
+        counts.into_iter().map(|(line, n)| format!("{n}x {line}")).collect()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Off,
@@ -32,6 +74,7 @@ impl Mode {
     fn label(self) -> &'static str {
         match self {
             Mode::Off => "KAGE mati",
+            Mode::Encode(EncoderGpu::Auto) => "otomatis",
             Mode::Encode(EncoderGpu::Display) => "GPU layar",
             Mode::Encode(EncoderGpu::Discrete) => "GPU kedua",
             Mode::Encode(EncoderGpu::DisplayCopied) => "GPU layar + salin",
@@ -120,6 +163,7 @@ fn run(quick: bool) -> Result<(), String> {
     }
     std::thread::sleep(timing.lead_in);
 
+    let log = LogBuffer::start();
     let mut out = String::new();
     describe_machine(&mut out);
 
@@ -158,6 +202,10 @@ fn run(quick: bool) -> Result<(), String> {
     }
 
     write_results(&mut out, &modes, &samples, &clip_lines);
+    let _ = writeln!(out, "\n== Catatan mesin ==");
+    for line in log.encoder_lines() {
+        let _ = writeln!(out, "{line}");
+    }
     let path = report_path();
     std::fs::write(&path, &out).map_err(|e| format!("laporan tidak bisa disimpan: {e}"))?;
     if quick {
