@@ -1830,6 +1830,23 @@ mod win {
         output1.DuplicateOutput(device)
     }
 
+    /// Displays that Desktop Duplication refuses because this process runs on another GPU.
+    pub(super) fn count_refused_displays() -> u32 {
+        let mut refused = 0;
+        for gpu in list_gpus() {
+            let Ok(gpu_device) = EncoderDevice::open(&gpu) else { continue };
+            let mut idx = 0u32;
+            while let Ok(output) = unsafe { gpu.adapter.EnumOutputs(idx) } {
+                idx += 1;
+                let result = unsafe { open_duplication(&gpu_device.device, &output) };
+                if matches!(result, Err(e) if e.code() == DXGI_ERROR_UNSUPPORTED) {
+                    refused += 1;
+                }
+            }
+        }
+        refused
+    }
+
     fn resolve_dupl_dimensions(
         dupl: &IDXGIOutputDuplication,
         odesc: &DXGI_OUTPUT_DESC,
@@ -2032,7 +2049,7 @@ mod win {
             let duplication = open_duplication(&device, output).map_err(|e| {
                 if e.code() == DXGI_ERROR_UNSUPPORTED {
                     RecorderError::Other(
-                        "Desktop Duplication is unavailable on this output (hybrid-GPU: run KAGE on the GPU driving the display)".into(),
+                        "Windows runs KAGE on the wrong GPU. Restart KAGE. If this stays, set KAGE to Power saving in Windows Settings > System > Display > Graphics".into(),
                     )
                 } else {
                     hr(e)
@@ -5493,6 +5510,11 @@ fn mux_packets_to_mp4(
     audio_mic: &[EncodedPacket],
 ) -> RResult<()> {
     platform::mux(path, header, video, audio, audio_mic)
+}
+
+#[cfg(all(windows, not(feature = "headless-sim")))]
+pub(crate) fn count_refused_displays() -> u32 {
+    win::count_refused_displays()
 }
 
 #[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]

@@ -6,6 +6,8 @@ pub mod foreground;
 #[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
 mod gpu_test;
 pub mod hotkeys;
+#[cfg(all(windows, not(feature = "headless-sim")))]
+mod hybrid_gpu;
 pub mod media;
 pub mod power;
 pub mod settings;
@@ -22,8 +24,11 @@ use commands::{AppState, EVT_DECK_HIDDEN, EVT_STATS};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(windows, not(feature = "headless-sim")))]
+    let gpu_note = hybrid_gpu::prepare();
+
     #[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
-    if gpu_test::run_if_requested() {
+    if gpu_test::run_if_requested(&gpu_note) {
         return;
     }
 
@@ -32,6 +37,8 @@ pub fn run() {
     )
     .format_timestamp_millis()
     .init();
+    #[cfg(all(windows, not(feature = "headless-sim")))]
+    log::info!("[kage] {gpu_note}");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {

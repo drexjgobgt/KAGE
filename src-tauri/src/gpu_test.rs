@@ -50,17 +50,20 @@ impl LogBuffer {
         buffer
     }
 
-    /// Each distinct line about encoding, with how often it was logged.
-    fn encoder_lines(&self) -> Vec<String> {
+    /// Adds each distinct engine line, with how often it was logged.
+    fn write_to(&self, out: &mut String) {
         let text = String::from_utf8_lossy(&self.0.lock()).into_owned();
         let mut counts: Vec<(&str, u32)> = Vec::new();
-        for line in text.lines().filter(|l| l.contains("encod")) {
+        for line in text.lines().filter(|l| l.starts_with("[kage]") && !l.contains(":\\")) {
             match counts.iter_mut().find(|c| c.0 == line) {
                 Some(c) => c.1 += 1,
                 None => counts.push((line, 1)),
             }
         }
-        counts.into_iter().map(|(line, n)| format!("{n}x {line}")).collect()
+        let _ = writeln!(out, "\n== Catatan mesin ==");
+        for (line, n) in counts {
+            let _ = writeln!(out, "{n}x {line}");
+        }
     }
 }
 
@@ -105,17 +108,20 @@ struct Sample {
 }
 
 /// Runs the test when the command line asks for it. Returns false otherwise.
-pub fn run_if_requested() -> bool {
+pub fn run_if_requested(gpu_note: &str) -> bool {
     let args: Vec<String> = std::env::args().collect();
     let quick = args.iter().any(|a| a == "--gpu-test=quick");
     if !quick && !args.iter().any(|a| a == "--gpu-test") {
         return false;
     }
-    let result = run(quick);
+    let result = run(quick, gpu_note);
     if let Err(e) = &result {
         eprintln!("gpu test: {e}");
         if !quick {
-            ask(&format!("Tes gagal: {e}"), MB_OK | MB_ICONERROR);
+            ask(
+                &format!("Tes gagal: {e}\n\nTetap kirim file hasil-tes-gpu.txt, isinya menjelaskan penyebabnya."),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
     true
@@ -132,7 +138,7 @@ fn ask(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     }
 }
 
-fn run(quick: bool) -> Result<(), String> {
+fn run(quick: bool, gpu_note: &str) -> Result<(), String> {
     let timing = if quick {
         Timing {
             lead_in: Duration::ZERO,
@@ -166,6 +172,7 @@ fn run(quick: bool) -> Result<(), String> {
     let log = LogBuffer::start();
     let mut out = String::new();
     describe_machine(&mut out);
+    let _ = writeln!(out, "Pilihan GPU Windows: {gpu_note}");
 
     let engine = CaptureEngine::new();
     let clips = std::env::temp_dir().join("kage-gpu-test");
@@ -178,7 +185,15 @@ fn run(quick: bool) -> Result<(), String> {
         // Each mode takes every position in turn, so a slow drift in the game hits all of them.
         for step in 0..modes.len() {
             let mode = modes[(round + step) % modes.len()];
-            samples.push(measure(&engine, mode, &timing, &clips)?);
+            match measure(&engine, mode, &timing, &clips) {
+                Ok(sample) => samples.push(sample),
+                Err(e) => {
+                    let _ = writeln!(out, "\nGAGAL pada {}: {e}", mode.label());
+                    log.write_to(&mut out);
+                    let _ = std::fs::write(report_path(), &out);
+                    return Err(e);
+                }
+            }
             if round == 0 && mode != Mode::Off {
                 clip_lines.push(match engine.flush_to_disk(Some(4.0)) {
                     Ok(c) => {
@@ -202,10 +217,7 @@ fn run(quick: bool) -> Result<(), String> {
     }
 
     write_results(&mut out, &modes, &samples, &clip_lines);
-    let _ = writeln!(out, "\n== Catatan mesin ==");
-    for line in log.encoder_lines() {
-        let _ = writeln!(out, "{line}");
-    }
+    log.write_to(&mut out);
     let path = report_path();
     std::fs::write(&path, &out).map_err(|e| format!("laporan tidak bisa disimpan: {e}"))?;
     if quick {
