@@ -1,4 +1,5 @@
-//! Virtual Mic and Monitor audio outputs (WASAPI on Windows, fake impl otherwise / headless-sim).
+//! Virtual Mic and Monitor audio outputs: WASAPI on Windows, CoreAudio on macOS
+//! (`output_macos.rs`), and a silent fake for headless-sim.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender};
@@ -56,6 +57,8 @@ pub struct CableInfo {
     pub detected: bool,
     pub device_id: Option<String>,
     pub is_default_output: bool,
+    /// Microphone name to pick in voice apps, when it is the cable's own device name (macOS).
+    pub input_name: Option<String>,
 }
 
 pub struct OutputShared {
@@ -164,6 +167,23 @@ pub fn cable_rank(friendly_name: &str) -> Option<u8> {
     }
 }
 
+/// Ranks a macOS device as a virtual cable (lower is better). One device is both ends there.
+/// BlackHole 2ch comes first: VB-Cable adds about 100 ms of its own on macOS.
+#[cfg(any(test, all(target_os = "macos", not(feature = "headless-sim"))))]
+pub fn mac_cable_rank(uid: &str, name: &str) -> Option<u8> {
+    let uid = uid.to_ascii_lowercase();
+    let name = name.to_ascii_lowercase();
+    if name == "blackhole 2ch" {
+        Some(0)
+    } else if uid.contains("vbaudio.vbcable") || name == "vb-cable" {
+        Some(1)
+    } else if name.starts_with("blackhole") {
+        Some(2)
+    } else {
+        None
+    }
+}
+
 /// Thread body. Loops until stop: capture mic -> processor.process_stereo -> + mixer (gain friends) -> render to cable.
 /// On device loss: status Error/NoCable/MicMissing, sleep next_backoff_ms, retry.
 pub fn run_virtual_mic(
@@ -228,6 +248,7 @@ mod imp {
                     detected: false,
                     device_id: None,
                     is_default_output: false,
+                    input_name: None,
                 };
             };
 
@@ -245,6 +266,7 @@ mod imp {
                     detected: false,
                     device_id: None,
                     is_default_output: false,
+                    input_name: None,
                 };
             };
 
@@ -285,6 +307,7 @@ mod imp {
                     detected: true,
                     device_id: id,
                     is_default_output,
+                    input_name: None,
                 };
             }
         }
@@ -293,6 +316,7 @@ mod imp {
             detected: false,
             device_id: None,
             is_default_output: false,
+            input_name: None,
         }
     }
 
@@ -632,7 +656,10 @@ mod imp {
     }
 }
 
-#[cfg(not(all(windows, not(feature = "headless-sim"))))]
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+use super::output_macos as imp;
+
+#[cfg(not(all(any(windows, target_os = "macos"), not(feature = "headless-sim"))))]
 mod imp {
     use super::*;
     use std::sync::mpsc::TryRecvError;
@@ -647,6 +674,7 @@ mod imp {
             detected: true,
             device_id: Some("sim-cable-input".into()),
             is_default_output: false,
+            input_name: None,
         }
     }
 
@@ -755,9 +783,19 @@ mod tests {
             detected: false,
             device_id: None,
             is_default_output: false,
+            input_name: None,
         };
         assert_eq!(status_for(&cable, true), VirtualMicStatus::NoCable);
         assert_eq!(status_for(&cable, false), VirtualMicStatus::NoCable);
+    }
+
+    #[test]
+    fn mac_cables_are_ranked_and_other_devices_ignored() {
+        assert_eq!(mac_cable_rank("com.vbaudio.vbcable:0", "Renamed"), Some(1));
+        assert_eq!(mac_cable_rank("BlackHole2ch_UID", "BlackHole 2ch"), Some(0));
+        assert_eq!(mac_cable_rank("BlackHole16ch_UID", "BlackHole 16ch"), Some(2));
+        assert_eq!(mac_cable_rank("BuiltInSpeakerDevice", "MacBook Pro Speakers"), None);
+        assert_eq!(mac_cable_rank("NullAudioDevice_UID", "Null Audio Device"), None);
     }
 
     #[test]
@@ -766,6 +804,7 @@ mod tests {
             detected: true,
             device_id: Some("cable-id".into()),
             is_default_output: true,
+            input_name: None,
         };
         assert_eq!(
             status_for(&cable, true),
@@ -779,6 +818,7 @@ mod tests {
             detected: true,
             device_id: Some("cable-id".into()),
             is_default_output: false,
+            input_name: None,
         };
         assert_eq!(status_for(&cable, false), VirtualMicStatus::MicMissing);
     }
@@ -789,6 +829,7 @@ mod tests {
             detected: true,
             device_id: Some("cable-id".into()),
             is_default_output: false,
+            input_name: None,
         };
         assert_eq!(status_for(&cable, true), VirtualMicStatus::Starting);
     }

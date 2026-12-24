@@ -2182,19 +2182,19 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
 // =========================================================================
 // SB-01-Empty-Setup (1280x800)
 // =========================================================================
-{
-  const { main } = buildV24Shell("SB-01-Empty-Setup", 0, "Soundboard", {
-    tagLabel: "SOUNDBOARD v2.4 · SETUP",
+function buildSetupFrame(id, frameName, xOffset, t) {
+  const { main } = buildV24Shell(frameName, xOffset, "Soundboard", {
+    tagLabel: t.tag,
     vmicSidebarLabel: "Virtual Mic: Off",
     vmicSidebarColor: C2.textMuted,
   });
 
-  text({ name: "SB-01-Title", characters: "Soundboard", x: 24, y: 12, parent: main, props: { fontFamily: "Playfair Display", fontSize: 32, fill: C2.text } });
-  text({ name: "SB-01-Sub", characters: "Play sounds to Discord, Valorant, and your headphones. Zero CPU or RAM when off.", x: 24, y: 50, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  text({ name: `${id}-Title`, characters: "Soundboard", x: 24, y: 12, parent: main, props: { fontFamily: "Playfair Display", fontSize: 32, fill: C2.text } });
+  text({ name: `${id}-Sub`, characters: t.sub, x: 24, y: 50, parent: main, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
 
   // Top-right master switches strip (both Off)
   const swBar = createFrame({
-    name: "SB-01-MasterBar",
+    name: `${id}-MasterBar`,
     x: 644,
     y: 14,
     width: 408,
@@ -2202,58 +2202,58 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
     parent: main,
     props: { fill: C2.surface, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
   });
-  text({ name: "SB-01-SbLbl", characters: "Soundboard", x: 16, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
-  togglePill(swBar, "SB-01-SbSw", 104, 9, false);
-  rect({ name: "SB-01-SwDiv", x: 192, y: 10, width: 1, height: 24, parent: swBar, props: { fill: C2.divider } });
-  text({ name: "SB-01-VmLbl", characters: "Virtual Mic", x: 210, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
-  togglePill(swBar, "SB-01-VmSw", 292, 9, false);
-  rect({ name: "SB-01-IdleBadge", x: 370, y: 13, width: 28, height: 18, parent: swBar, props: { fill: C2.sidebar, cornerRadius: 4, stroke: C2.divider, strokeWeight: 1 } });
-  text({ name: "SB-01-IdleBadgeT", characters: "Off", x: 376, y: 16, parent: swBar, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted } });
+  text({ name: `${id}-SbLbl`, characters: "Soundboard", x: 16, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  togglePill(swBar, `${id}-SbSw`, 104, 9, false);
+  rect({ name: `${id}-SwDiv`, x: 192, y: 10, width: 1, height: 24, parent: swBar, props: { fill: C2.divider } });
+  text({ name: `${id}-VmLbl`, characters: "Virtual Mic", x: 210, y: 15, parent: swBar, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  togglePill(swBar, `${id}-VmSw`, 292, 9, false);
+  rect({ name: `${id}-IdleBadge`, x: 370, y: 13, width: 28, height: 18, parent: swBar, props: { fill: C2.sidebar, cornerRadius: 4, stroke: C2.divider, strokeWeight: 1 } });
+  text({ name: `${id}-IdleBadgeT`, characters: "Off", x: 376, y: 16, parent: swBar, props: { fontFamily: "Inter", fontSize: 9, fill: C2.textMuted } });
 
   // Expanded Setup Guide Card
-  const guideCard = bezelCard(main, "SB-01-GuideCard", 24, 74, 1028, 424);
-  text({ name: "SB-01-GuideH", characters: "Setup Guide", x: 18, y: 10, parent: guideCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
-  rect({ name: "SB-01-GuidePill", x: 136, y: 13, width: 92, height: 20, parent: guideCard, props: { fill: C2.warnBg, cornerRadius: 5, stroke: C2.warn, strokeWeight: 1 } });
-  text({ name: "SB-01-GuidePillT", characters: "Setup needed", x: 146, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
-  text({ name: "SB-01-GuideSub", characters: "Follow these 6 steps once so friends hear your voice and sounds.", x: 242, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
-  rect({ name: "SB-01-HideBtn", x: 914, y: 10, width: 84, height: 26, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 7, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-HideBtnT", characters: "Hide guide", x: 929, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  const guideCard = bezelCard(main, `${id}-GuideCard`, 24, 74, 1028, 424);
+  text({ name: `${id}-GuideH`, characters: "Setup Guide", x: 18, y: 10, parent: guideCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  rect({ name: `${id}-GuidePill`, x: 136, y: 13, width: 92, height: 20, parent: guideCard, props: { fill: C2.warnBg, cornerRadius: 5, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: `${id}-GuidePillT`, characters: "Setup needed", x: 146, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  text({ name: `${id}-GuideSub`, characters: "Follow these 6 steps once so friends hear your voice and sounds.", x: 242, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: `${id}-HideBtn`, x: 914, y: 10, width: 84, height: 26, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 7, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-HideBtnT`, characters: "Hide guide", x: 929, y: 17, parent: guideCard, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
 
   // Left Column: Steps 1, 2, 3
   // Step 1
-  const st1 = createFrame({ name: "SB-01-Step1", x: 18, y: 46, width: 482, height: 84, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
-  rect({ name: "SB-01-St1NumBg", x: 12, y: 12, width: 22, height: 22, parent: st1, props: { fill: C2.accentBg, cornerRadius: 11, stroke: C2.accent, strokeWeight: 1 } });
-  text({ name: "SB-01-St1Num", characters: "1", x: 20, y: 16, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
-  text({ name: "SB-01-St1Title", characters: "Install VB-Audio Virtual Cable", x: 42, y: 14, parent: st1, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
-  text({ name: "SB-01-St1Desc", characters: "Download and install the free driver, then restart Windows if the installer asks.", x: 42, y: 36, width: 286, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
-  rect({ name: "SB-01-St1Btn", x: 340, y: 26, width: 130, height: 30, parent: st1, props: { fill: C2.accentBg, cornerRadius: 7, stroke: C2.accent, strokeWeight: 1 } });
-  text({ name: "SB-01-St1BtnT", characters: "Download VB-Cable", x: 355, y: 35, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  const st1 = createFrame({ name: `${id}-Step1`, x: 18, y: 46, width: 482, height: 84, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: `${id}-St1NumBg`, x: 12, y: 12, width: 22, height: 22, parent: st1, props: { fill: C2.accentBg, cornerRadius: 11, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: `${id}-St1Num`, characters: "1", x: 20, y: 16, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
+  text({ name: `${id}-St1Title`, characters: "Install VB-Audio Virtual Cable", x: 42, y: 14, parent: st1, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: `${id}-St1Desc`, characters: t.install, x: 42, y: 36, width: 286, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  rect({ name: `${id}-St1Btn`, x: 340, y: 26, width: 130, height: 30, parent: st1, props: { fill: C2.accentBg, cornerRadius: 7, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: `${id}-St1BtnT`, characters: "Download VB-Cable", x: 355, y: 35, parent: st1, props: { fontFamily: "Inter", fontSize: 10, fill: C2.accent } });
 
   // Step 2
-  const st2 = createFrame({ name: "SB-01-Step2", x: 18, y: 140, width: 482, height: 84, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
-  rect({ name: "SB-01-St2NumBg", x: 12, y: 12, width: 22, height: 22, parent: st2, props: { fill: C2.warnBg, cornerRadius: 11, stroke: C2.warn, strokeWeight: 1 } });
-  text({ name: "SB-01-St2Num", characters: "2", x: 20, y: 16, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
-  text({ name: "SB-01-St2Title", characters: "Check VB-Cable detection", x: 42, y: 14, parent: st2, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
-  rect({ name: "SB-01-St2Stat", x: 42, y: 42, width: 158, height: 26, parent: st2, props: { fill: C2.warnBg, cornerRadius: 6, stroke: C2.warn, strokeWeight: 1 } });
-  text({ name: "SB-01-St2StatT", characters: "VB-Cable not detected", x: 54, y: 49, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
-  rect({ name: "SB-01-St2Btn", x: 210, y: 42, width: 82, height: 26, parent: st2, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-St2BtnT", characters: "Re-check", x: 227, y: 49, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.text } });
+  const st2 = createFrame({ name: `${id}-Step2`, x: 18, y: 140, width: 482, height: 84, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: `${id}-St2NumBg`, x: 12, y: 12, width: 22, height: 22, parent: st2, props: { fill: C2.warnBg, cornerRadius: 11, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: `${id}-St2Num`, characters: "2", x: 20, y: 16, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  text({ name: `${id}-St2Title`, characters: "Check VB-Cable detection", x: 42, y: 14, parent: st2, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  rect({ name: `${id}-St2Stat`, x: 42, y: 42, width: 158, height: 26, parent: st2, props: { fill: C2.warnBg, cornerRadius: 6, stroke: C2.warn, strokeWeight: 1 } });
+  text({ name: `${id}-St2StatT`, characters: "VB-Cable not detected", x: 54, y: 49, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.warn } });
+  rect({ name: `${id}-St2Btn`, x: 210, y: 42, width: 82, height: 26, parent: st2, props: { fill: C2.surface, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-St2BtnT`, characters: "Re-check", x: 227, y: 49, parent: st2, props: { fontFamily: "Inter", fontSize: 10, fill: C2.text } });
 
   // Step 3
-  const st3 = createFrame({ name: "SB-01-Step3", x: 18, y: 234, width: 482, height: 92, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
-  rect({ name: "SB-01-St3NumBg", x: 12, y: 12, width: 22, height: 22, parent: st3, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-St3Num", characters: "3", x: 20, y: 16, parent: st3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
-  text({ name: "SB-01-St3Title", characters: "Turn on Virtual Mic in KAGE", x: 42, y: 14, parent: st3, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
-  text({ name: "SB-01-St3Desc", characters: "Pick your real microphone and turn Virtual Mic on. Your AI Denoise settings from Settings apply automatically.", x: 42, y: 36, width: 424, parent: st3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  const st3 = createFrame({ name: `${id}-Step3`, x: 18, y: 234, width: 482, height: 92, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: `${id}-St3NumBg`, x: 12, y: 12, width: 22, height: 22, parent: st3, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-St3Num`, characters: "3", x: 20, y: 16, parent: st3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: `${id}-St3Title`, characters: "Turn on Virtual Mic in KAGE", x: 42, y: 14, parent: st3, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: `${id}-St3Desc`, characters: "Pick your real microphone and turn Virtual Mic on. Your AI Denoise settings from Settings apply automatically.", x: 42, y: 36, width: 424, parent: st3, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
 
   // Right Column: Steps 4, 5, 6
   // Step 4 (Discord)
-  const st4 = createFrame({ name: "SB-01-Step4", x: 514, y: 46, width: 484, height: 104, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
-  rect({ name: "SB-01-St4NumBg", x: 12, y: 12, width: 22, height: 22, parent: st4, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-St4Num", characters: "4", x: 19, y: 16, parent: st4, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
-  text({ name: "SB-01-St4Title", characters: "Discord: Input = CABLE Output (VB-Audio Virtual Cable)", x: 42, y: 14, parent: st4, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  const st4 = createFrame({ name: `${id}-Step4`, x: 514, y: 46, width: 484, height: 104, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: `${id}-St4NumBg`, x: 12, y: 12, width: 22, height: 22, parent: st4, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-St4Num`, characters: "4", x: 19, y: 16, parent: st4, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: `${id}-St4Title`, characters: t.discord, x: 42, y: 14, parent: st4, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
   text({
-    name: "SB-01-St4Desc",
+    name: `${id}-St4Desc`,
     characters: "Settings -> Voice -> Input Device. Required: set Input Mode to Voice Activity and turn off Discord Krisp (KAGE AI Denoise already cleans your mic; Krisp would filter sounds out).",
     x: 42,
     y: 36,
@@ -2263,12 +2263,12 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
   });
 
   // Step 5 (Valorant)
-  const st5 = createFrame({ name: "SB-01-Step5", x: 514, y: 160, width: 484, height: 102, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
-  rect({ name: "SB-01-St5NumBg", x: 12, y: 12, width: 22, height: 22, parent: st5, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-St5Num", characters: "5", x: 19, y: 16, parent: st5, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
-  text({ name: "SB-01-St5Title", characters: "Valorant: Voice Chat Input = CABLE Output", x: 42, y: 14, parent: st5, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  const st5 = createFrame({ name: `${id}-Step5`, x: 514, y: 160, width: 484, height: 102, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: `${id}-St5NumBg`, x: 12, y: 12, width: 22, height: 22, parent: st5, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-St5Num`, characters: "5", x: 19, y: 16, parent: st5, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: `${id}-St5Title`, characters: t.game, x: 42, y: 14, parent: st5, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
   text({
-    name: "SB-01-St5Desc",
+    name: `${id}-St5Desc`,
     characters: "Required for teammates to hear sounds: use open mic / voice activation instead of push-to-talk. With push-to-talk, sounds only go through while the talk key is held — KAGE cannot change that.",
     x: 42,
     y: 36,
@@ -2278,17 +2278,17 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
   });
 
   // Step 6 (Test chime)
-  const st6 = createFrame({ name: "SB-01-Step6", x: 514, y: 272, width: 484, height: 54, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
-  rect({ name: "SB-01-St6NumBg", x: 12, y: 15, width: 22, height: 22, parent: st6, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-St6Num", characters: "6", x: 19, y: 19, parent: st6, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
-  text({ name: "SB-01-St6Title", characters: "Test your sound", x: 42, y: 10, parent: st6, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
-  text({ name: "SB-01-St6Desc", characters: "Plays a short chime into Virtual Mic and headphones.", x: 42, y: 28, parent: st6, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
-  rect({ name: "SB-01-St6Btn", x: 392, y: 13, width: 78, height: 28, parent: st6, props: { fill: C2.accentBg, cornerRadius: 7, stroke: C2.accent, strokeWeight: 1 } });
-  text({ name: "SB-01-St6BtnT", characters: "Test", x: 419, y: 21, parent: st6, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  const st6 = createFrame({ name: `${id}-Step6`, x: 514, y: 272, width: 484, height: 54, parent: guideCard, props: { fill: C2.sidebar, cornerRadius: 9, stroke: C2.divider, strokeWeight: 1 } });
+  rect({ name: `${id}-St6NumBg`, x: 12, y: 15, width: 22, height: 22, parent: st6, props: { fill: C2.elevated, cornerRadius: 11, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-St6Num`, characters: "6", x: 19, y: 19, parent: st6, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  text({ name: `${id}-St6Title`, characters: "Test your sound", x: 42, y: 10, parent: st6, props: { fontFamily: "Inter", fontSize: 12, fill: C2.text } });
+  text({ name: `${id}-St6Desc`, characters: "Plays a short chime into Virtual Mic and headphones.", x: 42, y: 28, parent: st6, props: { fontFamily: "Inter", fontSize: 10, fill: C2.textSecondary } });
+  rect({ name: `${id}-St6Btn`, x: 392, y: 13, width: 78, height: 28, parent: st6, props: { fill: C2.accentBg, cornerRadius: 7, stroke: C2.accent, strokeWeight: 1 } });
+  text({ name: `${id}-St6BtnT`, characters: "Test", x: 419, y: 21, parent: st6, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
 
   // Warning box about silence
   const warnBox = createFrame({
-    name: "SB-01-SilenceWarn",
+    name: `${id}-SilenceWarn`,
     x: 18,
     y: 338,
     width: 980,
@@ -2296,9 +2296,9 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
     parent: guideCard,
     props: { fill: C2.warnBg, cornerRadius: 8, stroke: C2.warn, strokeWeight: 1 },
   });
-  text({ name: "SB-01-WarnK", characters: "IMPORTANT", x: 14, y: 10, parent: warnBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.warn, letterSpacing: 1.2 } });
+  text({ name: `${id}-WarnK`, characters: "IMPORTANT", x: 14, y: 10, parent: warnBox, props: { fontFamily: "Inter", fontSize: 9, fill: C2.warn, letterSpacing: 1.2 } });
   text({
-    name: "SB-01-WarnT",
+    name: `${id}-WarnT`,
     characters: "If KAGE is closed or Virtual Mic is off, your friends will hear silence. Switch Discord back to your real mic, or keep KAGE running.",
     x: 14,
     y: 28,
@@ -2308,18 +2308,18 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
   });
 
   // Empty Slot Grid Card
-  const emptyCard = bezelCard(main, "SB-01-SlotsCard", 24, 510, 1028, 172);
-  text({ name: "SB-01-SlotsH", characters: "Sound Slots", x: 18, y: 10, parent: emptyCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
-  text({ name: "SB-01-SlotsCount", characters: "0 sounds", x: 140, y: 16, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  const emptyCard = bezelCard(main, `${id}-SlotsCard`, 24, 510, 1028, 172);
+  text({ name: `${id}-SlotsH`, characters: "Sound Slots", x: 18, y: 10, parent: emptyCard, props: { fontFamily: "Playfair Display", fontSize: 20, fill: C2.text } });
+  text({ name: `${id}-SlotsCount`, characters: "0 sounds", x: 140, y: 16, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
 
-  text({ name: "SB-01-StopLbl", characters: "Stop all hotkey", x: 670, y: 16, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
-  rect({ name: "SB-01-StopKey", x: 762, y: 10, width: 70, height: 26, parent: emptyCard, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
-  text({ name: "SB-01-StopKeyT", characters: "Alt+0", x: 781, y: 17, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
-  rect({ name: "SB-01-AddTopBtn", x: 846, y: 10, width: 152, height: 28, parent: emptyCard, props: { fill: C2.accent, cornerRadius: 14 } });
-  text({ name: "SB-01-AddTopBtnT", characters: "+ Add sound", x: 884, y: 18, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  text({ name: `${id}-StopLbl`, characters: "Stop all hotkey", x: 670, y: 16, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textSecondary } });
+  rect({ name: `${id}-StopKey`, x: 762, y: 10, width: 70, height: 26, parent: emptyCard, props: { fill: C2.elevated, cornerRadius: 6, stroke: C2.borderControl, strokeWeight: 1 } });
+  text({ name: `${id}-StopKeyT`, characters: t.stopAll.label, x: t.stopAll.x, y: 17, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.accent } });
+  rect({ name: `${id}-AddTopBtn`, x: 846, y: 10, width: 152, height: 28, parent: emptyCard, props: { fill: C2.accent, cornerRadius: 14 } });
+  text({ name: `${id}-AddTopBtnT`, characters: "+ Add sound", x: 884, y: 18, parent: emptyCard, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
 
   const emptyBox = createFrame({
-    name: "SB-01-EmptyBox",
+    name: `${id}-EmptyBox`,
     x: 18,
     y: 48,
     width: 980,
@@ -2327,11 +2327,21 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
     parent: emptyCard,
     props: { fill: C2.sidebar, cornerRadius: 10, stroke: C2.divider, strokeWeight: 1 },
   });
-  text({ name: "SB-01-EmptyTitle", characters: "No sounds added yet", x: 422, y: 16, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
-  text({ name: "SB-01-EmptyHint", characters: "Add WAV, MP3, OGG, or FLAC sounds up to 15 seconds and pick a hotkey with Alt, Ctrl, or Win.", x: 222, y: 38, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
-  rect({ name: "SB-01-EmptyBtn", x: 428, y: 60, width: 124, height: 28, parent: emptyBox, props: { fill: C2.accent, cornerRadius: 14 } });
-  text({ name: "SB-01-EmptyBtnT", characters: "Add sound", x: 460, y: 68, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
+  text({ name: `${id}-EmptyTitle`, characters: "No sounds added yet", x: 422, y: 16, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 13, fill: C2.text } });
+  text({ name: `${id}-EmptyHint`, characters: t.empty, x: 222, y: 38, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.textMuted } });
+  rect({ name: `${id}-EmptyBtn`, x: 428, y: 60, width: 124, height: 28, parent: emptyBox, props: { fill: C2.accent, cornerRadius: 14 } });
+  text({ name: `${id}-EmptyBtnT`, characters: "Add sound", x: 460, y: 68, parent: emptyBox, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
 }
+
+buildSetupFrame("SB-01", "SB-01-Empty-Setup", 0, {
+  tag: "SOUNDBOARD v2.4 · SETUP",
+  sub: "Play sounds to Discord, Valorant, and your headphones. Zero CPU or RAM when off.",
+  install: "Download and install the free driver, then restart Windows if the installer asks.",
+  discord: "Discord: Input = CABLE Output (VB-Audio Virtual Cable)",
+  game: "Valorant: Voice Chat Input = CABLE Output",
+  stopAll: { label: "Alt+0", x: 781 },
+  empty: "Add WAV, MP3, OGG, or FLAC sounds up to 15 seconds and pick a hotkey with Alt, Ctrl, or Win.",
+});
 
 // =========================================================================
 // SB-02-Ready (1280x800)
@@ -2894,6 +2904,19 @@ function buildV24Shell(frameName, xOffset, activeNav, opts = {}) {
   rect({ name: "SB-04-SaveBtn", x: 590, y: 370, width: 82, height: 34, parent: modal, props: { fill: C2.accent, cornerRadius: 17 } });
   text({ name: "SB-04-SaveTxt", characters: "Save", x: 618, y: 381, parent: modal, props: { fontFamily: "Inter", fontSize: 11, fill: C2.bg } });
 }
+
+// =========================================================================
+// SB-05 macOS setup (1280x800)
+// =========================================================================
+buildSetupFrame("SB-05", "SB-05 macOS setup", 5440, {
+  tag: "SOUNDBOARD · macOS SETUP",
+  sub: "Play sounds to Discord, other voice apps, and your headphones. Zero CPU or RAM when off.",
+  install: "Download and install the free driver, then restart your Mac if VB-Cable is not detected.",
+  discord: 'Discord: Input Device = "VB-Cable"',
+  game: 'Games and other voice apps: Microphone = "VB-Cable"',
+  stopAll: { label: "Option+0", x: 772 },
+  empty: "Add or drop WAV, MP3, OGG, or FLAC sounds and pick a hotkey with Option, Ctrl, or Cmd.",
+});
 
 const outPath = path.join(__dirname, "kage_commands.json");
 fs.writeFileSync(outPath, JSON.stringify(cmds, null, 2));

@@ -2,7 +2,11 @@
 
 pub mod hotkey_rules;
 pub mod mixer;
+#[cfg(any(test, all(target_os = "macos", not(feature = "headless-sim"))))]
+pub mod monitor_tap;
 pub mod output;
+#[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
+mod output_macos;
 pub mod sounds;
 
 use std::collections::HashMap;
@@ -836,5 +840,45 @@ mod tests {
         assert!(engine.snapshot().cache_bytes > 0);
         engine.invalidate_slot("slot1");
         assert_eq!(engine.snapshot().cache_bytes, 0);
+    }
+}
+
+/// Exercises every thread hand-off on real devices; run under the thread sanitizer in CI.
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+mod mac_live_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs loopback audio devices; run through macos-soak.yml"]
+    fn mac_engine_live() {
+        let mic = std::env::var("KAGE_E2E_MIC").expect("KAGE_E2E_MIC");
+        let engine = SoundboardEngine::new(MicDenoiseConfig::default());
+        monitor_tap::MONITOR_TAP.set_recording(true);
+        for _ in 0..3 {
+            engine.set_virtual_mic(true, Some(mic.clone())).unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+            let state = engine.snapshot();
+            assert_eq!(
+                state.virtual_mic,
+                VirtualMicStatus::Running,
+                "{:?}",
+                state.virtual_mic_error
+            );
+            for round in 0..6 {
+                engine.play_test_chime();
+                engine.set_volumes(50 + round * 10, 100 - round * 10);
+                engine.set_denoise_config(MicDenoiseConfig::default());
+                let mut tapped = vec![0.0; 960];
+                monitor_tap::MONITOR_TAP.mix_into(&mut tapped);
+                std::thread::sleep(Duration::from_millis(300));
+                if round % 2 == 0 {
+                    engine.stop_all();
+                }
+                let _ = engine.meter_snapshot();
+            }
+            engine.stop_monitor();
+            engine.set_virtual_mic(false, None).unwrap();
+        }
+        monitor_tap::MONITOR_TAP.set_recording(false);
     }
 }

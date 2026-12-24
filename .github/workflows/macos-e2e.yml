@@ -1,0 +1,113 @@
+name: macOS audio E2E
+
+on:
+  push:
+    branches: ["feat/macos-parity"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Apple Silicon runners are scarce, so both architectures are built on Intel ones.
+  build:
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
+        part: [app, tests]
+    name: build ${{ matrix.part }} (${{ matrix.arch }})
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.arch }}-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch }}-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+          key: ${{ matrix.arch }}-${{ matrix.part }}
+          cache-on-failure: true
+      - run: npm ci && npm run build && mkdir -p out
+      - name: Build KAGE.app (release code, faster link)
+        if: matrix.part == 'app'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          npx tauri build --bundles app,dmg --target "$TARGET"
+          cp -R "src-tauri/target/$TARGET/release/bundle/macos/KAGE.app" out/
+      - name: Build live test binary and measurement tool
+        if: matrix.part == 'tests'
+        run: |
+          bin=$(cargo test --manifest-path src-tauri/Cargo.toml --target "$TARGET" --lib --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .executable != null) | .executable' | tail -1)
+          cp "$bin" out/kage-tests
+          swiftc -O -target "${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}-apple-macosx13.0" scripts/macos-e2e/cable.swift -o out/cable
+      - run: tar -cf "${{ matrix.part }}.tar" out
+      - name: DMG for testers
+        if: matrix.part == 'app' && matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KAGE-test-dmg
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.arch }}-${{ matrix.part }}
+          path: ${{ matrix.part }}.tar
+          retention-days: 3
+
+  audio:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-15-intel]
+        cable: [vb-cable, blackhole-2ch]
+    name: ${{ matrix.os }} / ${{ matrix.cable }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-${{ matrix.os == 'macos-15-intel' && 'x86_64' || 'aarch64' }}-*
+          merge-multiple: true
+      - name: Install loopback drivers
+        run: |
+          tar -xf app.tar && tar -xf tests.tar
+          brew install --cask blackhole-16ch blackhole-64ch ${{ matrix.cable }}
+          sudo killall coreaudiod || true
+          sleep 5
+      - name: Rust ring and tap tests
+        run: ./out/kage-tests macos_hal monitor_tap mac_cables
+      - name: End-to-end audio
+        timeout-minutes: 15
+        env:
+          KAGE_E2E_OUT: ${{ github.workspace }}/recordings
+        run: node scripts/macos-e2e/run.mjs out/KAGE.app/Contents/MacOS/* out/cable out/kage-tests
+      - name: Keep recordings for diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recordings-${{ matrix.os }}-${{ matrix.cable }}
+          path: |
+            recordings/*.f32
+            recordings/*.json
+            recordings/*.log
+            recordings/clips
+            recordings/*.png
+            recordings/no*
+            recordings/clip*.wav
+          retention-days: 3

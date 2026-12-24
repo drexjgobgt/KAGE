@@ -17,6 +17,17 @@ public typealias KageAudioPacketCb = @convention(c) (
     Int64
 ) -> Void
 
+/// Lets Rust process captured 48 kHz stereo PCM before mixing. `source` is 0 for system audio
+/// and 1 for the microphone. A zero `count` means the source restarted. Returns samples written.
+public typealias KageAudioPcmHook = @convention(c) (
+    _ ctx: UnsafeMutableRawPointer?,
+    _ source: UInt8,
+    _ samples: UnsafePointer<Float>?,
+    _ count: Int,
+    _ out: UnsafeMutablePointer<Float>?,
+    _ outCapacity: Int
+) -> Int
+
 public typealias KageAudioErrorCb = @convention(c) (
     UnsafeMutableRawPointer?,
     UnsafePointer<CChar>?
@@ -67,6 +78,11 @@ private func allocateOwnedBytes(_ data: Data) -> (UnsafeMutablePointer<UInt8>?, 
 @inline(__always)
 private func nowUptimeHns() -> Int64 {
     return Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 100)
+}
+
+@inline(__always)
+private func clampSample(_ x: Float) -> Float {
+    return x.isFinite ? max(-1.0, min(1.0, x)) : 0.0
 }
 
 @inline(__always)
@@ -411,7 +427,7 @@ private let kResamplerInputProc: AudioConverterComplexInputDataProc = {
     return noErr
 }
 
-private final class KagePcmResampler {
+internal final class KagePcmResampler {
     let inputRate: Double
     private var converter: AudioConverterRef?
     private let feed = PcmFeedState()
@@ -926,6 +942,7 @@ internal final class KageAudioSession: NSObject,
     private let callbackLock = NSLock()
     private var ctx: UnsafeMutableRawPointer?
     private var onPacket: KageAudioPacketCb?
+    private let pcmHook: KageAudioPcmHook?
     private var onError: KageAudioErrorCb?
     private var onDrift: KageAudioDriftCb?
     private var stopped = false
@@ -933,6 +950,9 @@ internal final class KageAudioSession: NSObject,
     private var auxGenByStream: [ObjectIdentifier: UInt64] = [:]
 
     private let controlQueue: DispatchQueue
+    // The microphone has its own queue, and starts first: while macOS asks for permission to
+    // record system audio, coreaudiod holds every new audio call from this process.
+    private let micControlQueue: DispatchQueue
     private let systemQueue: DispatchQueue
     private let tapQueue: DispatchQueue
     private let micQueue: DispatchQueue
@@ -959,6 +979,11 @@ internal final class KageAudioSession: NSObject,
     private var activeTapMode: UInt8 = 255
     private var processTapBlocked = false
     private var reportedIsolationError = false
+    // Guarded by callbackLock.
+    private var tapStartPending = false
+    // Owned by mixerQueue: when system audio last arrived, and when silence last replaced it.
+    private var systemArrivedHns: Int64 = 0
+    private var silenceFedHns: Int64 = 0
 
     // Auxiliary 2x2 1fps SCStream state (macOS 13.0-14.1 or router-exclusion, owned by controlQueue)
     private var auxStream: SCStream?
@@ -1004,6 +1029,7 @@ internal final class KageAudioSession: NSObject,
         performanceMode: Bool,
         ctx: UnsafeMutableRawPointer?,
         onPacket: KageAudioPacketCb?,
+        pcmHook: KageAudioPcmHook?,
         onError: KageAudioErrorCb?,
         onDrift: KageAudioDriftCb?,
         outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
@@ -1032,10 +1058,12 @@ internal final class KageAudioSession: NSObject,
         self.performanceMode = performanceMode
         self.ctx = ctx
         self.onPacket = onPacket
+        self.pcmHook = pcmHook
         self.onError = onError
         self.onDrift = onDrift
 
         self.controlQueue = DispatchQueue(label: "com.kage.audio.control", qos: .utility)
+        self.micControlQueue = DispatchQueue(label: "com.kage.audio.mic-control", qos: .utility)
         self.systemQueue = DispatchQueue(label: "com.kage.audio.system", qos: audioQos)
         self.tapQueue = DispatchQueue(label: "com.kage.audio.tap", qos: audioQos)
         self.micQueue = DispatchQueue(label: "com.kage.audio.mic", qos: audioQos)
@@ -1067,15 +1095,16 @@ internal final class KageAudioSession: NSObject,
             timer.resume()
         }
 
+        let micStart = DispatchGroup()
+        micControlQueue.async(group: micStart) { [weak self] in
+            guard let self = self, !self.isStopped(), self.micEnabled else { return }
+            self.startMicrophoneCaptureLocked()
+        }
         controlQueue.async { [weak self] in
-            guard let self = self, !self.isStopped() else { return }
-            if self.systemEnabled {
-                self.applySystemCaptureStateLocked(forceRebuild: true)
-                self.startSystemMonitorTimerIfNeeded()
-            }
-            if self.micEnabled {
-                self.startMicrophoneCaptureLocked()
-            }
+            _ = micStart.wait(timeout: .now() + 3)
+            guard let self = self, !self.isStopped(), self.systemEnabled else { return }
+            self.applySystemCaptureStateLocked(forceRebuild: true)
+            self.startSystemMonitorTimerIfNeeded()
         }
     }
 
@@ -1090,7 +1119,7 @@ internal final class KageAudioSession: NSObject,
     }
 
     func updateMicDevice(_ deviceId: String?) {
-        controlQueue.async { [weak self] in
+        micControlQueue.async { [weak self] in
             guard let self = self, !self.isStopped(), self.micEnabled else { return }
             if self.desiredMicDeviceId == deviceId && self.micSession != nil {
                 return
@@ -1099,6 +1128,7 @@ internal final class KageAudioSession: NSObject,
             self.stopMicrophoneCaptureLocked()
             self.micQueue.async { [weak self] in
                 self?.micResampler?.reset()
+                _ = self?.runPcmHook(source: 1, [])
             }
             self.mixerQueue.async { [weak self] in
                 self?.micPending.removeAll(keepingCapacity: true)
@@ -1138,14 +1168,22 @@ internal final class KageAudioSession: NSObject,
 
         KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
 
-        controlQueue.sync {
+        micControlQueue.sync {
+            self.stopMicrophoneCaptureLocked()
+        }
+        // Bounded: a tap start still waiting on its permission dialog would hold this queue until
+        // the user answers. The teardown stays queued and runs once that call returns.
+        let systemTeardown = DispatchGroup()
+        controlQueue.async(group: systemTeardown) {
             self.systemMonitorTimer?.cancel()
             self.systemMonitorTimer = nil
             self.systemMonitorIntervalSec = 0
             self.usingPrimaryBridge = false
-            self.stopMicrophoneCaptureLocked()
             self.stopCoreAudioTapLocked()
             self.stopAuxiliaryStreamLocked()
+        }
+        if systemTeardown.wait(timeout: .now() + 2) == .success {
+            // A start that was already running may have switched the bridge back on.
             KageVideoAudioBridge.shared.configureSystemAudio(enabled: false, handler: nil)
         }
 
@@ -1241,6 +1279,24 @@ internal final class KageAudioSession: NSObject,
         guard !stopped, let cb = onError else { return }
         message.withCString { cStr in
             cb(ctx, cStr)
+        }
+    }
+
+    /// Creating or starting a tap returns only after the user answers the permission dialog.
+    private func setTapStartPending(_ pending: Bool) {
+        callbackLock.lock()
+        tapStartPending = pending
+        callbackLock.unlock()
+        guard pending else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self = self else { return }
+            self.callbackLock.lock()
+            let waiting = self.tapStartPending
+            self.callbackLock.unlock()
+            if waiting {
+                self.emitError("Waiting for permission: allow KAGE to record system audio in the macOS dialog, or in System Settings > Privacy & Security > Screen & System Audio Recording. Until then clips have no app audio.")
+                self.controlQueue.async { [weak self] in self?.emitError("") }
+            }
         }
     }
 
@@ -1511,6 +1567,8 @@ internal final class KageAudioSession: NSObject,
                 mReserved: 0
             )
         }
+        setTapStartPending(true)
+        defer { setTapStartPending(false) }
         let tapGen = bumpSystemSourceGen()
         var ioProcID: AudioDeviceIOProcID?
         let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggID, tapQueue) {
@@ -1776,7 +1834,7 @@ internal final class KageAudioSession: NSObject,
         try? stream.removeStreamOutput(self, type: .audio)
     }
 
-    // MARK: - Microphone Capture (controlQueue)
+    // MARK: - Microphone Capture (micControlQueue)
 
     private func startMicrophoneCaptureLocked() {
         if isStopped() || !micEnabled {
@@ -1789,7 +1847,7 @@ internal final class KageAudioSession: NSObject,
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 guard let self = self else { return }
-                self.controlQueue.async { [weak self] in
+                self.micControlQueue.async { [weak self] in
                     guard let self = self, !self.isStopped(), self.micEnabled else { return }
                     if granted {
                         self.setupAndStartAvCaptureMicLocked()
@@ -1954,19 +2012,39 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
-    private func enqueueSystem48kSamples(_ samples: [Float], sourceGen: UInt64) {
+    /// Runs on the capture queue that produced `samples`. `stop()` drains those queues before
+    /// `ctx` is released, so calling out without `callbackLock` is safe.
+    private func runPcmHook(source: UInt8, _ samples: [Float]) -> [Float] {
+        guard let hook = pcmHook else { return samples }
+        callbackLock.lock()
+        let ctx = stopped ? nil : self.ctx
+        callbackLock.unlock()
+        guard let ctx = ctx else { return [] }
+        // The denoiser works in 10 ms blocks, so it can return one leftover block extra.
+        let capacity = samples.count + 1920
+        return [Float](unsafeUninitializedCapacity: capacity) { out, written in
+            written = samples.withUnsafeBufferPointer {
+                min(capacity, hook(ctx, source, $0.baseAddress, $0.count, out.baseAddress, capacity))
+            }
+        }
+    }
+
+    private func enqueueSystem48kSamples(_ captured: [Float], sourceGen: UInt64) {
+        let samples = runPcmHook(source: 0, captured)
         mixerQueue.async { [weak self] in
             guard let self = self,
                   !self.isStopped(),
                   sourceGen == self.currentSystemSourceGen() else {
                 return
             }
+            self.systemArrivedHns = nowUptimeHns()
             self.sysPending.append(contentsOf: samples)
             self.drainMixer()
         }
     }
 
-    private func enqueueMic48kSamples(_ samples: [Float]) {
+    private func enqueueMic48kSamples(_ captured: [Float]) {
+        let samples = runPcmHook(source: 1, captured)
         mixerQueue.async { [weak self] in
             guard let self = self, !self.isStopped() else { return }
             self.micPending.append(contentsOf: samples)
@@ -2011,8 +2089,29 @@ internal final class KageAudioSession: NSObject,
         }
     }
 
+    /// Sounds KAGE plays enter a clip through the system audio hook. A process tap delivers
+    /// nothing until another app makes a sound, or while its permission dialog is open, so feed
+    /// silence through the hook in real time and those sounds are still recorded.
+    private func feedSilenceWithoutSystemAudio() {
+        let now = nowUptimeHns()
+        guard systemEnabled, now - systemArrivedHns > 1_000_000 else {
+            silenceFedHns = 0
+            return
+        }
+        let elapsed = now - silenceFedHns
+        if silenceFedHns == 0 || elapsed > 5_000_000 {
+            silenceFedHns = now
+            return
+        }
+        let frames = elapsed * Int64(kTargetSampleRateU32) / 10_000_000
+        guard frames >= 480 else { return }
+        silenceFedHns += frames * 10_000_000 / Int64(kTargetSampleRateU32)
+        sysPending.append(contentsOf: runPcmHook(source: 0, [Float](repeating: 0, count: Int(frames) * 2)))
+    }
+
     private func drainMixer() {
         if isStopped() { return }
+        feedSilenceWithoutSystemAudio()
         let frameSamples = kAacFrameSize * Int(kTargetChannels)
         let frameDurationHns = (Int64(kAacFrameSize) * 10_000_000) / Int64(kTargetSampleRateU32)
 
@@ -2074,28 +2173,29 @@ internal final class KageAudioSession: NSObject,
         // Single-track mix path (TrackKind::Audio)
         let gg = gameGain
         let mg = micGain
+        // Same formula as the Windows mixer in audio.rs: -3 dB while both sources are live.
+        let bothActive = sysLive && gg > 0 && micLive && mg > 0
+        let mixGain: Float = bothActive ? 0.707 : 1.0
 
         if systemEnabled && micEnabled {
             let common = min(sysPending.count, micPending.count)
             if common > 0 {
                 mixedPending.reserveCapacity(mixedPending.count + common)
                 for i in 0..<common {
-                    mixedPending.append(softClipSample(sysPending[i] * gg + micPending[i] * mg))
+                    mixedPending.append(clampSample((sysPending[i] * gg + micPending[i] * mg) * mixGain))
                 }
                 sysPending.removeFirst(common)
                 micPending.removeFirst(common)
             }
 
             if sysPending.isEmpty {
-                let threshold = sysLive ? frameSamples * 3 : frameSamples
-                if micPending.count >= threshold {
-                    let take = sysLive
-                        ? ((micPending.count - frameSamples) / frameSamples) * frameSamples
-                        : (micPending.count / frameSamples) * frameSamples
+                // System audio, or silence in its place, always flows, so give it time to arrive.
+                if micPending.count >= frameSamples * 3 {
+                    let take = ((micPending.count - frameSamples) / frameSamples) * frameSamples
                     if take > 0 {
                         mixedPending.reserveCapacity(mixedPending.count + take)
                         for i in 0..<take {
-                            mixedPending.append(softClipSample(micPending[i] * mg))
+                            mixedPending.append(clampSample(micPending[i] * mg * mixGain))
                         }
                         micPending.removeFirst(take)
                     }
@@ -2111,7 +2211,7 @@ internal final class KageAudioSession: NSObject,
                     if take > 0 {
                         mixedPending.reserveCapacity(mixedPending.count + take)
                         for i in 0..<take {
-                            mixedPending.append(softClipSample(sysPending[i] * gg))
+                            mixedPending.append(clampSample(sysPending[i] * gg * mixGain))
                         }
                         sysPending.removeFirst(take)
                     }
@@ -2121,7 +2221,7 @@ internal final class KageAudioSession: NSObject,
             if !sysPending.isEmpty {
                 mixedPending.reserveCapacity(mixedPending.count + sysPending.count)
                 for s in sysPending {
-                    mixedPending.append(softClipSample(s * gg))
+                    mixedPending.append(clampSample(s * gg))
                 }
                 sysPending.removeAll(keepingCapacity: true)
             }
@@ -2129,7 +2229,7 @@ internal final class KageAudioSession: NSObject,
             if !micPending.isEmpty {
                 mixedPending.reserveCapacity(mixedPending.count + micPending.count)
                 for s in micPending {
-                    mixedPending.append(softClipSample(s * mg))
+                    mixedPending.append(clampSample(s * mg))
                 }
                 micPending.removeAll(keepingCapacity: true)
             }
@@ -2339,6 +2439,7 @@ public func kage_mac_audio_start(
     _ performanceMode: Bool,
     _ ctx: UnsafeMutableRawPointer?,
     _ onPacket: KageAudioPacketCb?,
+    _ pcmHook: KageAudioPcmHook?,
     _ onError: KageAudioErrorCb?,
     _ onDrift: KageAudioDriftCb?,
     _ outErr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
@@ -2364,6 +2465,7 @@ public func kage_mac_audio_start(
         performanceMode: performanceMode,
         ctx: ctx,
         onPacket: onPacket,
+        pcmHook: pcmHook,
         onError: onError,
         onDrift: onDrift,
         outErr: outErr

@@ -206,8 +206,6 @@ impl AudioCapture {
 }
 
 /// Auto-stop safety watchdog duration for live microphone monitoring (60 seconds).
-/// The native macOS mic test runs its own watchdog, so the constant is unused there.
-#[cfg_attr(all(target_os = "macos", not(feature = "headless-sim")), allow(dead_code))]
 const MIC_TEST_WATCHDOG_MS: u64 = 60_000;
 
 struct RunningMicTest {
@@ -337,15 +335,6 @@ impl MicTestController {
         }
 
         *self.last_error.lock() = None;
-
-        if let Some(unsupported_msg) = imp::MIC_TEST_UNSUPPORTED_ERROR {
-            self.active_flag.store(false, Ordering::Release);
-            self.mode_atomic
-                .store(MicTestMode::Off.to_u8(), Ordering::Release);
-            self.test_meter.reset_meter();
-            *self.last_error.lock() = Some(unsupported_msg.to_string());
-            return Ok(());
-        }
 
         let stop = Arc::new(AtomicBool::new(false));
         self.mode_atomic.store(mode.to_u8(), Ordering::Release);
@@ -1631,8 +1620,6 @@ mod imp {
         }
     }
 
-    pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> = None;
-
     pub(crate) struct RenderEndpoint {
         pub(crate) client: IAudioClient,
         pub(crate) render: IAudioRenderClient,
@@ -2430,11 +2417,14 @@ mod imp {
 #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
 mod imp {
     use super::*;
+    use crate::media::denoise::MicDenoiseProcessor;
     use crate::media::macos_ffi::{
         enumerate_audio_devices as mac_enumerate_devices,
         enumerate_audio_sessions as mac_enumerate_sessions, MacAudioCallbacks, MacAudioConfig,
-        MacAudioHandle,
+        MacAudioHandle, PcmSource,
     };
+    use crate::media::macos_hal::{use_audio_thread_qos, HalMic, HalRender};
+    use crate::media::soundboard::monitor_tap::MONITOR_TAP;
 
     pub(super) fn enumerate_audio_devices() -> Vec<AudioDevice> {
         mac_enumerate_devices()
@@ -2462,6 +2452,10 @@ mod imp {
         privacy_gate: Arc<AtomicBool>,
         last_pts_audio: Mutex<i64>,
         last_pts_mic: Mutex<i64>,
+        mic_gain: Arc<AtomicU32>,
+        mic_denoise: Arc<MicDenoiseShared>,
+        mic_processor: Mutex<MicDenoiseProcessor>,
+        mic_test_active: Arc<AtomicBool>,
     }
 
     impl MacAudioCallbacks for MacAudioSink {
@@ -2517,7 +2511,44 @@ mod imp {
             }
         }
 
+        fn on_pcm(&self, source: PcmSource, samples: &[f32], out: &mut Vec<f32>) {
+            match source {
+                PcmSource::System => {
+                    out.extend_from_slice(samples);
+                    // Sounds played during a mic test stay out of clips, as on Windows.
+                    if self.mic_test_active.load(Ordering::Relaxed) {
+                        out.fill(0.0);
+                    } else {
+                        MONITOR_TAP.mix_into(out);
+                    }
+                }
+                PcmSource::Mic => {
+                    let mut processor = self.mic_processor.lock();
+                    let gain = self.mic_gain.load(Ordering::Acquire) as f32 * 0.001;
+                    if samples.is_empty() || gain == 0.0 {
+                        processor.reset(&self.mic_denoise);
+                        out.resize(samples.len(), 0.0);
+                        return;
+                    }
+                    if gain == 1.0 {
+                        processor.process_stereo(samples, &self.mic_denoise, out);
+                    } else {
+                        let scaled: Vec<f32> = samples
+                            .iter()
+                            .map(|s| (s * gain).clamp(-1.0, 1.0))
+                            .collect();
+                        processor.process_stereo(&scaled, &self.mic_denoise, out);
+                    }
+                }
+            }
+        }
+
         fn on_error(&self, message: &str) {
+            // An empty message means the last problem is over.
+            if message.is_empty() {
+                *self.status.lock() = None;
+                return;
+            }
             *self.status.lock() = Some(message.to_string());
             log::warn!("[kage::audio] {message}");
         }
@@ -2528,28 +2559,115 @@ mod imp {
         }
     }
 
-    pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> =
-        Some("Live WASAPI mic loopback test is available on Windows.");
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_mic_test(
-        _epoch: Instant,
+        epoch: Instant,
         active_flag: Arc<AtomicBool>,
         mode_atomic: Arc<AtomicU8>,
-        _test_gain: Arc<AtomicU32>,
-        _last_touch_ms: Arc<AtomicU64>,
+        test_gain: Arc<AtomicU32>,
+        last_touch_ms: Arc<AtomicU64>,
         test_meter: Arc<MicDenoiseShared>,
         last_error: Arc<Mutex<Option<String>>>,
-        _mic_device: Arc<parking_lot::RwLock<Option<String>>>,
-        _stop: Arc<AtomicBool>,
+        mic_device: Arc<parking_lot::RwLock<Option<String>>>,
+        stop: Arc<AtomicBool>,
         init_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
     ) {
-        let msg = "Live WASAPI mic loopback test is available on Windows.".to_string();
-        *last_error.lock() = Some(msg.clone());
+        const PRIME_FRAMES: usize = 960; // 20 ms
+        const MAX_LATENCY_FRAMES: usize = 2880; // 60 ms, same ceiling as Windows
+
+        use_audio_thread_qos();
+        let mut mic_id = mic_device.read().clone();
+        let opened = HalMic::open(mic_id.as_deref(), None).and_then(|mic| {
+            let render = HalRender::open(None, PRIME_FRAMES, MAX_LATENCY_FRAMES)
+                .map_err(|e| format!("Speaker/headphone output unavailable: {e}"))?;
+            Ok((mic, render))
+        });
+        let (mut mic, mut render) = match opened {
+            Ok(devices) => devices,
+            Err(msg) => {
+                *last_error.lock() = Some(msg.clone());
+                active_flag.store(false, Ordering::Release);
+                mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
+                test_meter.reset_meter();
+                let _ = init_tx.send(Err(msg));
+                return;
+            }
+        };
+        let _ = init_tx.send(Ok(()));
+
+        let mut processor = MicDenoiseProcessor::new();
+        let mut blender = crate::media::denoise::MicAbBlender::new(MicTestMode::from_u8(
+            mode_atomic.load(Ordering::Acquire),
+        ));
+        let mut captured: Vec<f32> = Vec::with_capacity(8192);
+        let mut processed: Vec<f32> = Vec::with_capacity(8192);
+        let mut raw_aligned: Vec<f32> = Vec::with_capacity(8192);
+        let mut blended: Vec<f32> = Vec::with_capacity(MAX_LATENCY_FRAMES * 2);
+
+        while !stop.load(Ordering::Acquire) {
+            let idle_ms = (epoch.elapsed().as_millis() as u64)
+                .saturating_sub(last_touch_ms.load(Ordering::Acquire));
+            let mode = MicTestMode::from_u8(mode_atomic.load(Ordering::Acquire));
+            if idle_ms >= MIC_TEST_WATCHDOG_MS || mode == MicTestMode::Off {
+                break;
+            }
+
+            captured.clear();
+            let wanted = mic_device.read().clone();
+            if wanted != mic_id || !mic.drain(&mut captured) {
+                mic_id = wanted;
+                processor.reset(&test_meter);
+                blender.reset(mode);
+                match HalMic::open(mic_id.as_deref(), None) {
+                    Ok(m) => mic = m,
+                    Err(e) => {
+                        *last_error.lock() = Some(e);
+                        break;
+                    }
+                }
+                continue;
+            }
+
+            if !captured.is_empty() {
+                let gain = test_gain.load(Ordering::Acquire) as f32 * 0.001;
+                if gain != 1.0 {
+                    for s in &mut captured {
+                        *s = (*s * gain).clamp(-1.0, 1.0);
+                    }
+                }
+                processed.clear();
+                raw_aligned.clear();
+                blended.clear();
+                processor.process_stereo_with_raw(
+                    &captured,
+                    &test_meter,
+                    &mut processed,
+                    &mut raw_aligned,
+                );
+                blender.blend_into_fifo(
+                    &processed,
+                    &raw_aligned,
+                    mode,
+                    &mut blended,
+                    MAX_LATENCY_FRAMES * 2,
+                );
+                render.write(&blended);
+            }
+            if !render.is_alive() {
+                match HalRender::open(None, PRIME_FRAMES, MAX_LATENCY_FRAMES) {
+                    Ok(r) => render = r,
+                    Err(e) => {
+                        *last_error.lock() = Some(format!("Audio output lost: {e}"));
+                        break;
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        processor.reset(&test_meter);
         active_flag.store(false, Ordering::Release);
         mode_atomic.store(MicTestMode::Off.to_u8(), Ordering::Release);
-        test_meter.reset_meter();
-        let _ = init_tx.send(Err(msg));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2572,7 +2690,7 @@ mod imp {
         clock: Arc<QpcClock>,
         performance_mode: bool,
         privacy_gate: Arc<AtomicBool>,
-        _mic_test_active: Arc<AtomicBool>,
+        mic_test_active: Arc<AtomicBool>,
     ) {
         let qos = if performance_mode {
             libc::qos_class_t::QOS_CLASS_DEFAULT
@@ -2584,7 +2702,6 @@ mod imp {
         }
 
         let mut last_game_gain = game_gain.load(Ordering::Acquire);
-        let mut last_mic_gain = mic_gain.load(Ordering::Acquire);
         let mut last_mic_device = mic_device.read().clone();
         let initial_iso = isolation.read().clone();
         let mut last_iso_rev = initial_iso.revision;
@@ -2600,14 +2717,28 @@ mod imp {
             privacy_gate,
             last_pts_audio: Mutex::new(-1),
             last_pts_mic: Mutex::new(-1),
+            mic_gain,
+            mic_denoise: Arc::clone(&mic_denoise),
+            mic_processor: Mutex::new(MicDenoiseProcessor::new()),
+            mic_test_active,
         });
+        if !mic {
+            mic_denoise.reset_meter();
+        }
+        // Mic gain is applied before denoising, in `on_pcm`, so Swift mixes at unity.
+        const MIC_UNITY: u32 = 1000;
+        // An "only these apps" clip leaves KAGE's own sounds out, as on Windows.
+        let wants_monitor = |iso: &AudioIsolationConfig| {
+            system && (!iso.enabled || iso.mode == AudioIsolationMode::Exclude)
+        };
+        MONITOR_TAP.set_recording(wants_monitor(&initial_iso));
 
         let cfg = MacAudioConfig {
             system,
             mic,
             separate_tracks,
             game_gain: last_game_gain,
-            mic_gain: last_mic_gain,
+            mic_gain: MIC_UNITY,
             mic_device_id: last_mic_device.as_deref(),
             isolation_enabled: initial_iso.enabled,
             isolation_mode: isolation_mode_byte(initial_iso.mode),
@@ -2620,17 +2751,16 @@ mod imp {
             Err(msg) => {
                 *status.lock() = Some(msg.clone());
                 log::warn!("[kage::audio] failed to start macOS audio engine: {msg}");
+                MONITOR_TAP.set_recording(false);
                 return;
             }
         };
 
         while !stop.load(Ordering::Acquire) {
             let gg = game_gain.load(Ordering::Acquire);
-            let mg = mic_gain.load(Ordering::Acquire);
-            if gg != last_game_gain || mg != last_mic_gain {
+            if gg != last_game_gain {
                 last_game_gain = gg;
-                last_mic_gain = mg;
-                handle.update_gains(gg, mg);
+                handle.update_gains(gg, MIC_UNITY);
             }
 
             let cur_mic = mic_device.read().clone();
@@ -2642,6 +2772,7 @@ mod imp {
             let iso_now = isolation.read().clone();
             if iso_now.revision != last_iso_rev {
                 last_iso_rev = iso_now.revision;
+                MONITOR_TAP.set_recording(wants_monitor(&iso_now));
                 handle.update_isolation(
                     iso_now.enabled,
                     isolation_mode_byte(iso_now.mode),
@@ -2652,6 +2783,7 @@ mod imp {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
 
+        MONITOR_TAP.set_recording(false);
         drop(handle);
         mic_denoise.reset_meter();
     }
@@ -2710,8 +2842,6 @@ mod imp {
             },
         ]
     }
-
-    pub(super) const MIC_TEST_UNSUPPORTED_ERROR: Option<&str> = None;
 
     pub(super) fn sim_mic_test_sample(
         sim_tick: u64,
@@ -3207,5 +3337,40 @@ mod tests {
         assert_eq!(off.test_mode, MicTestMode::Off);
         assert_eq!(off.input_db, METER_FLOOR_DB);
         assert!(off.test_error.is_none());
+    }
+}
+
+/// Driven by `scripts/macos-e2e/run.mjs`, which listens to the output while this runs.
+#[cfg(all(test, target_os = "macos", not(feature = "headless-sim")))]
+mod mac_live_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs loopback audio devices; run through scripts/macos-e2e"]
+    fn mac_mic_test_live() {
+        let mic = std::env::var("KAGE_E2E_MIC").expect("KAGE_E2E_MIC");
+        let device = Arc::new(parking_lot::RwLock::new(Some(mic)));
+        let controller = MicTestController::new(MicDenoiseConfig::default());
+        let stamp = |label: &str| {
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64();
+            println!("{label} {t:.3}");
+        };
+        for (label, mode, secs) in [
+            ("RAW", MicTestMode::Raw, 6),
+            ("PROCESSED", MicTestMode::Processed, 6),
+        ] {
+            controller.set_mode(mode, 100, Arc::clone(&device)).unwrap();
+            stamp(label);
+            std::thread::sleep(Duration::from_secs(secs));
+            assert_eq!(controller.last_error(), None);
+            assert!(controller.is_active());
+        }
+        controller.stop();
+        stamp("OFF");
+        assert!(!controller.is_active());
+        std::thread::sleep(Duration::from_millis(300));
     }
 }

@@ -104,7 +104,6 @@ pub fn run() {
                 });
             }
 
-            #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
             {
                 let sb_settings = handle.state::<AppState>().settings.read().clone();
                 if sb_settings.virtual_mic_enabled {
@@ -420,28 +419,19 @@ fn build_tray_menu(
         &[&save, &last30, &record, &toggle],
     )?;
 
-    #[cfg(any(not(target_os = "macos"), feature = "headless-sim"))]
-    {
-        let vmic_label = if vmic_on {
-            "Virtual Mic: On"
-        } else {
-            "Virtual Mic: Off"
-        };
-        let vmic = MenuItem::with_id(app, "vmic", vmic_label, true, None::<&str>)?;
-        let sb_stop = MenuItem::with_id(app, "sb_stop", "Stop all sounds", true, None::<&str>)?;
-        let sep_sb = PredefinedMenuItem::separator(app)?;
-        let sep_end = PredefinedMenuItem::separator(app)?;
-        Menu::with_items(
-            app,
-            &[&capture, &sep, &vmic, &sb_stop, &sep_sb, &show, &folder, &sep_end, &quit],
-        )
-    }
-    #[cfg(all(target_os = "macos", not(feature = "headless-sim")))]
-    {
-        let _ = vmic_on;
-        let sep_end = PredefinedMenuItem::separator(app)?;
-        Menu::with_items(app, &[&capture, &sep, &show, &folder, &sep_end, &quit])
-    }
+    let vmic_label = if vmic_on {
+        "Virtual Mic: On"
+    } else {
+        "Virtual Mic: Off"
+    };
+    let vmic = MenuItem::with_id(app, "vmic", vmic_label, true, None::<&str>)?;
+    let sb_stop = MenuItem::with_id(app, "sb_stop", "Stop all sounds", true, None::<&str>)?;
+    let sep_sb = PredefinedMenuItem::separator(app)?;
+    let sep_end = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(
+        app,
+        &[&capture, &sep, &vmic, &sb_stop, &sep_sb, &show, &folder, &sep_end, &quit],
+    )
 }
 
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {

@@ -1375,6 +1375,74 @@ mod tests {
         0.0
     }
 
+    /// The same voice-plus-noise signal must come out the same on Windows and macOS. The
+    /// reference was written on Windows with `KAGE_WRITE_DENOISE_REF=1`; each value is the level
+    /// of 100 ms of output in dBFS, floored at -70.
+    #[test]
+    fn output_level_matches_the_windows_reference() {
+        const PATH: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/media/testdata/denoise_reference.txt"
+        );
+        const TOLERANCE_DB: f64 = 0.5;
+
+        let mut seed = 0x1234_5678_u32;
+        let input: Vec<f32> = (0..48_000 * 10)
+            .flat_map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let noise = (seed as f64 / u32::MAX as f64 * 2.0 - 1.0) * 0.02;
+                let t = i as f64 / 48_000.0;
+                // Voiced syllables, 0.6 s on and 0.4 s off, from 2 s to 8 s.
+                let voiced = (2.0..8.0).contains(&t) && t.fract() < 0.6;
+                let voice: f64 = if voiced {
+                    let f0 = 140.0 + 20.0 * (std::f64::consts::TAU * 0.7 * t).sin();
+                    (1..=20)
+                        .map(|h| (std::f64::consts::TAU * f0 * h as f64 * t).sin() / h as f64)
+                        .sum::<f64>()
+                        * 0.12
+                } else {
+                    0.0
+                };
+                let s = (noise + voice) as f32;
+                [s, s]
+            })
+            .collect();
+
+        let shared = MicDenoiseShared::new(MicDenoiseConfig::default());
+        let mut processor = MicDenoiseProcessor::new();
+        let mut out = Vec::new();
+        for chunk in input.chunks(480 * 2) {
+            processor.process_stereo(chunk, &shared, &mut out);
+        }
+        let levels: Vec<f64> = out
+            .chunks(4_800 * 2)
+            .map(|b| {
+                let power = b.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / b.len() as f64;
+                (10.0 * power.max(1e-12).log10()).max(-70.0)
+            })
+            .collect();
+
+        if std::env::var_os("KAGE_WRITE_DENOISE_REF").is_some() {
+            let text: String = levels.iter().map(|l| format!("{l:.3}\n")).collect();
+            std::fs::write(PATH, text).unwrap();
+        }
+        let reference: Vec<f64> = std::fs::read_to_string(PATH)
+            .unwrap()
+            .lines()
+            .map(|l| l.parse().unwrap())
+            .collect();
+        assert_eq!(levels.len(), reference.len());
+        let worst = levels
+            .iter()
+            .zip(&reference)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        println!("[denoise reference] largest difference {worst:.4} dB");
+        assert!(worst <= TOLERANCE_DB, "output differs by {worst:.3} dB");
+    }
+
     #[test]
     fn sixty_seconds_bounded_memory_and_realtime_speed_benchmark() {
         let shared = MicDenoiseShared::new(MicDenoiseConfig::default());

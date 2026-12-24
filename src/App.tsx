@@ -449,7 +449,7 @@ export default function App() {
         setDragOverVideo(false);
         const paths = payload?.paths;
         if (!Array.isArray(paths) || paths.length === 0) return;
-        const action = classifyDropAction(paths, tabRef.current, !mac);
+        const action = classifyDropAction(paths, tabRef.current);
         switch (action.kind) {
           case "add-sounds":
             void handleDropSoundboardPaths(action.audioPaths);
@@ -494,7 +494,6 @@ export default function App() {
   }, [
     handleDropSoundboardPaths,
     handleOpenExternalPath,
-    mac,
     pushToast,
     refreshDiskFree,
     refreshMacPermissions,
@@ -1049,7 +1048,7 @@ export default function App() {
         const files = Array.from(e.dataTransfer?.files ?? []);
         if (files.length === 0) return;
         const names = files.map((f) => f.name);
-        const action = classifyDropAction(names, tabRef.current, !mac);
+        const action = classifyDropAction(names, tabRef.current);
         switch (action.kind) {
           case "add-sounds":
             void handleDropSoundboardPaths(action.audioPaths);
@@ -1286,7 +1285,7 @@ export default function App() {
             />
           )}
 
-          {!mac && tab === "soundboard" && (
+          {tab === "soundboard" && (
             <SoundboardView
               settings={settings}
               audioDevices={audioDevices}
@@ -1294,6 +1293,10 @@ export default function App() {
               onToast={pushToast}
               autoTrimSlotId={pendingTrimSlotId}
               onAutoTrimConsumed={() => setPendingTrimSlotId(null)}
+              macPermissions={macPermissions}
+              permissionBusy={permissionBusy}
+              onRequestPermission={(kind) => void handleRequestPermission(kind)}
+              onOpenPrivacySettings={(kind) => void handleOpenPrivacySettings(kind)}
             />
           )}
 
@@ -1403,12 +1406,12 @@ export default function App() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#0A0908]/80 backdrop-blur-sm p-6">
           <div className="rounded-[16px] border-2 border-dashed border-[#E6C29F] bg-[#12100E]/95 px-10 py-8 text-center shadow-2xl">
             <div className="font-display text-3xl text-[#F3ECE4]">
-              {!mac && tab === "soundboard"
+              {tab === "soundboard"
                 ? "Drop audio to add to Soundboard"
                 : "Drop Video to Trim"}
             </div>
             <p className="mt-2 font-mono text-xs text-[#E6C29F]">
-              {!mac && tab === "soundboard"
+              {tab === "soundboard"
                 ? "Supports WAV, MP3, OGG, and FLAC files"
                 : "Supports MP4, M4V, and MOV files without copying into RAM"}
             </p>

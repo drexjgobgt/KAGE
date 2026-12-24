@@ -78,7 +78,8 @@ jobs:
 
   rust-macos:
     name: Rust & Swift macOS (typecheck + tests + clippy)
-    runs-on: macos-latest
+    # Apple Silicon runners are often unavailable for hours. The release build still uses one.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -110,6 +111,9 @@ jobs:
 
       - name: Headless-sim unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features headless-sim
+
+      - name: Native clip and recording writer tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- macos_mux macos_recording macos_direct_writer
 
       - name: Clippy lint check (macOS + headless-sim)
         run: |
