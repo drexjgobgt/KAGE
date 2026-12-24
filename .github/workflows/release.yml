@@ -107,21 +107,24 @@ jobs:
           releaseBody: |
             ## KAGE Studio v__VERSION__
 
-            Adds a **Soundboard with Virtual Mic** on Windows: play your own sounds with global hotkeys so friends in Discord, Valorant and any voice chat hear them, alongside full **Windows 10 & 11** and **macOS 13.0+ (Apple Silicon)** capture support.
+            Brings the **Soundboard, Virtual Mic and AI Denoise to macOS**, and lets Windows laptops with two GPUs **encode on the faster one automatically**.
 
-            ### Highlights
-            - **Soundboard (Windows)**:
-              - Its own **Soundboard** tab: add as many sounds as you like (WAV, MP3, OGG, FLAC, any length), give each one a name, a volume and a global hotkey such as `Alt+1`. Drag audio files straight onto the tab to add them.
-              - **Trim inside KAGE**: a waveform editor with start/end handles and a preview that only you hear. The original file is never changed, and only the trimmed part is kept in memory.
-              - **Press again to stop**: pressing a playing sound's hotkey again stops it. Switch to **Restart** if you prefer spamming effects.
-              - Hotkeys must use **Alt, Ctrl or Win** (Shift alone is refused, so walking in games never triggers a sound), with conflict checks against KAGE's own hotkeys. **Stop all sounds** on `Alt+0`.
-              - Up to 8 sounds at once with a built-in limiter, so overlapping sounds never clip.
-            - **Virtual Mic (VB-Audio Virtual Cable)**:
-              - Sends your real microphone, cleaned by KAGE's **AI Denoise**, mixed with soundboard sounds into VB-Cable. Pick **CABLE Output** as your mic in Discord or Valorant.
-              - Works on its own as a clean AI-denoised mic, and turns itself back on when KAGE starts if you left it on.
-              - Three volumes: **to friends**, **for me** (headphones) and **per sound**, all applied live.
-              - Step-by-step setup guide inside the tab with live VB-Cable detection (also when Windows renames the device), plus clear warnings when friends can't hear you.
-            - **Light and leak-free**: with the soundboard off, KAGE runs exactly as before. With Virtual Mic on and a sound every 10 s for 15 minutes, memory, handles and threads stayed flat (only 2 extra audio threads).
+            ### macOS
+            - **Soundboard and Virtual Mic**: the same features as on Windows. Trim, per-sound volume, press again to stop, and global hotkeys such as `Option+1` (`Option+0` stops everything).
+            - **BlackHole 2ch** is the recommended virtual cable because it adds almost no delay. VB-Cable also works. The Soundboard tab has the setup steps.
+            - **AI Denoise**, Voice Gate and the Raw / Denoised mic test.
+            - Sounds you play are always in your clips.
+            - **Fixed**: clips and recordings could be lost when the screen stood still.
+
+            ### Windows
+            - **Automatic encoder GPU**: on laptops with two GPUs, KAGE encodes on the discrete GPU while plugged in and stays on the display GPU on battery. If the discrete GPU fails or keeps losing frames, KAGE goes back to the display GPU. You can choose it yourself under **Settings > Encoder GPU**.
+            - KAGE warns you when no GPU encoder works and the CPU has to encode.
+            - **Fixed**: "Desktop Duplication is unavailable" on laptops where Windows started KAGE on the GPU that does not drive the display.
+            - **Fixed**: trimmed clips could show a longer duration than they had.
+
+            ### Good to know
+            - Encoding on a second GPU is new. If recording misbehaves on a laptop with two GPUs, set **Encoder GPU** to the display GPU and please open an issue.
+            - While a macOS permission dialog is open, macOS can pause all sound. It continues after you answer.
 
             ### Downloads
             - **Windows (64-bit)**: `KAGE___VERSION___x64-setup.exe` (NSIS installer), `KAGE___VERSION___x64_en-US.msi`, or standalone `kage_windows_x64.exe`.

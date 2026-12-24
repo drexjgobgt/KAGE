@@ -7016,21 +7016,31 @@ mod win_gpu_tests {
         }
     }
 
-    /// Feeds the encoder from the display GPU at 60 fps and returns (packets, keyframes).
+    /// Gets 60 frames from the display GPU accepted and returns (packets, keyframes).
+    /// A busy encoder may refuse a frame, so a refused one is offered again.
     fn encode_frames(encoder: &mut HardwareEncoder, display: &EncoderDevice) -> (u32, u32) {
         let src = nv12_texture(&display.device, 1920, 1080, D3D11_USAGE_DEFAULT, 0);
         let (mut packets, mut keys) = (0, 0);
-        for i in 0..90i64 {
+        let mut accepted = 0i64;
+        let started = Instant::now();
+        let mut ticks_after_last = 0;
+        while ticks_after_last < 30 && started.elapsed() < Duration::from_secs(5) {
             let mut count = |_: &[u8], _: i64, _: i64, key: bool| {
                 packets += 1;
                 keys += u32::from(key);
             };
             encoder.drain(&mut count).expect("drain");
-            if i < 60 {
-                encoder.submit(&src, i * 166_667, 166_667, i == 0).expect("submit");
+            if accepted == 60 {
+                ticks_after_last += 1;
+            } else if encoder
+                .submit(&src, accepted * 166_667, 166_667, accepted == 0)
+                .expect("submit")
+            {
+                accepted += 1;
             }
             std::thread::sleep(Duration::from_millis(8));
         }
+        assert_eq!(accepted, 60, "the encoder stopped taking frames");
         (packets, keys)
     }
 
