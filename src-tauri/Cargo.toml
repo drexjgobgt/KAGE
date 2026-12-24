@@ -100,6 +100,8 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 devtools = ["tauri/devtools"]
 headless-sim = []
+# Tester build: `KAGE.exe --gpu-test` compares encoding on each GPU and writes a report.
+gpu-test = []
 
 [profile.dev]
 incremental = true

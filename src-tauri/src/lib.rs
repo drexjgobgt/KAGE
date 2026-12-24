@@ -3,6 +3,8 @@
 pub mod clipmeta;
 pub mod commands;
 pub mod foreground;
+#[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
+mod gpu_test;
 pub mod hotkeys;
 pub mod media;
 pub mod power;
@@ -20,6 +22,11 @@ use commands::{AppState, EVT_DECK_HIDDEN, EVT_STATS};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
+    if gpu_test::run_if_requested() {
+        return;
+    }
+
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,kage=debug"),
     )

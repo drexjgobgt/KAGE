@@ -108,6 +108,19 @@ impl Codec {
     }
 }
 
+/// Which GPU runs the video encoder. Capture always runs on the GPU that drives the display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EncoderGpu {
+    #[default]
+    Display,
+    /// The strongest other GPU. Every frame is copied to it through system memory.
+    Discrete,
+    /// The display GPU, but through the same copy, to measure what the copy costs.
+    #[cfg(feature = "gpu-test")]
+    DisplayCopied,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecorderConfig {
     pub buffer_seconds: u32,
@@ -123,6 +136,8 @@ pub struct RecorderConfig {
     pub performance_mode: bool,
     pub bitrate_kbps: u32,
     pub codec: Codec,
+    #[serde(default)]
+    pub encoder_gpu: EncoderGpu,
     pub monitor_index: u32,
     pub capture_system_audio: bool,
     pub capture_microphone: bool,
@@ -154,6 +169,7 @@ impl Default for RecorderConfig {
             performance_mode: false,
             bitrate_kbps: 12_000,
             codec: Codec::H264,
+            encoder_gpu: EncoderGpu::Display,
             monitor_index: 0,
             capture_system_audio: true,
             capture_microphone: false,
@@ -2436,7 +2452,265 @@ mod win {
         }
     }
 
+    /// A GPU other than the one that drives the display.
+    pub(super) struct EncoderDevice {
+        pub device: ID3D11Device,
+        pub context: ID3D11DeviceContext,
+        pub luid: LUID,
+        pub name: String,
+        pub vram_mb: u64,
+    }
+
+    impl EncoderDevice {
+        /// Opens the strongest discrete GPU that is not `display`, or `display` itself when
+        /// `same_gpu` is set.
+        pub fn open(display: LUID, same_gpu: bool) -> RResult<Self> {
+            unsafe {
+                let factory: IDXGIFactory1 = CreateDXGIFactory1().map_err(hr)?;
+                let mut best: Option<(IDXGIAdapter1, LUID, String, u64)> = None;
+                let mut idx = 0u32;
+                while let Ok(adapter) = factory.EnumAdapters1(idx) {
+                    idx += 1;
+                    let Ok(desc) = adapter.GetDesc1() else { continue };
+                    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+                        continue;
+                    }
+                    let name = String::from_utf16_lossy(&desc.Description)
+                        .trim_end_matches('\0')
+                        .to_string();
+                    let vram_mb = (desc.DedicatedVideoMemory / (1024 * 1024)) as u64;
+                    let is_display = (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart)
+                        == (display.LowPart, display.HighPart);
+                    let usable = if same_gpu {
+                        is_display
+                    } else {
+                        !is_display && !is_integrated_gpu(&name, vram_mb)
+                    };
+                    if usable && best.as_ref().map_or(true, |b| vram_mb > b.3) {
+                        best = Some((adapter, desc.AdapterLuid, name, vram_mb));
+                    }
+                }
+                let (adapter, luid, name, vram_mb) =
+                    best.ok_or_else(|| RecorderError::Other("no other discrete GPU".into()))?;
+
+                let mut device: Option<ID3D11Device> = None;
+                let mut context: Option<ID3D11DeviceContext> = None;
+                D3D11CreateDevice(
+                    &adapter,
+                    windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                    Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]),
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                )
+                .map_err(hr)?;
+                let device = device.ok_or_else(|| RecorderError::Other("no d3d11 device".into()))?;
+                let context =
+                    context.ok_or_else(|| RecorderError::Other("no d3d11 context".into()))?;
+                let mt: ID3D11Multithread = device.cast().map_err(hr)?;
+                let _ = mt.SetMultithreadProtected(TRUE);
+                Ok(Self { device, context, luid, name, vram_mb })
+            }
+        }
+    }
+
+    /// Carries NV12 frames from the display GPU to the encoder GPU through system memory.
+    /// Each frame is read back one tick later, so the capture thread does not wait for the GPU.
+    pub(super) struct FrameBridge {
+        src_context: ID3D11DeviceContext,
+        dst_context: ID3D11DeviceContext,
+        staging: [ID3D11Texture2D; 2],
+        /// Timestamp of the frame that waits in the other staging texture.
+        waiting_pts: Option<i64>,
+        next: usize,
+        uploads: Vec<ID3D11Texture2D>,
+        cur_upload: usize,
+    }
+
+    impl FrameBridge {
+        pub fn new(
+            src_device: &ID3D11Device,
+            src_context: &ID3D11DeviceContext,
+            dst: &EncoderDevice,
+            width: u32,
+            height: u32,
+        ) -> RResult<Self> {
+            let nv12 = |device: &ID3D11Device, usage, bind, cpu| -> RResult<ID3D11Texture2D> {
+                let desc = D3D11_TEXTURE2D_DESC {
+                    Width: width,
+                    Height: height,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_NV12,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Usage: usage,
+                    BindFlags: bind,
+                    CPUAccessFlags: cpu,
+                    MiscFlags: 0,
+                };
+                let mut tex: Option<ID3D11Texture2D> = None;
+                unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }.map_err(hr)?;
+                tex.ok_or_else(|| RecorderError::Other("no bridge texture".into()))
+            };
+            let read = || {
+                nv12(src_device, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)
+            };
+            let bind = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
+            let uploads = (0..4)
+                .map(|_| nv12(&dst.device, D3D11_USAGE_DEFAULT, bind, 0))
+                .collect::<RResult<Vec<_>>>()?;
+            Ok(Self {
+                src_context: src_context.clone(),
+                dst_context: dst.context.clone(),
+                staging: [read()?, read()?],
+                waiting_pts: None,
+                next: 0,
+                uploads,
+                cur_upload: 0,
+            })
+        }
+
+        /// Queues `frame` and returns the previous one, now on the encoder GPU.
+        pub fn exchange(
+            &mut self,
+            frame: &ID3D11Texture2D,
+            pts_hns: i64,
+        ) -> RResult<Option<(ID3D11Texture2D, i64)>> {
+            unsafe {
+                self.src_context.CopyResource(&self.staging[self.next], frame);
+                self.src_context.Flush();
+                self.next ^= 1;
+                let Some(ready_pts) = self.waiting_pts.replace(pts_hns) else {
+                    return Ok(None);
+                };
+
+                let ready = &self.staging[self.next];
+                let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+                self.src_context
+                    .Map(ready, 0, D3D11_MAP_READ, 0, Some(&mut map))
+                    .map_err(hr)?;
+                self.cur_upload = (self.cur_upload + 1) % self.uploads.len();
+                let upload = &self.uploads[self.cur_upload];
+                // Mapped NV12 is the luma rows, then the chroma rows, at one pitch: the layout
+                // UpdateSubresource reads.
+                self.dst_context
+                    .UpdateSubresource(upload, 0, None, map.pData, map.RowPitch, 0);
+                self.src_context.Unmap(ready, 0);
+                Ok(Some((upload.clone(), ready_pts)))
+            }
+        }
+    }
+
+    /// Hardware encoders of `subtype` that belong to one GPU.
+    pub(super) fn enum_encoders_on(
+        luid: LUID,
+        subtype: windows::core::GUID,
+    ) -> RResult<Vec<(IMFActivate, String)>> {
+        unsafe {
+            let mut attrs: Option<IMFAttributes> = None;
+            MFCreateAttributes(&mut attrs, 1).map_err(hr)?;
+            let attrs = attrs.ok_or_else(|| RecorderError::Other("no attributes".into()))?;
+            let bytes = std::slice::from_raw_parts(
+                &luid as *const LUID as *const u8,
+                std::mem::size_of::<LUID>(),
+            );
+            attrs.SetBlob(&MFT_ENUM_ADAPTER_LUID, bytes).map_err(hr)?;
+            let in_info = MFT_REGISTER_TYPE_INFO {
+                guidMajorType: MFMediaType_Video,
+                guidSubtype: MFVideoFormat_NV12,
+            };
+            let out_info = MFT_REGISTER_TYPE_INFO {
+                guidMajorType: MFMediaType_Video,
+                guidSubtype: subtype,
+            };
+            let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
+            let mut count = 0u32;
+            MFTEnum2(
+                MFT_CATEGORY_VIDEO_ENCODER,
+                MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
+                Some(&in_info),
+                Some(&out_info),
+                &attrs,
+                &mut activates,
+                &mut count,
+            )
+            .map_err(hr)?;
+            let mut found = Vec::new();
+            if !activates.is_null() {
+                for slot in std::slice::from_raw_parts_mut(activates, count as usize) {
+                    if let Some(act) = slot.take() {
+                        let name = friendly_name(&act);
+                        found.push((act, name));
+                    }
+                }
+                windows::Win32::System::Com::CoTaskMemFree(Some(
+                    activates as *const std::ffi::c_void,
+                ));
+            }
+            Ok(found)
+        }
+    }
+
+    /// Every GPU with its driver, and the encoders Windows lists for it.
+    #[cfg(feature = "gpu-test")]
+    pub(super) fn describe_encoders() -> RResult<String> {
+        use std::fmt::Write as _;
+        let _mf = MfSession::new()?;
+        let mut out = String::new();
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.map_err(hr)?;
+        let mut idx = 0u32;
+        while let Ok(adapter) = unsafe { factory.EnumAdapters1(idx) } {
+            idx += 1;
+            let desc = unsafe { adapter.GetDesc1() }.map_err(hr)?;
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+                continue;
+            }
+            let name = String::from_utf16_lossy(&desc.Description);
+            let driver = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0);
+            let part = |shift: u32| (driver >> shift) & 0xffff;
+            let _ = writeln!(
+                out,
+                "luid_0x{:08X}_0x{:08X} = {}, VRAM {} MB, driver {}.{}.{}.{}",
+                desc.AdapterLuid.HighPart,
+                desc.AdapterLuid.LowPart,
+                name.trim_end_matches('\0'),
+                desc.DedicatedVideoMemory / (1024 * 1024),
+                part(48),
+                part(32),
+                part(16),
+                part(0)
+            );
+            for (label, subtype) in [("H.264", MFVideoFormat_H264), ("HEVC", MFVideoFormat_HEVC)] {
+                let names = match enum_encoders_on(desc.AdapterLuid, subtype) {
+                    Ok(list) if list.is_empty() => "tidak ada".to_string(),
+                    Ok(list) => list.into_iter().map(|e| e.1).collect::<Vec<_>>().join(", "),
+                    Err(e) => format!("error: {e}"),
+                };
+                let _ = writeln!(out, "  {label}: {names}");
+            }
+        }
+        Ok(out)
+    }
+
+    unsafe fn friendly_name(act: &IMFActivate) -> String {
+        let mut name = PWSTR::null();
+        let mut len = 0u32;
+        if act
+            .GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut name, &mut len)
+            .is_err()
+        {
+            return "Hardware Encoder".to_string();
+        }
+        let s = name.to_string().unwrap_or_default();
+        windows::Win32::System::Com::CoTaskMemFree(Some(name.0 as *const std::ffi::c_void));
+        s
+    }
+
     pub(super) struct HardwareEncoder {
+        bridge: Option<FrameBridge>,
         transform: IMFTransform,
         events: Option<IMFMediaEventGenerator>,
         _dxgi_manager: IMFDXGIDeviceManager,
@@ -2495,20 +2769,7 @@ mod win {
                     let slice = std::slice::from_raw_parts_mut(activates, count as usize);
                     for slot in slice.iter_mut() {
                         if let Some(act) = slot.take() {
-                            let mut name = PWSTR::null();
-                            let mut len = 0u32;
-                            let friendly = if act
-                                .GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut name, &mut len)
-                                .is_ok()
-                            {
-                                let s = name.to_string().unwrap_or_default();
-                                windows::Win32::System::Com::CoTaskMemFree(Some(
-                                    name.0 as *const std::ffi::c_void,
-                                ));
-                                s
-                            } else {
-                                "Hardware Encoder".to_string()
-                            };
+                            let friendly = friendly_name(&act);
                             let mft_vendor = EncoderVendor::from_friendly_name(&friendly);
                             let chosen_is_desired = chosen
                                 .as_ref()
@@ -2550,6 +2811,85 @@ mod win {
                         }
                     };
 
+                Self::open(
+                    transform,
+                    friendly,
+                    hardware,
+                    effective_codec,
+                    effective_subtype,
+                    device,
+                    width,
+                    height,
+                    fps,
+                    bitrate_kbps,
+                    performance_mode,
+                    adapter_name,
+                    vram_mb,
+                )
+            }
+        }
+
+        /// Encodes on `target` while capture stays on the display GPU. Never falls back to the CPU.
+        #[allow(clippy::too_many_arguments)]
+        pub fn create_on(
+            target: EncoderDevice,
+            src_device: &ID3D11Device,
+            src_context: &ID3D11DeviceContext,
+            width: u32,
+            height: u32,
+            fps: u32,
+            bitrate_kbps: u32,
+            codec: Codec,
+            performance_mode: bool,
+        ) -> RResult<Self> {
+            let subtype = match codec {
+                Codec::H264 => MFVideoFormat_H264,
+                Codec::Hevc => MFVideoFormat_HEVC,
+            };
+            let (act, friendly) = enum_encoders_on(target.luid, subtype)?
+                .into_iter()
+                .next()
+                .ok_or(RecorderError::NoEncoder)?;
+            let bridge = FrameBridge::new(src_device, src_context, &target, width, height)?;
+            unsafe {
+                let transform: IMFTransform = act.ActivateObject().map_err(hr)?;
+                let mut encoder = Self::open(
+                    transform,
+                    friendly,
+                    true,
+                    codec,
+                    subtype,
+                    &target.device,
+                    width,
+                    height,
+                    fps,
+                    bitrate_kbps,
+                    performance_mode,
+                    &target.name,
+                    target.vram_mb,
+                )?;
+                encoder.bridge = Some(bridge);
+                Ok(encoder)
+            }
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        unsafe fn open(
+            transform: IMFTransform,
+            friendly: String,
+            hardware: bool,
+            effective_codec: Codec,
+            effective_subtype: windows::core::GUID,
+            device: &ID3D11Device,
+            width: u32,
+            height: u32,
+            fps: u32,
+            bitrate_kbps: u32,
+            performance_mode: bool,
+            adapter_name: &str,
+            vram_mb: u64,
+        ) -> RResult<Self> {
+            {
                 if performance_mode && !hardware {
                     log::warn!(
                         "[kage] Game Mode is on but only a software H.264 encoder is available; capture may compete with the game for CPU"
@@ -2695,6 +3035,7 @@ mod win {
                 };
 
                 Ok(Self {
+                    bridge: None,
                     transform,
                     events,
                     _dxgi_manager: manager,
@@ -2743,6 +3084,17 @@ mod win {
                         return Ok(false);
                     }
                 }
+
+                let mut pts_hns = pts_hns;
+                let mut bridged = None;
+                if let Some(bridge) = self.bridge.as_mut() {
+                    let Some((tex, pts)) = bridge.exchange(texture, pts_hns)? else {
+                        return Ok(false);
+                    };
+                    bridged = Some(tex);
+                    pts_hns = pts;
+                }
+                let texture = bridged.as_ref().unwrap_or(texture);
 
                 let buffer = MFCreateDXGISurfaceBuffer(
                     &ID3D11Texture2D::IID,
@@ -3407,6 +3759,8 @@ mod win {
         let mut locked_canvas: Option<(u32, u32)> = None;
         let mut startup_failures = 0u32;
         let mut warned_igpu_game_mode = false;
+        // Cleared when the other GPU fails, so a rebuild goes back to the display GPU.
+        let mut try_other_gpu = cfg.encoder_gpu != EncoderGpu::Display;
 
         'outer: while !shared.stop_requested.load(Ordering::Acquire) {
             let mut gfx = match GraphicsStack::create(cfg.monitor_index) {
@@ -3492,7 +3846,34 @@ mod win {
                 }
             };
 
-            let mut encoder = match HardwareEncoder::create(
+            let mut other_gpu_encoder = None;
+            if try_other_gpu {
+                let same_gpu = cfg.encoder_gpu != EncoderGpu::Discrete;
+                let opened = EncoderDevice::open(gfx.adapter_luid, same_gpu).and_then(|target| {
+                    HardwareEncoder::create_on(
+                        target,
+                        &gfx.device,
+                        &gfx.context,
+                        dst_w,
+                        dst_h,
+                        cfg.target_fps,
+                        cfg.bitrate_kbps,
+                        cfg.codec,
+                        cfg.performance_mode,
+                    )
+                });
+                match opened {
+                    Ok(e) => other_gpu_encoder = Some(e),
+                    Err(e) => {
+                        try_other_gpu = false;
+                        log::warn!("[kage] encoding on the other GPU is unavailable ({e}); using the display GPU");
+                    }
+                }
+            }
+
+            let created = match other_gpu_encoder {
+                Some(e) => Ok(e),
+                None => HardwareEncoder::create(
                 &gfx.device,
                 dst_w,
                 dst_h,
@@ -3502,7 +3883,9 @@ mod win {
                 cfg.performance_mode,
                 &gfx.adapter_name,
                 gfx.vram_mb,
-            ) {
+                ),
+            };
+            let mut encoder = match created {
                 Ok(e) => e,
                 Err(e) => {
                     // Some H.264 hardware MFTs reject widths/heights not divisible by 16.
@@ -4008,6 +4391,7 @@ mod win {
                     }
 
                     if consecutive_encode_failures >= 60 {
+                        try_other_gpu = false;
                         log::warn!(
                             "[kage] encoder stalled ({consecutive_encode_failures}); rebuilding capture pipeline"
                         );
@@ -4964,6 +5348,11 @@ fn mux_packets_to_mp4(
     audio_mic: &[EncodedPacket],
 ) -> RResult<()> {
     platform::mux(path, header, video, audio, audio_mic)
+}
+
+#[cfg(all(windows, feature = "gpu-test", not(feature = "headless-sim")))]
+pub fn describe_encoders() -> String {
+    win::describe_encoders().unwrap_or_else(|e| format!("error: {e}"))
 }
 
 pub fn process_rss_bytes() -> u64 {
@@ -5955,7 +6344,7 @@ mod macos_video_tests {
 
 #[cfg(all(test, windows, not(feature = "headless-sim")))]
 mod win_gpu_tests {
-    use super::win::{ColorConverter, HardwareEncoder, MfSession};
+    use super::win::{ColorConverter, EncoderDevice, FrameBridge, HardwareEncoder, MfSession};
     use super::*;
     use windows::core::Interface;
     use windows::Win32::Foundation::HMODULE;
@@ -6013,6 +6402,93 @@ mod win_gpu_tests {
                 idx += 1;
             }
             None
+        }
+    }
+
+    /// Windows' software GPU: a real second adapter on any machine.
+    fn warp_device() -> (ID3D11Device, ID3D11DeviceContext) {
+        let (mut device, mut context) = (None, None);
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .expect("WARP device");
+        }
+        (device.unwrap(), context.unwrap())
+    }
+
+    fn nv12_texture(device: &ID3D11Device, w: u32, h: u32, usage: D3D11_USAGE, cpu: u32) -> ID3D11Texture2D {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w,
+            Height: h,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_NV12,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: usage,
+            BindFlags: if usage == D3D11_USAGE_STAGING { 0 } else { D3D11_BIND_SHADER_RESOURCE.0 as u32 },
+            CPUAccessFlags: cpu,
+            MiscFlags: 0,
+        };
+        let mut tex = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }.expect("nv12 texture");
+        tex.unwrap()
+    }
+
+    #[test]
+    fn bridge_carries_every_frame_intact_between_two_gpus() {
+        let Some((device, context, name, vram_mb)) = create_test_d3d11() else {
+            return;
+        };
+        let (warp, warp_ctx) = warp_device();
+        let target = EncoderDevice { device, context, luid: Default::default(), name, vram_mb };
+
+        for (w, h) in [(1920u32, 1080u32), (1366, 768), (1280, 962)] {
+            // Luma and chroma differ per frame, row and column, so a shifted plane cannot pass.
+            let pixels = |frame: u32| -> Vec<u8> {
+                (0..w * h * 3 / 2)
+                    .map(|i| ((i % w) * 3 + (i / w) * 7 + frame * 31 + u32::from(i >= w * h) * 101) as u8)
+                    .collect()
+            };
+            let mut bridge = FrameBridge::new(&warp, &warp_ctx, &target, w, h).expect("bridge");
+            let src = nv12_texture(&warp, w, h, D3D11_USAGE_DEFAULT, 0);
+            let read = nv12_texture(&target.device, w, h, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0 as u32);
+
+            for frame in 0..6u32 {
+                let data = pixels(frame);
+                let got = unsafe {
+                    warp_ctx.UpdateSubresource(&src, 0, None, data.as_ptr().cast(), w, 0);
+                    bridge.exchange(&src, i64::from(frame) * 100).expect("exchange")
+                };
+                let Some((tex, pts)) = got else {
+                    assert_eq!(frame, 0, "only the first frame has nothing before it");
+                    continue;
+                };
+                assert_eq!(pts, i64::from(frame - 1) * 100, "a frame keeps its own timestamp");
+                let expected = pixels(frame - 1);
+                unsafe {
+                    target.context.CopyResource(&read, &tex);
+                    let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+                    target.context.Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut map)).unwrap();
+                    for row in 0..(h * 3 / 2) as usize {
+                        let line = std::slice::from_raw_parts(
+                            (map.pData as *const u8).add(row * map.RowPitch as usize),
+                            w as usize,
+                        );
+                        let at = row * w as usize;
+                        assert!(line == &expected[at..at + w as usize], "{w}x{h} frame {frame} row {row}");
+                    }
+                    target.context.Unmap(&read, 0);
+                }
+            }
         }
     }
 

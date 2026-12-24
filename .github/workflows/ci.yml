@@ -74,6 +74,7 @@ jobs:
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path src-tauri/Cargo.toml --features headless-sim --all-targets -- -D warnings
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features gpu-test --all-targets -- -D warnings
 
   rust-macos:
     name: Rust & Swift macOS (typecheck + tests + clippy)

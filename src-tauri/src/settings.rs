@@ -357,6 +357,7 @@ impl Settings {
             performance_mode: self.performance_mode,
             bitrate_kbps: self.bitrate_kbps.clamp(1_000, 150_000),
             codec: self.codec,
+            encoder_gpu: Default::default(),
             monitor_index: self.monitor_index,
             capture_system_audio: self.capture_system_audio,
             capture_microphone: self.capture_microphone,
