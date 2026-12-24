@@ -477,12 +477,12 @@ async function recordClip(over, before440, options) {
   return left;
 }
 
-/** The loudest second of one tone. */
+/** The first second in which one tone is at its loudest, so the seconds after it are still inside the sound. */
 function loudest(x, hz) {
   let best = { a: 0, s: 0 };
   for (let s = 0; s + RATE <= x.length; s += RATE / 4) {
     const a = amp(x.subarray(s, s + RATE), hz);
-    if (a > best.a) best = { a, s };
+    if (a > best.a * 1.01) best = { a, s };
   }
   return best;
 }
