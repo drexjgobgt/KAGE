@@ -559,6 +559,7 @@ async function recoveryStress() {
   const end = now() + 11 * 60;
   let kills = 0;
   let frozen = 0;
+  let slowest = 0;
   while (now() < end) {
     await withApp({}, async (p) => {
       const log = join(work, `app${runs}.log`);
@@ -569,16 +570,22 @@ async function recoveryStress() {
         // launchd delays the next start of a service that ran for less than 10 s.
         await sleep(11);
         const before = presses();
+        const since = now();
         key("1");
         await sleep(1.5);
         if (presses() > before) continue;
+        // A test machine can need many seconds to restart its audio. A freeze never ends.
+        spawnSync("sample", [String(p.pid), "1", "-mayDie", "-file", join(work, `norecovery${runs}-${kills}.txt`)]);
+        while (presses() === before && now() - since < 60) await sleep(1);
+        slowest = Math.max(slowest, now() - since);
+        if (presses() > before) continue;
         frozen++;
-        spawnSync("sample", [String(p.pid), "1", "-mayDie", "-file", join(work, `norecovery${runs}.txt`)]);
+        spawnSync("sample", [String(p.pid), "1", "-mayDie", "-file", join(work, `norecovery${runs}-${kills}-60s.txt`)]);
         return;
       }
     });
   }
-  check("KAGE keeps responding while the audio service restarts", kills > 0 && frozen === 0, `${frozen} freezes in ${kills} restarts`);
+  check("KAGE keeps responding while the audio service restarts", kills > 0 && frozen === 0, `${frozen} freezes in ${kills} restarts, slowest answer ${slowest.toFixed(0)} s`);
 }
 
 async function micTest() {

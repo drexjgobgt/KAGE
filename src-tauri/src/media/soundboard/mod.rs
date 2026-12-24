@@ -48,9 +48,21 @@ struct OutputHandle {
     shared: Arc<OutputShared>,
 }
 
+impl OutputHandle {
+    /// Waits for the thread to close its audio device, which can take seconds. Never call this
+    /// while holding `vm` or `monitor`: hotkeys take those locks on the main thread.
+    fn stop_and_wait(self) {
+        self.shared.stop.store(true, Ordering::Release);
+        drop(self.tx);
+        let _ = self.handle.join();
+    }
+}
+
 pub struct SoundboardEngine {
     cache: Mutex<SoundCache>,
     vm: Mutex<Option<OutputHandle>>,
+    /// Lets one Virtual Mic change finish before the next starts.
+    vm_switch: Mutex<()>,
     monitor: Mutex<Option<OutputHandle>>,
     /// slot key -> (started, expected end) for sounds still playing; drives "press again = stop".
     playing: Mutex<HashMap<u64, (Instant, Instant)>>,
@@ -64,6 +76,7 @@ impl SoundboardEngine {
         Self {
             cache: Mutex::new(SoundCache::new(CACHE_CAP_BYTES)),
             vm: Mutex::new(None),
+            vm_switch: Mutex::new(()),
             monitor: Mutex::new(None),
             playing: Mutex::new(HashMap::new()),
             friends_gain: Arc::new(AtomicU32::new(800)),
@@ -73,11 +86,10 @@ impl SoundboardEngine {
     }
 
     pub fn set_virtual_mic(&self, on: bool, mic_id: Option<String>) -> Result<(), String> {
-        let mut guard = self.vm.lock();
-        if let Some(old) = guard.take() {
-            old.shared.stop.store(true, Ordering::Release);
-            drop(old.tx);
-            let _ = old.handle.join();
+        let _switch = self.vm_switch.lock();
+        let old = self.vm.lock().take();
+        if let Some(old) = old {
+            old.stop_and_wait();
         }
         if !on {
             self.denoise.reset_meter();
@@ -95,7 +107,7 @@ impl SoundboardEngine {
             .spawn(move || output::run_virtual_mic(mic_id, rx, fg, dn, sh))
             .map_err(|e| format!("Failed to start Virtual Mic thread: {e}"))?;
 
-        *guard = Some(OutputHandle { tx, handle, shared });
+        *self.vm.lock() = Some(OutputHandle { tx, handle, shared });
         Ok(())
     }
 
@@ -113,12 +125,10 @@ impl SoundboardEngine {
                 Err(back) => cmd = back,
             }
         }
-        // Monitor absent or retired: reap it, then spawn a fresh one below.
-        if let Some(finished) = mon_guard.take() {
-            drop(finished.tx);
-            let _ = finished.handle.join();
-        }
-        if mon_guard.is_none() {
+        // Monitor absent or retired: spawn a fresh one. A retired thread plays nothing more and ends
+        // by itself. Waiting for it here would freeze the app while its device closes.
+        *mon_guard = None;
+        {
             let (tx, rx) = std::sync::mpsc::sync_channel::<MixCmd>(32);
             let shared = Arc::new(OutputShared::new());
             shared.store_status(VirtualMicStatus::Starting);
@@ -267,11 +277,9 @@ impl SoundboardEngine {
     }
 
     pub fn stop_monitor(&self) {
-        let mut mon_guard = self.monitor.lock();
-        if let Some(old) = mon_guard.take() {
-            old.shared.stop.store(true, Ordering::Release);
-            drop(old.tx);
-            let _ = old.handle.join();
+        let old = self.monitor.lock().take();
+        if let Some(old) = old {
+            old.stop_and_wait();
         }
     }
 
@@ -345,18 +353,9 @@ impl SoundboardEngine {
     }
 
     pub fn shutdown(&self) {
-        if let Some(old) = self.vm.lock().take() {
-            old.shared.stop.store(true, Ordering::Release);
-            drop(old.tx);
-            let _ = old.handle.join();
-        }
-        if let Some(old) = self.monitor.lock().take() {
-            old.shared.stop.store(true, Ordering::Release);
-            drop(old.tx);
-            let _ = old.handle.join();
-        }
+        let _ = self.set_virtual_mic(false, None);
+        self.stop_monitor();
         self.cache.lock().clear();
-        self.denoise.reset_meter();
     }
 }
 
@@ -830,6 +829,25 @@ mod tests {
         engine.dispatch_play(slot_key("slot3"), pcm, 1.0, false);
         engine.stop_all();
         assert!(!engine.stop_if_playing("slot3"));
+    }
+
+    #[test]
+    fn playing_does_not_wait_for_a_retired_monitor_thread() {
+        let engine = SoundboardEngine::new(MicDenoiseConfig::default());
+        let (tx, _rx) = std::sync::mpsc::sync_channel::<MixCmd>(1);
+        let shared = Arc::new(OutputShared::new());
+        shared.mark_exited();
+        // An audio device that takes long to close.
+        let (release, closing) = std::sync::mpsc::channel::<()>();
+        let handle = std::thread::spawn(move || {
+            let _ = closing.recv_timeout(Duration::from_secs(5));
+        });
+        *engine.monitor.lock() = Some(OutputHandle { tx, handle, shared });
+
+        let started = Instant::now();
+        engine.dispatch_monitor(1, vec![0.0_f32; 96].into(), 1.0);
+        assert!(started.elapsed() < Duration::from_secs(2), "a hotkey press waited for the old thread");
+        let _ = release.send(());
     }
 
     #[test]
