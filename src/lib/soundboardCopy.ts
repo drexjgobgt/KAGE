@@ -10,6 +10,9 @@ export interface SoundboardCopy {
   listeners: string;
   /** Detected cable, for status lines. */
   cableName: string;
+  /** Driver KAGE suggests when no cable is installed. */
+  installName: string;
+  installUrl: string;
   installHint: string;
   /** Microphone friends' apps must pick, as those apps list it. */
   discordDevice: string;
@@ -26,15 +29,17 @@ export function soundboardCopy(
   mac: boolean = isMacPlatform(),
 ): SoundboardCopy {
   if (mac) {
-    const cable = cableName ?? "VB-Cable";
+    const cable = cableName ?? "BlackHole 2ch";
     return {
       modifiers: "Option, Ctrl, or Cmd",
       modifiersShort: "Option/Ctrl/Cmd",
       voiceApps: "Discord and other voice apps",
       listeners: "Discord, other voice apps, and your headphones",
       cableName: cable,
+      installName: "BlackHole 2ch",
+      installUrl: "https://existential.audio/blackhole/",
       installHint:
-        "Download and install the free driver, then restart your Mac if VB-Cable is not detected.",
+        "Download and install the free driver, then restart your Mac if it is not detected. VB-Cable works too, with about 100 ms more delay.",
       discordDevice: cable,
       gameTitle: `Games and other voice apps: Microphone = "${cable}"`,
       gamePath: "Pick it in the app's voice or audio settings.",
@@ -50,6 +55,8 @@ export function soundboardCopy(
     voiceApps: "Discord and Valorant",
     listeners: "Discord, Valorant, and your headphones",
     cableName: "VB-Cable",
+    installName: "VB-Cable",
+    installUrl: "https://vb-audio.com/Cable/",
     installHint: "Download and install the free driver, then restart Windows if the installer asks.",
     discordDevice: "CABLE Output (VB-Audio Virtual Cable)",
     gameTitle: 'Valorant: Voice Chat Input Device = "CABLE Output"',

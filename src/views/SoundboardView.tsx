@@ -22,7 +22,6 @@ import {
   MISSING_MODIFIER_ERROR,
   STOP_ALL_SLOT_ID,
   SUGGEST_TRIM_THRESHOLD_MS,
-  VB_CABLE_URL,
   extractFileName,
   formatSlotDuration,
   friendsCanHear,
@@ -550,9 +549,9 @@ export function SoundboardView({
     }
   };
 
-  const handleOpenVbCable = async () => {
+  const handleOpenCableDownload = async () => {
     try {
-      await kage.openExternalUrl(VB_CABLE_URL);
+      await kage.openExternalUrl(copy.installUrl);
     } catch (e) {
       onToast("err", "Could not open browser", e instanceof Error ? e.message : String(e));
     }
@@ -714,7 +713,7 @@ export function SoundboardView({
                     </span>
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-[#F3ECE4]">
-                        Install VB-Audio Virtual Cable
+                        Install {mac ? copy.installName : "VB-Audio Virtual Cable"}
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-[#B5AA9F]">
                         {copy.installHint}
@@ -723,10 +722,10 @@ export function SoundboardView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => void handleOpenVbCable()}
+                    onClick={() => void handleOpenCableDownload()}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-[7px] border border-[#E6C29F]/70 bg-[#241D15] px-2.5 py-1.5 text-[11px] font-medium text-[#E6C29F] hover:border-[#E6C29F]"
                   >
-                    <span>Download VB-Cable</span>
+                    <span>Download {copy.installName}</span>
                     <IconExternal className="h-3 w-3" />
                   </button>
                 </div>
@@ -744,7 +743,7 @@ export function SoundboardView({
                       {steps.cable ? <IconCheck className="h-3 w-3" /> : "2"}
                     </span>
                     <span className="text-xs font-medium text-[#F3ECE4]">
-                      Check VB-Cable detection
+                      Check {copy.installName} detection
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pl-7">
@@ -755,7 +754,7 @@ export function SoundboardView({
                           : "border-[#F5B971]/60 bg-[#1B1610] text-[#F5B971]"
                       }`}
                     >
-                      {steps.cable ? `${copy.cableName} detected` : "VB-Cable not detected"}
+                      {steps.cable ? `${copy.cableName} detected` : `${copy.installName} not detected`}
                     </span>
                     <button
                       type="button"
@@ -953,7 +952,7 @@ export function SoundboardView({
               >
                 <span className="min-w-0 flex-1 text-[11px] leading-snug">
                   {runtime.virtualMic === "no-cable" &&
-                    `Install VB-Audio Virtual Cable, then click Re-check so ${copy.voiceApps} can use it.`}
+                    `Install ${mac ? copy.installName : "VB-Audio Virtual Cable"}, then click Re-check so ${copy.voiceApps} can use it.`}
                   {runtime.virtualMic === "mic-missing" &&
                     ((mac && runtime.virtualMicError) ||
                       "Your selected microphone was unplugged or disabled. Reconnect it or choose another mic above.")}
@@ -966,10 +965,10 @@ export function SoundboardView({
                 {runtime.virtualMic === "no-cable" ? (
                   <button
                     type="button"
-                    onClick={() => void handleOpenVbCable()}
+                    onClick={() => void handleOpenCableDownload()}
                     className="shrink-0 rounded-[6px] border border-[#F5B971]/60 bg-[#12100E] px-2.5 py-1 text-[11px] font-medium text-[#F5B971] hover:border-[#F5B971]"
                   >
-                    Download VB-Cable
+                    Download {copy.installName}
                   </button>
                 ) : (
                   <button

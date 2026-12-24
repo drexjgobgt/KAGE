@@ -7,9 +7,12 @@ describe("soundboardCopy", () => {
     expect(text).not.toMatch(/Windows|Valorant|CABLE|\bAlt\b|\bWin\b/);
   });
 
-  it("names the detected cable on macOS, and VB-Cable before one is found", () => {
+  it("names the detected cable on macOS, and suggests BlackHole before one is found", () => {
     expect(soundboardCopy("BlackHole 2ch", true).discordDevice).toBe("BlackHole 2ch");
-    expect(soundboardCopy(null, true).discordDevice).toBe("VB-Cable");
+    expect(soundboardCopy("VB-Cable", true).discordDevice).toBe("VB-Cable");
+    expect(soundboardCopy(null, true).discordDevice).toBe("BlackHole 2ch");
+    expect(soundboardCopy(null, true).installUrl).toContain("existential.audio");
+    expect(soundboardCopy(null, false).installUrl).toContain("vb-audio.com");
   });
 
   it("keeps the Windows device names", () => {

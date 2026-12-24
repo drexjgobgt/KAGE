@@ -168,13 +168,14 @@ pub fn cable_rank(friendly_name: &str) -> Option<u8> {
 }
 
 /// Ranks a macOS device as a virtual cable (lower is better). One device is both ends there.
+/// BlackHole 2ch comes first: VB-Cable adds about 100 ms of its own on macOS.
 #[cfg(any(test, all(target_os = "macos", not(feature = "headless-sim"))))]
 pub fn mac_cable_rank(uid: &str, name: &str) -> Option<u8> {
     let uid = uid.to_ascii_lowercase();
     let name = name.to_ascii_lowercase();
-    if uid.contains("vbaudio.vbcable") || name == "vb-cable" {
+    if name == "blackhole 2ch" {
         Some(0)
-    } else if name == "blackhole 2ch" {
+    } else if uid.contains("vbaudio.vbcable") || name == "vb-cable" {
         Some(1)
     } else if name.starts_with("blackhole") {
         Some(2)
@@ -790,8 +791,8 @@ mod tests {
 
     #[test]
     fn mac_cables_are_ranked_and_other_devices_ignored() {
-        assert_eq!(mac_cable_rank("com.vbaudio.vbcable:0", "Renamed"), Some(0));
-        assert_eq!(mac_cable_rank("BlackHole2ch_UID", "BlackHole 2ch"), Some(1));
+        assert_eq!(mac_cable_rank("com.vbaudio.vbcable:0", "Renamed"), Some(1));
+        assert_eq!(mac_cable_rank("BlackHole2ch_UID", "BlackHole 2ch"), Some(0));
         assert_eq!(mac_cable_rank("BlackHole16ch_UID", "BlackHole 16ch"), Some(2));
         assert_eq!(mac_cable_rank("BuiltInSpeakerDevice", "MacBook Pro Speakers"), None);
         assert_eq!(mac_cable_rank("NullAudioDevice_UID", "Null Audio Device"), None);

@@ -24,8 +24,6 @@ export const VIDEO_FILE_RE = /\.(mp4|m4v|mov)$/i;
 
 export const STOP_ALL_SLOT_ID = "__stop_all__";
 
-export const VB_CABLE_URL = "https://vb-audio.com/Cable/";
-
 const REQUIRED_MODIFIERS = new Set([
   "alt",
   "option",
@@ -201,7 +199,7 @@ export function virtualMicStatusLabel(
     case "running":
       return "Running";
     case "no-cable":
-      return "VB-Cable not found";
+      return `${copy.installName} not found`;
     case "mic-missing":
       return "Microphone not found";
     case "cable-is-default-output":

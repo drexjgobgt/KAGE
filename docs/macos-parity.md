@@ -10,7 +10,7 @@ recorded audio.
 | Hotkeys while another app is in front | `hotkeys.rs` | same, Option/Ctrl/Cmd | E2E |
 | Press again to stop, stop all | `soundboard/mod.rs` | same code | E2E |
 | Sounds in headphones | `soundboard/output.rs` (WASAPI) | `output_macos.rs`, `macos_hal.rs` (AUHAL) | E2E: level, gaps |
-| Virtual Mic: mic + denoise + sounds | `soundboard/output.rs` to CABLE Input | `output_macos.rs` to VB-Cable or BlackHole | E2E: level, gaps, delay |
+| Virtual Mic: mic + denoise + sounds | `soundboard/output.rs` to CABLE Input | `output_macos.rs` to BlackHole 2ch (recommended) or VB-Cable | E2E: level, gaps, delay |
 | Stops when the cable is the speaker | `soundboard/output.rs` | `output_macos.rs` | E2E |
 | Recovers when devices vanish | `soundboard/output.rs` | `macos_hal.rs` `Health` | E2E: coreaudiod restart |
 | AI Denoise and Voice Gate | `denoise.rs` | same code | E2E against a Windows reference, 0.5 dB unit test |
@@ -26,4 +26,5 @@ recorded audio.
   it is answered, clips hold the mic and KAGE's sounds but no app audio.
 - While a macOS permission dialog for the microphone or system audio is open, macOS can hold back all
   sound, including KAGE's. It continues once the dialog is answered.
-- VB-Cable adds about 100 ms of its own on macOS. BlackHole adds almost none.
+- VB-Cable adds about 100 ms of its own on macOS. BlackHole adds almost none, so KAGE recommends it
+  and picks it when both are installed.

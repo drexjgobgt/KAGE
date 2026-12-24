@@ -245,7 +245,7 @@ const list = execFileSync(tool, ["list"], { encoding: "utf8" });
 console.log(list);
 const rows = list.split("\n").map((l) => l.split("\t"));
 const MIC_UID = rows.find((r) => r[1] === MIC)?.[2];
-const CABLE = ["VB-Cable", "BlackHole 2ch"].find((n) => rows.some((r) => r[1] === n));
+const CABLE = ["BlackHole 2ch", "VB-Cable"].find((n) => rows.some((r) => r[1] === n));
 if (!MIC_UID || !CABLE) throw new Error("loopback drivers are missing");
 console.log(`cable under test: ${CABLE}\n`);
 setDefault(PHONES);
