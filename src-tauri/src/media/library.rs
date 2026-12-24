@@ -1387,7 +1387,7 @@ mod imp {
             let mut wrote_video = 0usize;
             let mut video_done = false;
             let mut audio_done = a_out.is_none();
-            let mut pending_audio: std::collections::VecDeque<(IMFSample, i64, i64)> =
+            let mut pending_audio: std::collections::VecDeque<(IMFSample, i64)> =
                 std::collections::VecDeque::with_capacity(64);
 
             loop {
@@ -1453,11 +1453,11 @@ mod imp {
                             base = Some(ts);
                             snapped = ts as f32 / HNS_PER_SECOND as f32;
                             if let Some(ao) = a_out {
-                                while let Some((asample, ats, adur)) = pending_audio.pop_front() {
-                                    if ats + adur > ts && ats < end_hns {
-                                        let rebased = (ats - ts).max(0);
-                                        let _ = asample.SetSampleTime(rebased);
-                                        writer.WriteSample(ao, &asample).map_err(err)?;
+                                while let Some((asample, ats)) = pending_audio.pop_front() {
+                                    if let Some(cut) =
+                                        cut_pcm(&asample, ats, ts, end_hns, target_sr, target_ch)?
+                                    {
+                                        writer.WriteSample(ao, &cut).map_err(err)?;
                                     }
                                 }
                             } else {
@@ -1492,15 +1492,16 @@ mod imp {
                             continue;
                         }
                         if let Some(base_ts) = base {
-                            sample
-                                .SetSampleTime((ts - base_ts).max(0))
-                                .map_err(err)?;
-                            writer.WriteSample(ao, &sample).map_err(err)?;
+                            if let Some(cut) =
+                                cut_pcm(&sample, ts, base_ts, end_hns, target_sr, target_ch)?
+                            {
+                                writer.WriteSample(ao, &cut).map_err(err)?;
+                            }
                         } else {
                             if pending_audio.len() >= 64 {
                                 pending_audio.pop_front();
                             }
-                            pending_audio.push_back((sample, ts, dur));
+                            pending_audio.push_back((sample, ts));
                         }
                     }
                 }
@@ -1515,7 +1516,30 @@ mod imp {
         }
     }
 
-    unsafe fn pcm_bytes_to_sample(pcm_i16: &[i16], pts_hns: i64, dur_hns: i64) -> RResult<IMFSample> {
+    /// The part of a 16-bit PCM sample inside `from..to`, timed from `from`.
+    /// Overlapping audio timestamps make the MP4 writer record a wrong duration.
+    pub(super) unsafe fn cut_pcm(
+        sample: &IMFSample,
+        ts: i64,
+        from: i64,
+        to: i64,
+        rate: u32,
+        channels: u32,
+    ) -> RResult<Option<IMFSample>> {
+        let frames_in = |hns: i64| (hns.max(0) * rate as i64 + HNS_PER_SECOND / 2) / HNS_PER_SECOND;
+        let hns_of = |frames: i64| frames * HNS_PER_SECOND / rate as i64;
+        let ch = channels as usize;
+        let pcm = extract_pcm_i16(sample)?;
+        let first = frames_in(from - ts);
+        let last = frames_in(to - ts).min((pcm.len() / ch) as i64);
+        if first >= last {
+            return Ok(None);
+        }
+        let part = &pcm[first as usize * ch..last as usize * ch];
+        pcm_bytes_to_sample(part, (ts - from).max(0), hns_of(last - first)).map(Some)
+    }
+
+    pub(super) unsafe fn pcm_bytes_to_sample(pcm_i16: &[i16], pts_hns: i64, dur_hns: i64) -> RResult<IMFSample> {
         let byte_len = std::mem::size_of_val(pcm_i16) as u32;
         let buf = MFCreateMemoryBuffer(byte_len).map_err(err)?;
         let mut ptr: *mut u8 = std::ptr::null_mut();
@@ -1530,7 +1554,7 @@ mod imp {
         Ok(sample)
     }
 
-    unsafe fn extract_pcm_i16(sample: &IMFSample) -> RResult<Vec<i16>> {
+    pub(super) unsafe fn extract_pcm_i16(sample: &IMFSample) -> RResult<Vec<i16>> {
         let buf = sample.ConvertToContiguousBuffer().map_err(err)?;
         let mut ptr: *mut u8 = std::ptr::null_mut();
         let mut len = 0u32;
@@ -2577,6 +2601,27 @@ mod tests {
 
         std::fs::remove_dir_all(&lib).ok();
         std::fs::remove_dir_all(&ext_dir).ok();
+    }
+
+    #[cfg(all(windows, not(feature = "headless-sim")))]
+    #[test]
+    fn trimmed_audio_is_cut_exactly_at_both_edges() {
+        use super::imp::{cut_pcm, extract_pcm_i16, pcm_bytes_to_sample};
+        // 10 ms of 48 kHz stereo starting at 1 s; frame n holds the value n.
+        let pcm: Vec<i16> = (0..480).flat_map(|n| [n, n]).collect();
+        let cut = |from: i64, to: i64| unsafe {
+            let sample = pcm_bytes_to_sample(&pcm, 10_000_000, 100_000).unwrap();
+            cut_pcm(&sample, 10_000_000, from, to, 48_000, 2).unwrap().map(|s| {
+                let kept = extract_pcm_i16(&s).unwrap();
+                let (first, last) = (kept[0], kept[kept.len() - 1]);
+                (first, last, s.GetSampleTime().unwrap(), s.GetSampleDuration().unwrap())
+            })
+        };
+        assert_eq!(cut(9_000_000, 20_000_000), Some((0, 479, 1_000_000, 100_000)));
+        assert_eq!(cut(10_025_000, 20_000_000), Some((120, 479, 0, 75_000)));
+        assert_eq!(cut(9_000_000, 10_025_000), Some((0, 119, 1_000_000, 25_000)));
+        assert_eq!(cut(10_100_000, 20_000_000), None);
+        assert_eq!(cut(9_000_000, 10_000_000), None);
     }
 
     #[cfg(all(windows, not(feature = "headless-sim")))]
